@@ -1,0 +1,7 @@
+# 本地构建用最小版本目录（原仓库的 AndroidBuildConfig 未随源码包分发，按本地 SDK 组件补齐）
+[versions]
+minSdk = "24"
+targetSdk = "36"
+buildToolsVersion = "36.0.0"
+ndkVersion = "27.2.12479018"
+cmakeVersion = "3.22.1"
