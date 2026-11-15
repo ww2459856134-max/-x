@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.node;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Rect;
 
 import com.google.gson.JsonObject;
@@ -353,6 +355,7 @@ public class FindNodeAction extends FindExecuteAction {
         static final IntPredicate CLASS_OR_MULTI = t -> t == 4 || t == 6;
         static final IntPredicate DESC_OR_MULTI = t -> t == 5 || t == 6;
 
+        @SerializedName("match")
         private final IntPredicate match;
 
         public TypeShowablePin(PinBase value, int titleId, IntPredicate match) {

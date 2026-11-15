@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 
@@ -10,6 +12,7 @@ import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinAdd extends PinBase {
+    @SerializedName("pins")
     private final List<Pin> pins = new ArrayList<>();
 
     public PinAdd(Pin pin) {

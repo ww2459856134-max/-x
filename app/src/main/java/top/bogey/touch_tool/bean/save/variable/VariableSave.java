@@ -1,15 +1,21 @@
 package top.bogey.touch_tool.bean.save.variable;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.tencent.mmkv.MMKV;
 
 import top.bogey.touch_tool.bean.task.Variable;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class VariableSave {
+    @SerializedName("mmkv")
     private final MMKV mmkv;
+    @SerializedName("key")
     private final String key;
 
+    @SerializedName("var")
     private Variable var;
+    @SerializedName("time")
     private long time = System.currentTimeMillis();
 
     public VariableSave(MMKV mmkv, String key) {

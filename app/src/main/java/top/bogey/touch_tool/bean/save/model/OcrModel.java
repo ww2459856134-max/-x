@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -21,12 +23,17 @@ import java.util.zip.ZipInputStream;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class OcrModel extends LiteRTModel {
+    @SerializedName("labels")
     private List<String> labels = new ArrayList<>();
     // PP-OCRv5 预处理模式：det 用 ImageNet 归一化，rec 输入映射到 -1~1（legacy 模型保持 /255 与 0~1）
+    @SerializedName("v5Preprocess")
     private boolean v5Preprocess = false;
     // 内置模型版本号（0=非内置/旧版内置），用于自动升级
+    @SerializedName("builtinVersion")
     private int builtinVersion = 0;
+    @SerializedName("detConfig")
     private OcrModelConfig detConfig = null;
+    @SerializedName("recConfigs")
     private List<OcrModelConfig> recConfigs = new ArrayList<>();
     private transient int[] widths = {};
 

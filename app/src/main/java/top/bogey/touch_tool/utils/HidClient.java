@@ -26,6 +26,22 @@ public class HidClient {
     private static boolean lastOnline = false;
     private static final long ONLINE_CACHE_MS = 10000L;
 
+    // BLE 连通性检查的短缓存：v91 的问题是缓存 10 秒太长（断线后 10 秒内点击全被静默跳过），
+    // 但完全不缓存又会让一个动作里的多次调用各付一次 GATT 状态查询。
+    // 1.5 秒足够覆盖单次动作内部，又不至于掩盖真实断线。
+    private static final long BLE_ONLINE_CACHE_MS = 1500L;
+    private static volatile long bleCheckAt = 0L;
+    private static volatile boolean bleCheckOk = false;
+
+    // BLE 熔断：连续失败 3 次后 60 秒内直接走 UDP，避免每次点击都付一次 BLE 写超时 + 一次 UDP 往返
+    private static volatile int bleFailStreak = 0;
+    private static volatile long bleBlockedUntil = 0L;
+    private static final long BLE_RETRY_INTERVAL_MS = 60000L;
+
+    // host → InetAddress 解析缓存（字面量 IP 时开销虽小，但热路径上没必要反复解析）
+    private static volatile String cachedHost = null;
+    private static volatile InetAddress cachedAddr = null;
+
     // ACK 等待时长：固件支持回执时在该时间内收到即算真成功
     private static final int ACK_TIMEOUT_MS = 350;
 
@@ -41,10 +57,29 @@ public class HidClient {
         return Math.max(1, Math.min(65535, port));
     }
 
+    /**
+     * 通道是否"具备发送条件"——只看配置，不探活。
+     * <p>
+     * 这是各动作入口唯一该用的门禁：BLE 模式看 MAC，UDP 模式看 IP。
+     * 此前动作里统一写成 {@code if (getConfigHost() == null) return false}，
+     * 导致"只配对蓝牙、不填 IP"的用户在第一步就被判为未配置，
+     * 永远走不到后面的 {@link #isOnlineStrict()} BLE 分支。
+     */
+    public static boolean isConfigured() {
+        if (useBle() && BleHidClient.getConfigMac() != null) return true;
+        // BLE 开着但没选设备时，只要配了 IP 仍可走 UDP
+        return getConfigHost() != null;
+    }
+
+    /** 未配置时给用户看的提示文案，区分两条通道，避免"请配置 IP"误导纯蓝牙用户 */
+    public static String configHint() {
+        if (useBle()) return "请先在 设置 → ESP32 HID 设备 中选择蓝牙设备，或填写设备 IP";
+        return "请先在 设置 → ESP32 HID 设备 中配置设备 IP";
+    }
+
     /** 设备是否可用：BLE 模式看 MAC 是否已配置；UDP 模式看 IP。调用方在不可达时应直接走无障碍兜底 */
     public static boolean isReady() {
-        if (useBle()) return BleHidClient.getConfigMac() != null;
-        return getConfigHost() != null;
+        return isConfigured();
     }
 
     /** 是否启用蓝牙直连模式（v1.2.3 固件起支持） */
@@ -63,12 +98,14 @@ public class HidClient {
         lastOnlineAt = SystemClock.elapsedRealtime();
     }
 
-    /** 最近一次探活是否可达（带 10 秒缓存），未配置返回 false */
+    /** 最近一次探活是否可达（带缓存），未配置返回 false */
     public static boolean isOnline() {
-        if (useBle()) {
+        if (useBle() && BleHidClient.getConfigMac() != null) {
             long now = SystemClock.elapsedRealtime();
-            if (now - lastOnlineAt < ONLINE_CACHE_MS) return lastOnline;
+            if (now - bleCheckAt < BLE_ONLINE_CACHE_MS) return bleCheckOk;
             boolean ok = BleHidClient.isConnected();
+            bleCheckAt = now;
+            bleCheckOk = ok;
             if (ok) markOnline(); else markOffline();
             return ok;
         }
@@ -90,7 +127,7 @@ public class HidClient {
     /**
      * 发送一次 HID 手势
      *
-     * @param host   设备 IP
+     * @param host   设备 IP（纯蓝牙模式下可为 null，指令会走 BLE GATT）
      * @param port   端口（固件固定 21115）
      * @param path   手势路径点（至少 2 个点）
      * @param duration 手势时长 ms
@@ -98,7 +135,11 @@ public class HidClient {
      * @return 是否发送成功
      */
     public static boolean sendGesture(String host, int port, List<Point> path, long duration, StringBuilder hexLog) {
-        if (host == null || host.trim().isEmpty() || path == null || path.size() < 2) return false;
+        // 注意：这里不再校验 host。纯蓝牙模式下 host 为 null 是正常状态，
+        // 若在此处提前 return，调用方调好入口判断也依然发不出去。
+        // host 的可用性统一由 sendCommand 在 BLE 分支之后判断。
+        if (path == null || path.size() < 2) return false;
+        if (!isConfigured()) return false;
         long time = Math.max(0, Math.min(60000, duration));
 
         StringBuilder arr = new StringBuilder();
@@ -199,21 +240,23 @@ public class HidClient {
     // 若固件支持回执，会回一个字节，收到才认定为真成功；收不到则按超时回落为"已发送"，
     // 但连续超时会标记设备离线，让后续动作直接走无障碍兜底而不是干等。
     private static boolean sendCommand(String host, int port, String payload, byte cmd, StringBuilder hexLog) {
-        byte[] body = payload.getBytes();
+        byte[] body = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] data = new byte[1 + body.length];
         data[0] = cmd;
         System.arraycopy(body, 0, data, 1, body.length);
 
-        // v1.2.3: 蓝牙直连模式——指令走 BLE GATT，不依赖 WiFi。
-        // 未连接时尝试触发连接；首次失败降级走 UDP（若配置了 IP），两条腿并行不冲突。
-        if (useBle()) {
+        // 优先走蓝牙直连（不依赖 WiFi）。未连接时尝试触发连接，失败再降级 UDP。
+        if (bleUsable()) {
             if (BleHidClient.sendFrame(data)) {
+                noteBleResult(true);
                 markOnline();
                 if (hexLog != null) hexLog.append("[BLE] ").append(toHex(data));
                 return true;
             }
+            noteBleResult(false);
             if (hexLog != null) hexLog.append("[BLE失败] ");
-            // 继续尝试 UDP 兜底（未配置 IP 时直接失败）
+        } else if (useBle() && BleHidClient.getConfigMac() != null && hexLog != null) {
+            hexLog.append("[BLE冷却中，本包走UDP] ");
         }
 
         if (host == null || host.trim().isEmpty()) return false;
@@ -221,7 +264,7 @@ public class HidClient {
         for (int attempt = 0; attempt < 2; attempt++) {
             DatagramSocket socket = null;
             try {
-                InetAddress address = InetAddress.getByName(host.trim());
+                InetAddress address = resolve(host);
                 socket = new DatagramSocket();
                 socket.setSoTimeout(ACK_TIMEOUT_MS);
                 socket.send(new DatagramPacket(data, data.length, address, port));
@@ -235,8 +278,10 @@ public class HidClient {
                     markOnline();
                     return true;
                 } catch (java.net.SocketTimeoutException timeout) {
-                    // 固件未实现回执——报文本已发出，按"已发送"处理，不算失败
-                    markOnline();
+                    // 固件未实现回执：报文已发出，但没有"设备已处理"的证据。
+                    // 这里刻意不 markOnline()——UDP 无连接，设备关机同样会走到这个分支，
+                    // 一旦把超时当成功写进 10 秒缓存，就会重现"关机后 10 秒内点击全部假成功"。
+                    if (hexLog != null) hexLog.append("[无回执] ");
                     return true;
                 }
             } catch (Exception e) {
@@ -247,6 +292,43 @@ public class HidClient {
             }
         }
         return false;
+    }
+
+    /** BLE 当前是否值得一试（已配置 + 未处于熔断冷却期） */
+    private static boolean bleUsable() {
+        if (!useBle()) return false;
+        if (BleHidClient.getConfigMac() == null) return false;
+        return SystemClock.elapsedRealtime() >= bleBlockedUntil;
+    }
+
+    /** 记录一次 BLE 发送结果，连续 3 次失败则进入 60 秒冷却，期间直接走 UDP */
+    private static void noteBleResult(boolean ok) {
+        if (ok) {
+            bleFailStreak = 0;
+            bleBlockedUntil = 0L;
+            return;
+        }
+        int streak = bleFailStreak + 1;
+        if (streak >= 3) {
+            bleFailStreak = 0;
+            bleBlockedUntil = SystemClock.elapsedRealtime() + BLE_RETRY_INTERVAL_MS;
+            android.util.Log.w("HidClient", "BLE 连续发送失败 3 次，60 秒内改走 UDP");
+        } else {
+            bleFailStreak = streak;
+        }
+    }
+
+    /**
+     * host 解析缓存。并发下最坏情况是重复解析一次，无正确性问题，故不加锁。
+     */
+    private static InetAddress resolve(String host) throws java.net.UnknownHostException {
+        String h = host.trim();
+        InetAddress addr = cachedAddr;
+        if (addr != null && h.equals(cachedHost)) return addr;
+        addr = InetAddress.getByName(h);
+        cachedHost = h;
+        cachedAddr = addr;
+        return addr;
     }
 
     private static String toHex(byte[] data) {
@@ -334,11 +416,18 @@ public class HidClient {
      * 结果缓存 {@link #ONLINE_CACHE_MS}，避免每个点击动作都多花一次网络往返。
      */
     public static boolean isOnlineStrict() {
-        if (useBle()) {
-            // v91 修复：不吃 10 秒在线缓存——之前一次失败 markOffline 后，
-            // 10 秒内所有 HID 点击被静默跳过并回落无障碍，表现为
-            // "复位指令能到设备、点击手势永远不发"。这里每次实时确保 GATT 连接。
-            return BleHidClient.ensureConnected();
+        if (useBle() && BleHidClient.getConfigMac() != null) {
+            // v91 修复过一次：不吃 10 秒在线缓存。但完全不缓存会让同一个动作内的
+            // 多次调用各查一次 GATT 状态（点击控件要先取坐标再点击）。
+            // 改为 1.5 秒短缓存：既覆盖单次动作，又能在真实断线后迅速暴露。
+            long now = SystemClock.elapsedRealtime();
+            if (now - bleCheckAt < BLE_ONLINE_CACHE_MS) return bleCheckOk;
+            boolean ok = BleHidClient.ensureConnected();
+            bleCheckAt = now;
+            bleCheckOk = ok;
+            // GATT 重新连上就解除熔断，不必干等 60 秒冷却结束
+            if (ok) noteBleResult(true);
+            return ok;
         }
         String host = getConfigHost();
         if (host == null) return false;

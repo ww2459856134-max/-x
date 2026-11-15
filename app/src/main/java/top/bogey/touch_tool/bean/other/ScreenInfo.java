@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Bitmap;
 
 import java.util.List;
@@ -7,7 +9,9 @@ import java.util.List;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 
 public class ScreenInfo {
+    @SerializedName("screenShot")
     private Bitmap screenShot;
+    @SerializedName("rootNodes")
     private final List<NodeInfo> rootNodes;
 
     public ScreenInfo(MainAccessibilityService service) {

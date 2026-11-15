@@ -1,11 +1,14 @@
 package top.bogey.touch_tool.bean.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 public class VariableManager implements IVariableManager {
     private transient Task parent;
+    @SerializedName("vars")
     private final List<Variable> vars = new ArrayList<>();
 
     public VariableManager(Task parent) {

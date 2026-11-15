@@ -73,8 +73,10 @@ public class HidWheelAction extends ExecuteAction {
     public void execute(TaskRunnable runnable, Pin pin) {
         String host = HidClient.getConfigHost();
         int port = HidClient.getConfigPort();
-        if (host == null && !HidClient.useBle()) {
-            runnable.addLog(new LogInfo(new NormalLog("[HID滚轮] 请先在 设置 中配置 ESP32 设备")), 0);
+        // 原判断 host == null && !useBle()：BLE 开关打开但没选设备时仍会放行，
+        // 结果进到发送阶段才失败。改为统一按"是否配置"判断。
+        if (!HidClient.isConfigured()) {
+            runnable.addLog(new LogInfo(new NormalLog("[HID滚轮] " + HidClient.configHint())), 0);
             successPin.getValue(PinBoolean.class).setValue(false);
             executeNext(runnable, outPin);
             return;
@@ -176,8 +178,6 @@ public class HidWheelAction extends ExecuteAction {
             runnable.addLog(new LogInfo(new NormalLog("[HID滚轮] " + dirName(dirIndex) + " ×" + ticks + " (" + tag + ")")), 0);
         } else {
             runnable.addLog(new LogInfo(new NormalLog("[HID滚轮] 发送失败: " + hexLog)), 0);
-            android.widget.Toast.makeText(MainApplication.getInstance(),
-                    "[HID滚轮] 发送失败，请检查设备连接", android.widget.Toast.LENGTH_SHORT).show();
         }
         return ok;
     }

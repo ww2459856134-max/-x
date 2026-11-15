@@ -358,6 +358,24 @@ public class DisplayUtil {
 
     public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny);
 
+    // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
+    public static final int FEATURE_MATCH_SPEED = 3;
+
+    public static native MatchResult nativeMatchFeature(Bitmap bitmap, Bitmap template);
+
+    // 动态 ROI：把上次命中区域围绕中心放大 factor 倍（2.0 = 长宽各翻倍）并夹回图片边界，
+    // 用于「先在附近找、找不到再全图」的加速搜索
+    public static Rect expandRoi(Rect area, float factor, int maxWidth, int maxHeight) {
+        if (area == null || area.isEmpty()) return new Rect(area);
+        int cx = area.centerX();
+        int cy = area.centerY();
+        int halfW = Math.round(area.width() * factor / 2);
+        int halfH = Math.round(area.height() * factor / 2);
+        Rect roi = new Rect(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
+        if (!roi.intersect(0, 0, maxWidth, maxHeight)) roi.set(area);
+        return roi;
+    }
+
     public static Rect matchTemplate(Bitmap bitmap, Bitmap template, Rect area, int similarity) {
         return matchTemplate(bitmap, template, area, similarity, 0, false);
     }
@@ -388,6 +406,15 @@ public class DisplayUtil {
             if (bitmap == null) return null;
         }
 
+        // 特征点匹配（ORB）：不参与降采样加速与 Canny，引擎内自带尺度和旋转鲁棒性
+        if (speed == FEATURE_MATCH_SPEED) {
+            MatchResult matchResult = nativeMatchFeature(bitmap, template);
+            if (tmp != null) tmp.recycle();
+            if (matchResult == null || matchResult.value * 100 < similarity) return null;
+            matchResult.area.offset(area.left, area.top);
+            return matchResult;
+        }
+
         MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny);
         if (tmp != null) tmp.recycle();
         if (matchResult == null) return null;
@@ -406,6 +433,9 @@ public class DisplayUtil {
         if (bitmap.getWidth() < template.getWidth() || bitmap.getHeight() < template.getHeight()) return null;
 
         if (area == null) area = new Rect();
+
+        // 多目标暂不支持特征点引擎，按原图精确匹配处理
+        if (speed == FEATURE_MATCH_SPEED) speed = 0;
 
         Bitmap tmp = null;
         if (!area.isEmpty()) {

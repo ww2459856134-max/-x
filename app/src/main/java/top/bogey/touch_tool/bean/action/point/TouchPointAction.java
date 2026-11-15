@@ -64,7 +64,12 @@ public class TouchPointAction extends ExecuteAction implements SyncAction {
         if (channel != null && channel.getIndex() == 1) {
             String host = HidClient.getConfigHost();
             int port = HidClient.getConfigPort();
-            if (host != null && HidClient.isOnlineStrict()) {
+            // 门禁只判"是否配置"（BLE 看 MAC / UDP 看 IP）；探测可达性交给 isOnlineStrict，
+            // 否则纯蓝牙用户（不填 IP）会在这一步被判为未配置，永远进不了 HID 分支。
+            if (!HidClient.isConfigured()) {
+                runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                        new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] " + HidClient.configHint() + "，回退无障碍")), 0);
+            } else if (HidClient.isOnlineStrict()) {
                 android.graphics.Point p = new android.graphics.Point(x, y);
                 StringBuilder hexLog = new StringBuilder();
                 boolean ok = HidClient.sendGesture(host, port, java.util.Arrays.asList(p, p), Math.max(50, timeValue), hexLog);
@@ -80,8 +85,8 @@ public class TouchPointAction extends ExecuteAction implements SyncAction {
                 runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
                         new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] 发送失败，回退无障碍: " + hexLog)), 0);
             } else {
-                android.widget.Toast.makeText(MainApplication.getInstance(),
-                        "[HID] 请先在 设置 中配置 ESP32 设备IP，回退无障碍", android.widget.Toast.LENGTH_SHORT).show();
+                runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                        new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] 设备不可达，回退无障碍")), 0);
             }
         }
 

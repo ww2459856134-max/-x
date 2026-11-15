@@ -31,8 +31,13 @@ configure<ApplicationExtension> {
         applicationId = "top.bogey.touch_tool"
         minSdk = common.versions.minSdk.get().toInt()
         targetSdk = common.versions.targetSdk.get().toInt()
-        // 版本号自动化：versionCode 按构建日期（yyyyMMdd）递增，versionName 为构建时间
-        versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")).toInt()
+        // 版本号自动化：
+        //   versionCode = 构建日期(yyyyMMdd) * 10 + 当日序号（默认 0，可用 local.properties 的 tt.buildNo 指定 0~9）
+        //   旧方案直接取 yyyyMMdd，同一天出第二个包时 versionCode 相同，
+        //   设备上"覆盖安装"会因版本未升而被拒；乘 10 后每天留 10 个号的余量。
+        //   注意：*10 后到 2099 年仍在上限 2100000000 之内。
+        versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")).toInt() * 10 +
+                ((localProps.getProperty("tt.buildNo") ?: "0").toIntOrNull()?.coerceIn(0, 9) ?: 0)
         versionName = now
 
         @Suppress("UnstableApiUsage")
@@ -135,4 +140,7 @@ dependencies {
     implementation("org.mozilla:rhino:1.7.14")
 
     implementation(libs.litert)
+
+    // 纯 JVM 单测：存档兼容性、变量插值、分享码往返等不需要 Android 运行时的逻辑
+    testImplementation("junit:junit:4.13.2")
 }

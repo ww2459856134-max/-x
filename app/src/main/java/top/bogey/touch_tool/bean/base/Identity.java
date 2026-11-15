@@ -1,5 +1,6 @@
 package top.bogey.touch_tool.bean.base;
 
+import com.google.gson.annotations.SerializedName;
 import com.google.gson.JsonObject;
 
 import java.util.UUID;
@@ -7,11 +8,19 @@ import java.util.UUID;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public abstract class Identity implements Copyable {
+    // 注意：这几个是 protected 字段，不是 private，但同样参与 Gson 序列化，
+    // 因此同样需要 @SerializedName 固定 JSON key。
+    // 默认值必须与反序列化用的默认值一致（title/description 用空串），
+    // 否则"新建对象 → 序列化 → 反序列化 → 再序列化"两次结果不同，存档会越滚越脏。
+    @SerializedName("uid")
     protected String uid;
+    @SerializedName("id")
     protected String id;
 
-    protected String title;
-    protected String description;
+    @SerializedName("title")
+    protected String title = "";
+    @SerializedName("description")
+    protected String description = "";
 
     public Identity() {
         uid = UUID.randomUUID().toString();

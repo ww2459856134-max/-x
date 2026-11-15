@@ -1,13 +1,18 @@
 package top.bogey.touch_tool.bean.save.setting;
 
+import com.google.gson.annotations.SerializedName;
+
 
 import android.os.Parcelable;
 
 import com.tencent.mmkv.MMKV;
 
 public class SettingSave<T> {
+    @SerializedName("key")
     private final String key;
+    @SerializedName("value")
     private T value = null;
+    @SerializedName("defaultValue")
     private final T defaultValue;
 
     private final static MMKV mmkv = MMKV.defaultMMKV();

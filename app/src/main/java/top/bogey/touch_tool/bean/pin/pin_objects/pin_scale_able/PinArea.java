@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Point;
 import android.graphics.Rect;
 
@@ -20,6 +22,7 @@ import top.bogey.touch_tool.utils.GsonUtil;
 // 屏幕区域得实时获取才能兼容横竖屏
 public class PinArea extends PinScaleAble<Rect> {
     // 区域插值表达式：如 {上一步识别的区域}，运行时插值后解析；空表示纯数值区域
+    @SerializedName("expression")
     private String expression;
 
     public PinArea() {

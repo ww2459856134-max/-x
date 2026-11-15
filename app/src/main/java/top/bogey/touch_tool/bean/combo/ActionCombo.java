@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.combo;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
@@ -12,13 +14,19 @@ import top.bogey.touch_tool.utils.GsonUtil;
 
 // 卡片组合：一段保存下来的卡片（含内部连线）+ 依赖的变量定义，可插入到任意任务复用
 public class ActionCombo {
+    @SerializedName("id")
     private String id;
+    @SerializedName("title")
     private String title;
+    @SerializedName("desc")
     private String desc;
     // 内置组合不可删除
+    @SerializedName("builtin")
     private boolean builtin;
+    @SerializedName("actions")
     private List<Action> actions = new ArrayList<>();
     // 组合内动作引用到的变量定义（插入时按标题映射到目标任务：同名复用，没有则新建）
+    @SerializedName("variables")
     private List<Variable> variables = new ArrayList<>();
 
     public ActionCombo() {

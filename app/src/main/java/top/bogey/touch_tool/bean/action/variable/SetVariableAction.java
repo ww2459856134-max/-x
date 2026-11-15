@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.variable;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import top.bogey.touch_tool.MainApplication;
@@ -23,6 +25,7 @@ import top.bogey.touch_tool.ui.blueprint.selecter.select_action.SelectActionDial
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class SetVariableAction extends ExecuteAction implements SyncAction {
+    @SerializedName("varId")
     private final String varId;
     private final transient Pin varPin;
     private final transient Pin savePin = new NotLinkAblePin(new PinBoolean(false), R.string.set_value_action_save);

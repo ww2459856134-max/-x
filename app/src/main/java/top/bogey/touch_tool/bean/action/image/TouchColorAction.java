@@ -119,7 +119,10 @@ public class TouchColorAction extends ExecuteAction {
         if (channel != null && channel.getIndex() == 1) {
             String host = HidClient.getConfigHost();
             int port = HidClient.getConfigPort();
-            if (host != null && HidClient.isOnlineStrict()) {
+            if (!HidClient.isConfigured()) {
+                runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                        new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] " + HidClient.configHint() + "，回退无障碍")), 0);
+            } else if (HidClient.isOnlineStrict()) {
                 android.graphics.Point p = new android.graphics.Point(x, y);
                 StringBuilder hexLog = new StringBuilder();
                 boolean ok = HidClient.sendGesture(host, port, java.util.Arrays.asList(p, p), 60, hexLog);
@@ -131,8 +134,8 @@ public class TouchColorAction extends ExecuteAction {
                 runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
                         new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] 发送失败，回退无障碍: " + hexLog)), 0);
             } else {
-                android.widget.Toast.makeText(MainApplication.getInstance(),
-                        "[HID] 请先在 设置 中配置 ESP32 设备IP，回退无障碍", android.widget.Toast.LENGTH_SHORT).show();
+                runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                        new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] 设备不可达，回退无障碍")), 0);
             }
         }
 

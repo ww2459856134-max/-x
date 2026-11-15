@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.variable;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.tencent.mmkv.MMKV;
 
 import java.util.ArrayList;
@@ -28,8 +30,11 @@ public class VariableSaver {
         return instance;
     }
 
+    @SerializedName("saves")
     private final Map<String, VariableSave> saves = new HashMap<>();
+    @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID("VARIABLE_DB", MMKV.SINGLE_PROCESS_MODE);
+    @SerializedName("listeners")
     private final Set<VariableSaveListener> listeners = new HashSet<>();
 
     private VariableSaver() {

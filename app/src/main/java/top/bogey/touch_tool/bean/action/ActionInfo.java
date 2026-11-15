@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
@@ -836,8 +838,10 @@ public class ActionInfo {
 
     //-------------------------------------------------------------------------------------------------
 
+    @SerializedName("type")
     private final ActionType type;
 
+    @SerializedName("clazz")
     private final Class<? extends Action> clazz;
 
     @StringRes
@@ -852,8 +856,10 @@ public class ActionInfo {
     @StringRes
     private final int help;
 
+    @SerializedName("cardClass")
     private final Class<? extends ActionCard> cardClass;
 
+    @SerializedName("action")
     private final Action action;
 
     public ActionInfo(ActionType type, Class<? extends Action> clazz, int icon, int title, int description) {

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
@@ -95,7 +97,9 @@ public class CustomEndAction extends Action implements DynamicPinsAction, SyncAc
     }
 
     private static class SyncActionListener implements ActionListener {
+        @SerializedName("context")
         private Task context;
+        @SerializedName("doing")
         private boolean doing = false;
 
         @Override

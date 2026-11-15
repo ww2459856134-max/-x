@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.AttrRes;
 import androidx.annotation.ColorInt;
 import androidx.annotation.ColorRes;
@@ -241,11 +243,15 @@ public class PinInfo {
 
     //-------------------------------------------------------------------------------------------------
 
+    @SerializedName("type")
     private final PinType type;
+    @SerializedName("subType")
     private final PinSubType subType;
 
+    @SerializedName("clazz")
     private final Class<? extends PinBase> clazz;
 
+    @SerializedName("slot")
     private final Class<? extends PinSlotView> slot;
 
     @ColorRes
@@ -256,10 +262,13 @@ public class PinInfo {
     @StringRes
     private final int title;
 
+    @SerializedName("widget")
     private final Class<? extends PinWidget<? extends PinBase>> widget;
 
+    @SerializedName("customAble")
     private final boolean customAble;
 
+    @SerializedName("caseAble")
     private final boolean caseAble;
 
     public PinInfo(PinType type, PinSubType subType, Class<? extends PinBase> clazz, Class<? extends PinSlotView> slot, @ColorRes int color, @AttrRes int attr, @StringRes int title, Class<? extends PinWidget<? extends PinBase>> widget, boolean customAble, boolean caseAble) {

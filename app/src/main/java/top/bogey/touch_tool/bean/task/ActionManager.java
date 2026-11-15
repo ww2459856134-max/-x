@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -8,6 +10,7 @@ import java.util.stream.Collectors;
 import top.bogey.touch_tool.bean.action.Action;
 
 public class ActionManager implements IActionManager {
+    @SerializedName("actions")
     private final List<Action> actions = new ArrayList<>();
 
     public void filterNullAction() {

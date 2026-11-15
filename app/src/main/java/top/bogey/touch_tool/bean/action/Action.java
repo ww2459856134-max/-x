@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Point;
 import android.util.Log;
 
@@ -58,14 +60,19 @@ public abstract class Action extends Identity implements PinListener {
     public final static int SYNC_IN_TASK = 2;
 
 
+    @SerializedName("type")
     private final ActionType type;
+    @SerializedName("pins")
     private final List<Pin> pins = new ArrayList<>();
 
+    @SerializedName("expandType")
     private ExpandType expandType;
+    @SerializedName("locked")
     private boolean locked = false;
 
     // 最近一次变量插值的诊断信息（null=全部替换成功），供输出日志等动作展示
     public transient String interpolationDiag;
+    @SerializedName("pos")
     private Point pos = new Point();
 
     protected transient List<Pin> tmpPins = new ArrayList<>();
@@ -532,6 +539,12 @@ public abstract class Action extends Identity implements PinListener {
     }
 
     public List<Pin> getPins() {
+        return pins;
+    }
+
+    // 卡片面板的显示顺序。存放顺序由反序列化位置决定，不能随便动；
+    // 需要重排面板的动作覆写此方法，返回排好序的完整针脚列表。
+    public List<Pin> getDisplayPins() {
         return pins;
     }
 

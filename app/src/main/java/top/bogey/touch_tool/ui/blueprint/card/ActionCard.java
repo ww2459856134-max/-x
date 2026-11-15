@@ -47,8 +47,11 @@ import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.action.ActionInfo;
 import top.bogey.touch_tool.bean.action.ActionListener;
+import top.bogey.touch_tool.bean.action.TestRunAble;
+import top.bogey.touch_tool.bean.action.TestRunResult;
 import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.task.Task;
+import top.bogey.touch_tool.ui.blueprint.BlueprintView;
 import top.bogey.touch_tool.ui.blueprint.CardLayoutView;
 import top.bogey.touch_tool.ui.blueprint.pin.PinView;
 import top.bogey.touch_tool.utils.AppUtil;
@@ -83,7 +86,8 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
 
         init();
 
-        action.getPins().forEach(this::addPinView);
+        // 显示顺序与存档顺序解耦：默认同序，个别动作可重排面板
+        action.getDisplayPins().forEach(this::addPinView);
         action.addListener(this);
         bringRunBadgeToFront();
     }
@@ -119,32 +123,18 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
 
     // 区间调试按钮：插入按钮组最前（icon_refresh），菜单含"从此开始/重跑到此"
     private void initDebugButton() {
-        ViewGroup topBox = findViewById(R.id.topBox);
-        if (topBox == null) return;
-        ViewGroup buttonGroup = null;
-        for (int i = 0; i < topBox.getChildCount(); i++) {
-            if (topBox.getChildAt(i) instanceof com.google.android.material.button.MaterialButtonGroup) {
-                buttonGroup = (ViewGroup) topBox.getChildAt(i);
-                break;
-            }
-        }
-        // 防重复：清掉旧调试按钮
+        // 整卡查找：card_normal 的按钮组不在 topBox 直接子级里，旧逻辑按直接子级找永远落空，
+        // 导致调试按钮走了左上角覆盖层兜底、压住卡片标题
+        ViewGroup buttonGroup = findViewById(R.id.buttonGroup);
+
+        // 防重复：清掉旧调试按钮（含旧版挂错的左上角覆盖层）
         for (int i = getChildCount() - 1; i >= 0; i--) {
             if ("debug_button".equals(getChildAt(i).getTag())) removeViewAt(i);
         }
 
         if (buttonGroup == null) {
-            // 兜底：无按钮组的卡片，调试按钮挂左上角覆盖层
-            com.google.android.material.button.MaterialButton overlayButton =
-                    new com.google.android.material.button.MaterialButton(getContext(), null, R.attr.iconButton);
-            overlayButton.setIconResource(R.drawable.icon_refresh);
-            overlayButton.setTag("debug_button");
-            overlayButton.setOnClickListener(v -> runDebug());
-            int margin = (int) DisplayUtil.dp2px(getContext(), 2);
-            LayoutParams overlayParams = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            overlayParams.setMargins(margin, margin, 0, 0);
-            overlayParams.gravity = Gravity.TOP | Gravity.START;
-            addView(overlayButton, overlayParams);
+            // 兜底：无按钮组的卡片不显示调试按钮。
+            // 旧版在这里挂左上角覆盖层，会盖住卡片标题文字；区间调试在普通卡片上仍可用
             return;
         }
 
@@ -163,6 +153,100 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         buttonGroup.addView(debugButton, 0, params);
         // 按钮组后加的视图 z 序更高，重新置顶防被盖
         debugButton.post(() -> debugButton.bringToFront());
+
+        // 单卡试跑（E2）：识别类动作额外提供「试跑识别」按钮
+        if (action instanceof TestRunAble) {
+            MaterialButton testButton = new MaterialButton(getContext(), null, R.attr.iconButton);
+            testButton.setIconResource(R.drawable.icon_search);
+            testButton.setTag("test_button");
+            testButton.setOnClickListener(v -> runTest());
+
+            LinearLayout.LayoutParams testParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            testParams.gravity = Gravity.CENTER_VERTICAL;
+            buttonGroup.addView(testButton, 1, testParams);
+            testButton.post(() -> testButton.bringToFront());
+        }
+    }
+
+    // 试跑识别（E2）：点击后先收起编辑器（回到上一个应用），倒计时 5 秒让用户切到目标界面，
+    // 再截屏匹配一次，最后自动拉回编辑器弹结果——否则截到的永远是编辑器自己
+    private void runTest() {
+        MainAccessibilityService service = MainApplication.getInstance().getService();
+        if (service == null) {
+            Toast.makeText(getContext(), R.string.debug_run_need_service, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!(action instanceof TestRunAble)) return;
+
+        android.app.Activity activity = getContext() instanceof android.app.Activity ? (android.app.Activity) getContext() : null;
+
+        Thread thread = new Thread(() -> {
+            try {
+                if (activity != null) {
+                    // 回 UI 线程收起本应用，返回键栈里上一个应用（即目标界面）就会露出来
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> activity.moveTaskToBack(true));
+                }
+                Thread.sleep(5000);
+            } catch (InterruptedException ignored) {
+            }
+            TestRunResult result = ((TestRunAble) action).testRun();
+
+            // 截屏完成后拉回编辑器再弹结果；View 可能已 detach，用主线程 Handler 而不是 View.post
+            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            Runnable show = () -> showTestResult(result);
+            if (activity != null) {
+                main.post(() -> {
+                    android.content.Intent launch = getContext().getPackageManager().getLaunchIntentForPackage(getContext().getPackageName());
+                    if (launch != null) {
+                        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                        getContext().startActivity(launch);
+                    }
+                    main.postDelayed(show, 500);
+                });
+            } else {
+                main.post(show);
+            }
+        }, "test_run");
+        thread.start();
+    }
+
+    // 试跑结果弹窗：标注截图 + 分数 + 耗时（+ 阈值建议）
+    private void showTestResult(TestRunResult result) {
+        if (result == null) {
+            Toast.makeText(getContext(), R.string.test_run_need_capture, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder message = new StringBuilder();
+        if (result.hit) {
+            message.append(getContext().getString(R.string.test_run_hit, result.score, result.threshold, result.costMs));
+        } else {
+            message.append(getContext().getString(R.string.test_run_miss, result.score, result.threshold, result.costMs));
+        }
+        if (result.suggestThreshold > 0) {
+            message.append('\n').append(getContext().getString(R.string.test_run_suggest, result.suggestThreshold));
+        }
+        ImageView imageView = new ImageView(getContext());
+        imageView.setImageBitmap(result.annotated);
+        imageView.setAdjustViewBounds(true);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(getContext())
+                .setTitle(R.string.test_run_title)
+                .setView(imageView)
+                .setMessage(message.toString());
+        if (result.suggestThreshold > 0 && action instanceof TestRunAble) {
+            // 一键采纳阈值建议（LE2）：写入相似度针脚并刷新卡片
+            int suggestion = result.suggestThreshold;
+            builder.setPositiveButton(R.string.test_run_adopt, (dialog, which) -> {
+                boolean ok = ((TestRunAble) action).adoptThreshold(task, suggestion);
+                Toast.makeText(getContext(),
+                        ok ? getContext().getString(R.string.test_run_adopted, suggestion)
+                           : getContext().getString(R.string.test_run_adopt_failed),
+                        Toast.LENGTH_SHORT).show();
+            });
+            builder.setNegativeButton(android.R.string.cancel, null);
+        } else {
+            builder.setPositiveButton(android.R.string.ok, null);
+        }
+        builder.show();
     }
 
     // 从当前动作开始执行到任务自然结束
@@ -451,6 +535,33 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
 
     public void removePin(Pin pin) {
         action.removePin(task, pin);
+    }
+
+    // 软删除：只打标记并从面板隐藏，针脚仍在列表原位，值和连线都保留
+    public void softRemovePin(Pin pin) {
+        if (!pin.canRemove()) return;
+        pin.setRemoved(true);
+        // 借用已有回调链路：PinView.onValueUpdated 里会触发卡片刷新与任务保存
+        pin.notifyValueUpdated(task);
+        refreshPinsExpand();
+    }
+
+    // 恢复被软删除的针脚
+    public void restorePin(Pin pin) {
+        pin.setRemoved(false);
+        pin.notifyValueUpdated(task);
+        refreshPinsExpand();
+    }
+
+    // 用户折叠/展开某个针脚后，按当前展开态重新刷新所有针脚的可见性并重绘卡片
+    public void refreshPinsExpand() {
+        pinViews.forEach((id, pinView) -> pinView.expand(action.getExpandType()));
+        check();
+        // 折叠后卡片高度变了，重新测量布局
+        requestLayout();
+        invalidate();
+        // 画布需要重算连线端点，否则线会停在旧位置
+        BlueprintView.tryRefreshPinView();
     }
 
     public void removePinView(Pin pin) {

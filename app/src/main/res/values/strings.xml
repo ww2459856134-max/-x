@@ -76,6 +76,9 @@
     <string name="task_import_desc">从你选择的文件中选择需要导入的任务配置和通用自定义卡片</string>
     <string name="task_import_error_tips">将覆盖本地任务“%s”</string>
     <string name="task_import_copy_tips">本地已存在“%s”，将导入为副本</string>
+    <string name="task_import_overwrite_title">确认覆盖</string>
+    <string name="task_import_overwrite_message">本次导入将覆盖 %d 个本地已有任务，你在本地做的修改会丢失。\n\n建议返回并勾选「导入为副本」，保留本地版本。</string>
+    <string name="task_import_overwrite_confirm">仍然覆盖</string>
 
     <string name="task_export">导出任务</string>
     <string name="task_export_desc">选择需要导出的任务配置和通用自定义卡片到你选择的文件夹中</string>

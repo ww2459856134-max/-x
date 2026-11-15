@@ -122,9 +122,11 @@ public class NodeTouchAction extends ExecuteAction {
                                 int posIndex, long holdMs, boolean longTouch, int count, long intervalMs) {
         String host = top.bogey.touch_tool.utils.HidClient.getConfigHost();
         int port = top.bogey.touch_tool.utils.HidClient.getConfigPort();
-        if (host == null) {
-            android.widget.Toast.makeText(top.bogey.touch_tool.MainApplication.getInstance(),
-                    "[HID] 请先在 设置 中配置 ESP32 设备IP，回退无障碍", android.widget.Toast.LENGTH_SHORT).show();
+        // 只判"是否配置"：纯蓝牙模式没有 IP 也应当放行到后面的 isOnlineStrict 分支
+        if (!top.bogey.touch_tool.utils.HidClient.isConfigured()) {
+            runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                    new top.bogey.touch_tool.bean.other.log.NormalLog(
+                            "[HID] " + top.bogey.touch_tool.utils.HidClient.configHint() + "，回退无障碍")), 0);
             return false;
         }
         // 设备不可达时直接回退无障碍，不再傻等超时

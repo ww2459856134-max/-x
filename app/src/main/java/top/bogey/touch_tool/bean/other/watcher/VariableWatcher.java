@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other.watcher;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.os.Handler;
 import android.os.Looper;
 
@@ -46,10 +48,14 @@ public class VariableWatcher {
     }
 
     private static final int MAX_HISTORY = 200;
+    @SerializedName("history")
     private final Deque<WatchEvent> history = new ArrayDeque<>();
     // 变量名 -> 运行时最新值文本（运行副本与编辑对象分离，实时值经赋值钩子维护）
+    @SerializedName("latestValues")
     private final Map<String, String> latestValues = new ConcurrentHashMap<>();
+    @SerializedName("listeners")
     private final Set<OnHistoryListener> listeners = ConcurrentHashMap.newKeySet();
+    @SerializedName("mainHandler")
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public synchronized void record(String varName, String oldValue, String newValue, String source) {

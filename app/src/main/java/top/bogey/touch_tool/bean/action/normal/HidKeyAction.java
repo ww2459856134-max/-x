@@ -46,8 +46,8 @@ public class HidKeyAction extends ExecuteAction {
     public void execute(TaskRunnable runnable, Pin pin) {
         String host = HidClient.getConfigHost();
         int port = HidClient.getConfigPort();
-        if (host == null) {
-            runnable.addLog(new LogInfo(new NormalLog("[HID按键] 请先在 设置 中配置 ESP32 设备IP")), 0);
+        if (!HidClient.isConfigured()) {
+            runnable.addLog(new LogInfo(new NormalLog("[HID按键] " + HidClient.configHint())), 0);
             successPin.getValue(PinBoolean.class).setValue(false);
             executeNext(runnable, outPin);
             return;
@@ -76,8 +76,8 @@ public class HidKeyAction extends ExecuteAction {
             // 给系统留一点响应时间，避免连续按键被吞
             runnable.sleep((int) Math.max(80, interval));
         } else {
-            android.widget.Toast.makeText(MainApplication.getInstance(),
-                    "[HID按键] 发送失败，请检查设备IP与WiFi网络", android.widget.Toast.LENGTH_SHORT).show();
+            // 失败详情已在上面的循环里逐条写入运行日志，这里不再重复弹 Toast
+            runnable.addLog(new LogInfo(new NormalLog("[HID按键] 本次按键未全部发送成功")), 0);
         }
 
         successPin.getValue(PinBoolean.class).setValue(allOk);

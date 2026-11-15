@@ -7,6 +7,8 @@ import android.graphics.RectF;
 import android.view.LayoutInflater;
 import android.view.View;
 
+import androidx.appcompat.widget.PopupMenu;
+
 import com.google.android.material.button.MaterialButton;
 
 import java.util.Arrays;
@@ -49,6 +51,7 @@ public class NormalActionCard extends ActionCard {
         initLock(binding.lockButton);
         initSaveVariable(binding.saveButton);
         initExpand(binding.expandButton);
+        initRestore(binding.restoreButton);
         initTest();
         initNextTime();
         initPosView(binding.position);
@@ -68,6 +71,65 @@ public class NormalActionCard extends ActionCard {
         } else {
             button.setOnClickListener(v -> new SaveOutputVariableDialog(getContext(), task, action).show());
         }
+    }
+
+    // 「添加参数」：只在有参数被删除时出现，点一下把它们放回面板
+    private void initRestore(MaterialButton button) {
+        button.setOnClickListener(v -> showRemovedPinMenu());
+        refreshRestoreButton();
+    }
+
+    // 被软删除的参数列表
+    private List<Pin> getRemovedPins() {
+        List<Pin> removedPins = new java.util.ArrayList<>();
+        for (Pin pin : action.getPins()) {
+            if (pin.isRemoved()) removedPins.add(pin);
+        }
+        return removedPins;
+    }
+
+    private void refreshRestoreButton() {
+        if (binding == null) return;
+        List<Pin> removedPins = getRemovedPins();
+        if (removedPins.isEmpty()) {
+            binding.restoreButton.setVisibility(GONE);
+            return;
+        }
+        binding.restoreButton.setVisibility(VISIBLE);
+        binding.restoreButton.setContentDescription(
+                getContext().getString(R.string.add_removed_pin, removedPins.size()));
+    }
+
+    // 弹出已删除的参数清单：第一项全部添加，后面逐项恢复
+    private void showRemovedPinMenu() {
+        List<Pin> removedPins = getRemovedPins();
+        if (removedPins.isEmpty()) {
+            refreshRestoreButton();
+            return;
+        }
+        PopupMenu popupMenu = new PopupMenu(getContext(), binding.restoreButton);
+        popupMenu.getMenu().add(0, 0, 0, getContext().getString(R.string.pin_restore_all));
+        for (int i = 0; i < removedPins.size(); i++) {
+            popupMenu.getMenu().add(0, i + 1, i + 1, removedPins.get(i).getTitle());
+        }
+        popupMenu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 0) {
+                for (Pin pin : removedPins) pin.setRemoved(false);
+                refreshPinsExpand();
+            } else {
+                restorePin(removedPins.get(id - 1));
+            }
+            refreshRestoreButton();
+            return true;
+        });
+        popupMenu.show();
+    }
+
+    @Override
+    public void refreshPinsExpand() {
+        super.refreshPinsExpand();
+        refreshRestoreButton();
     }
 
     // 「定时执行」卡片专属：显示下次执行时间，排期一目了然
@@ -117,22 +179,30 @@ public class NormalActionCard extends ActionCard {
 
     @Override
     public void addPinView(Pin pin, int offset) {
+        // 新增针脚在数据里追加在列表尾部，但显示顺序由 getDisplayPins 决定：
+        // 若它排在某个已存在的针脚之前，offset 传 0 会插到面板第一位，这里直接追加到末尾
+        int insertOffset = pin.isDynamic() ? 0 : offset;
+        if (!pin.isDynamic()) {
+            List<Pin> ordered = action.getDisplayPins();
+            int selfIndex = ordered.indexOf(pin);
+            if (selfIndex >= 0 && selfIndex < ordered.size() - 1) insertOffset = 0;
+        }
         PinView pinView;
         if (pin.isOut()) {
             if (pin.isVertical()) {
                 pinView = new PinBottomView(getContext(), this, pin);
-                binding.bottomBox.addView(pinView, binding.bottomBox.getChildCount() - offset);
+                binding.bottomBox.addView(pinView, binding.bottomBox.getChildCount() - insertOffset);
             } else {
                 pinView = new PinRightView(getContext(), this, pin);
-                binding.outBox.addView(pinView, binding.outBox.getChildCount() - offset);
+                binding.outBox.addView(pinView, binding.outBox.getChildCount() - insertOffset);
             }
         } else {
             if (pin.isVertical()) {
                 pinView = new PinTopView(getContext(), this, pin);
-                binding.topBox.addView(pinView, binding.topBox.getChildCount() - offset);
+                binding.topBox.addView(pinView, binding.topBox.getChildCount() - insertOffset);
             } else {
                 pinView = new PinLeftView(getContext(), this, pin);
-                binding.inBox.addView(pinView, binding.inBox.getChildCount() - offset);
+                binding.inBox.addView(pinView, binding.inBox.getChildCount() - insertOffset);
             }
         }
         pinView.expand(action.getExpandType());
@@ -141,17 +211,26 @@ public class NormalActionCard extends ActionCard {
 
     @Override
     public boolean isEmptyPosition(float x, float y) {
-        float scale = getScaleX();
-
+        // 顶部标题行上的独立按钮仍需逐个判断（它们不在按钮组里）
         List<View> buttons = Arrays.asList(binding.helpButton, binding.editButton, binding.testButton, binding.saveButton, binding.lockButton, binding.expandButton, binding.copyButton, binding.removeButton);
         for (View button : buttons) {
-            PointF pointF = DisplayUtil.getLocationRelativeToView(button, this);
-            float px = pointF.x * scale;
-            float py = pointF.y * scale;
-            float width = button.getWidth() * scale;
-            float height = button.getHeight() * scale;
-            if (new RectF(px, py, px + width, py + height).contains(x, y)) return false;
+            if (hitView(button, x, y)) return false;
         }
+        // 按钮组整块放行：组内以后再加按钮也不用逐个登记，避免漏登记后点击被画布当成"选中卡片"
+        if (hitView(binding.buttonGroup, x, y)) return false;
+        if (hitView(binding.restoreButton, x, y)) return false;
         return super.isEmptyPosition(x, y);
+    }
+
+    // 命中测试：用相对卡片的坐标判断是否落在某个视图内
+    private boolean hitView(View view, float x, float y) {
+        if (view == null || view.getVisibility() != VISIBLE || view.getWidth() <= 0) return false;
+        float scale = getScaleX();
+        PointF pointF = DisplayUtil.getLocationRelativeToView(view, this);
+        float px = pointF.x * scale;
+        float py = pointF.y * scale;
+        float width = view.getWidth() * scale;
+        float height = view.getHeight() * scale;
+        return new RectF(px, py, px + width, py + height).contains(x, y);
     }
 }

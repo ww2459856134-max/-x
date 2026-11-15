@@ -1,7 +1,11 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 public class OcrRecOutput {
+    @SerializedName("index")
     private final int[] index;
+    @SerializedName("value")
     private final float value;
 
     public OcrRecOutput(int[] index, float value) {

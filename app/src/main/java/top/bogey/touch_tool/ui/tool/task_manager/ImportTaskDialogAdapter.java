@@ -150,11 +150,13 @@ public class ImportTaskDialogAdapter extends RecyclerView.Adapter<ImportTaskDial
             binding.errorText.setVisibility(View.GONE);
 
             int times = taskReference.getTaskUsageTimes(taskPackage.getTask());
-            binding.getRoot().setChecked(times > 0);
-            binding.getRoot().setEnabled(times <= 1);
-            binding.getRoot().setChecked(times > 0);
             Task savedTask = TaskSaver.getInstance().getTask(taskPackage.getTask().getId());
-            if (savedTask != null && times > 0) {
+            // 同 id 已存在 = 导入会覆盖本地版本，此时默认不勾选，避免用户点一下"导入"就丢掉本地修改
+            boolean conflict = savedTask != null && times > 0;
+            // 副本模式会给任务换新 id，不会覆盖，因此冲突项在副本模式下可选
+            binding.getRoot().setChecked(!conflict && times > 0);
+            binding.getRoot().setEnabled(times <= 1 && (!conflict || importCopy));
+            if (conflict) {
                 binding.errorText.setVisibility(View.VISIBLE);
                 binding.errorText.setText(context.getString(importCopy ? R.string.task_import_copy_tips : R.string.task_import_error_tips, savedTask.getTitle()));
             }

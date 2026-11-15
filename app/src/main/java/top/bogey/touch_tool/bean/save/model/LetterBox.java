@@ -1,13 +1,19 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 
 public class LetterBox {
+    @SerializedName("bitmap")
     private final Bitmap bitmap;
+    @SerializedName("scale")
     private final float scale;
+    @SerializedName("offsetX")
     private final float offsetX;
+    @SerializedName("offsetY")
     private final float offsetY;
 
     public LetterBox(Bitmap bitmap, int targetWidth, int targetHeight) {

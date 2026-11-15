@@ -10,7 +10,6 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -111,11 +110,44 @@ public class ImportTaskDialog extends FrameLayout {
     }
 
     public void importTask() {
+        boolean importCopy = binding.importCopy.isChecked();
+        TaskRecord taskRecord = adapter.getTaskRecord(binding.importTag.isChecked());
+        if (taskRecord == null) return;
+
+        // 覆盖确认：同 id 的本地任务会被新导入内容直接替换（saveTask 内部走 setTask），
+        // 用户本地做的修改会永久丢失。这里必须再拦一道，避免误点"导入"就毁掉一周的工作。
+        if (!importCopy) {
+            int overwrite = countOverwrite(taskRecord);
+            if (overwrite > 0) {
+                new MaterialAlertDialogBuilder(getContext())
+                        .setTitle(R.string.task_import_overwrite_title)
+                        .setMessage(getContext().getString(R.string.task_import_overwrite_message, overwrite))
+                        .setPositiveButton(R.string.task_import_overwrite_confirm, (dialog, which) -> doImport(taskRecord, importCopy))
+                        .setNegativeButton(R.string.cancel, null)
+                        .show();
+                return;
+            }
+        }
+        doImport(taskRecord, importCopy);
+    }
+
+    // 统计本次导入会覆盖掉多少个本地已有任务
+    private int countOverwrite(TaskRecord taskRecord) {
+        TaskSaver taskSaver = TaskSaver.getInstance();
+        int count = 0;
+        Set<String> counted = new HashSet<>();
+        for (Task task : taskRecord.tasks()) {
+            if (task == null || task.getId() == null) continue;
+            if (!counted.add(task.getId())) continue;
+            if (taskSaver.getTask(task.getId()) != null) count++;
+        }
+        return count;
+    }
+
+    private void doImport(TaskRecord taskRecord, boolean importCopy) {
         TaskSaver taskSaver = TaskSaver.getInstance();
         VariableSaver variableSaver = VariableSaver.getInstance();
 
-        boolean importCopy = binding.importCopy.isChecked();
-        TaskRecord taskRecord = adapter.getTaskRecord(binding.importTag.isChecked());
         if (importCopy) {
             // 本地已有任务的标题，用来给副本错开名字
             Set<String> localTitles = new HashSet<>();

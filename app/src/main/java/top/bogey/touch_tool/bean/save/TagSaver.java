@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.reflect.TypeToken;
 import com.tencent.mmkv.MMKV;
 
@@ -27,8 +29,11 @@ public class TagSaver {
 
     private static final String TAG_DB = "TAG_DB";
 
+    @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID(TAG_DB, MMKV.SINGLE_PROCESS_MODE);
+    @SerializedName("tags")
     private List<String> tags;
+    @SerializedName("taskOrder")
     private final Map<String, List<String>> taskOrder = new HashMap<>();
 
     private TagSaver() {

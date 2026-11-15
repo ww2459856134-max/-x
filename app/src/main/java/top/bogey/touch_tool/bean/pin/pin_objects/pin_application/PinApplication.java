@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_application;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.NonNull;
 
 import com.google.gson.JsonObject;
@@ -16,7 +18,9 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinType;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinApplication extends PinObject {
+    @SerializedName("packageName")
     private String packageName;
+    @SerializedName("activityClasses")
     private List<String> activityClasses;
 
     public PinApplication() {

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_number;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.NonNull;
 
 import com.google.gson.JsonObject;
@@ -14,6 +16,7 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinType;
 public abstract class PinNumber<T extends Number> extends PinObject {
     protected T value;
     // 数值插值表达式：如 {单价}*{数量}，运行时先插值变量再求值，结果写入本针脚；空表示纯数值
+    @SerializedName("expression")
     private String expression;
 
     protected PinNumber(PinSubType subType) {

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_execute;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import java.util.Objects;
@@ -9,6 +11,7 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinSubType;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinStringExecute extends PinExecute {
+    @SerializedName("value")
     private String value;
 
     public PinStringExecute() {

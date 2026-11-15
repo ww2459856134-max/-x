@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.logic;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
@@ -34,6 +36,7 @@ public class RandomExecuteAction extends ExecuteAction implements DynamicPinsAct
     // 新针脚追加在末尾，旧任务按位置同步不受影响
     private final transient Pin weightPin = new NotLinkAblePin(new PinString(), R.string.random_action_weight);
 
+    @SerializedName("random")
     private final Random random = new Random();
 
     public RandomExecuteAction() {

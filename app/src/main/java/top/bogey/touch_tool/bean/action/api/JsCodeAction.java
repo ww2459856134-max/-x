@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.api;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.widget.Toast;
@@ -228,6 +230,7 @@ public class JsCodeAction extends ExecuteAction {
 
     // 超时保护上下文：解释模式下定期回调，超时抛出异常中断脚本
     private static class TimeoutContext extends Context {
+        @SerializedName("deadline")
         private final long deadline;
 
         public TimeoutContext(long deadline) {

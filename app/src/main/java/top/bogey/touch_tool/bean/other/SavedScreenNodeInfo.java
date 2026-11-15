@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
@@ -10,8 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class SavedScreenNodeInfo {
+    @SerializedName("time")
     private final long time = System.currentTimeMillis();
+    @SerializedName("image")
     private String image;
+    @SerializedName("roots")
     private final List<SavedNodeInfo> roots = new ArrayList<>();
 
     public SavedScreenNodeInfo(Bitmap image, List<NodeInfo> roots) {

@@ -1,12 +1,17 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.RectF;
 
 import androidx.annotation.NonNull;
 
 public class ModelResult {
+    @SerializedName("text")
     private final String text;
+    @SerializedName("value")
     private final float value;
+    @SerializedName("area")
     private final RectF area;
 
     ModelResult(String text, float value, RectF area) {

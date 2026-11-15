@@ -1,11 +1,14 @@
 package top.bogey.touch_tool.bean.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
 public class TaskManager implements ITaskManager {
     private transient Task parent;
+    @SerializedName("tasks")
     private final List<Task> tasks = new ArrayList<>();
 
     public TaskManager(Task parent) {

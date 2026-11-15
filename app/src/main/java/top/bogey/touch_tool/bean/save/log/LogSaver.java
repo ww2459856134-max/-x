@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.log;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -23,7 +25,9 @@ public class LogSaver {
     }
 
     private final static String LOG_DIR = MainApplication.getInstance().getCacheDir().getAbsolutePath() + "/" + AppUtil.LOG_DIR_NAME;
+    @SerializedName("saves")
     private final Map<String, LogSave> saves = new ConcurrentHashMap<>();
+    @SerializedName("listeners")
     private final Set<LogSaveListener> listeners = new HashSet<>();
 
     public LogSave getLogSave(String key) {

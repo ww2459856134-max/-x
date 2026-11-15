@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.combo;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.Nullable;
 
 import com.google.gson.JsonArray;
@@ -40,6 +42,7 @@ public class ComboSaver {
         }
     }
 
+    @SerializedName("combos")
     private final List<ActionCombo> combos = new ArrayList<>();
 
     private ComboSaver() {

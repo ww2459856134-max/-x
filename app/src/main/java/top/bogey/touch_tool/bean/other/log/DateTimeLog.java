@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other.log;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import top.bogey.touch_tool.MainApplication;
@@ -7,6 +9,7 @@ import top.bogey.touch_tool.utils.AppUtil;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class DateTimeLog extends Log {
+    @SerializedName("dateTime")
     private long dateTime = System.currentTimeMillis();
 
     public DateTimeLog() {

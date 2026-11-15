@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.NonNull;
 
 import com.google.gson.JsonObject;
@@ -7,6 +9,7 @@ import com.google.gson.JsonObject;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinBoolean extends PinObject {
+    @SerializedName("value")
     private boolean value;
 
     public PinBoolean() {

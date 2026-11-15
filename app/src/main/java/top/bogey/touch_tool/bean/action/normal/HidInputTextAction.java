@@ -1,6 +1,5 @@
 package top.bogey.touch_tool.bean.action.normal;
 
-import android.widget.Toast;
 
 import com.google.gson.JsonObject;
 
@@ -41,8 +40,8 @@ public class HidInputTextAction extends ExecuteAction {
         int port = HidClient.getConfigPort();
         String text = ((PinString) getPinValue(runnable, textPin)).getValue();
 
-        if (host == null) {
-            runnable.addLog(new LogInfo(new NormalLog("[HID输入] 请先在 设置 中配置 ESP32 设备IP")), 0);
+        if (!HidClient.isConfigured()) {
+            runnable.addLog(new LogInfo(new NormalLog("[HID输入] " + HidClient.configHint())), 0);
             successPin.getValue(PinBoolean.class).setValue(false);
             executeNext(runnable, outPin);
             return;
@@ -57,9 +56,8 @@ public class HidInputTextAction extends ExecuteAction {
         // 只支持 ASCII：遇到非 ASCII 直接提示，避免打出乱码
         boolean asciiOnly = text.chars().allMatch(c -> c >= 0x20 && c < 0x7F);
         if (!asciiOnly) {
-            runnable.addLog(new LogInfo(new NormalLog("[HID输入] 含中文等非 ASCII 字符，HID 键盘无法输入，建议改用粘贴")), 0);
-            Toast.makeText(MainApplication.getInstance(),
-                    "[HID输入] 仅支持英文数字符号，中文请改用粘贴", Toast.LENGTH_SHORT).show();
+            // 提示只走运行日志：动作在后台线程池执行，这里弹 Toast 依赖厂商实现且有噪音
+            runnable.addLog(new LogInfo(new NormalLog("[HID输入] 含中文等非 ASCII 字符，HID 键盘仅支持英文数字符号，建议改用粘贴")), 0);
         }
 
         long interval = Math.max(0, ((PinInteger) getPinValue(runnable, intervalPin)).intValue());
@@ -71,8 +69,6 @@ public class HidInputTextAction extends ExecuteAction {
             runnable.sleep((int) Math.min(30000, text.length() * interval + 120));
         } else {
             runnable.addLog(new LogInfo(new NormalLog("[HID输入] 发送失败: " + hexLog)), 0);
-            Toast.makeText(MainApplication.getInstance(),
-                    "[HID输入] 发送失败，请检查设备IP与WiFi网络", Toast.LENGTH_SHORT).show();
         }
 
         successPin.getValue(PinBoolean.class).setValue(ok);

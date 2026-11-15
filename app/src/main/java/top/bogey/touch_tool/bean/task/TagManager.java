@@ -1,9 +1,12 @@
 package top.bogey.touch_tool.bean.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 
 public class TagManager implements ITagManager {
+    @SerializedName("tags")
     private final List<String> tags = new ArrayList<>();
 
     @Override

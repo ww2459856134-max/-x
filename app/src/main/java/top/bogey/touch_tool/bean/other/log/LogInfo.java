@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other.log;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.content.Context;
 
 import com.google.gson.JsonDeserializationContext;
@@ -20,9 +22,13 @@ import top.bogey.touch_tool.utils.tree.ILazyTreeNodeData;
 import top.bogey.touch_tool.utils.tree.ITreeNodeData;
 
 public class LogInfo implements ILazyTreeNodeData {
+    @SerializedName("uid")
     private String uid;
+    @SerializedName("time")
     private final long time;
+    @SerializedName("log")
     private final Log log;
+    @SerializedName("children")
     private final List<String> children = new ArrayList<>();
     private final transient List<LogInfo> childrenLog = new ArrayList<>();
 

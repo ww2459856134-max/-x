@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.node;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonObject;
 
 import java.util.List;
@@ -129,6 +131,7 @@ public class IsNodeExistAction extends CalculateAction {
 
     // ---------------- ShowAblePin 子类（按类型显隐，统一实现） ----------------
     private static class TypeShowablePin extends ShowAblePin {
+        @SerializedName("match")
         private final IntPredicate match;
 
         public TypeShowablePin(PinBase value, int titleId, IntPredicate match) {

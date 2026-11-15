@@ -53,6 +53,16 @@ public class TaskRunnable implements Runnable {
     private final Stack<LogInfo> logStack = new Stack<>();
     private final Stack<Integer> logStackIndex = new Stack<>();
 
+    /**
+     * 日志状态锁。
+     * <p>
+     * 为什么需要：底层 {@code LogSave.addLog} 是 synchronized 的，说明写日志本来就可能是
+     * 多线程（并行分支、子任务、超时监听）。但 logStack / logStackIndex / cacheLogList
+     * 这三处在这一层完全没有保护，push/pop 与写入交错时会丢日志层级，
+     * 甚至在 logStack 为空时被 case -1 命中而抛 EmptyStackException。
+     */
+    private final Object logLock = new Object();
+
     public TaskRunnable(Task task, StartAction startAction) {
         this.task = task;
         this.startAction = startAction;
@@ -98,8 +108,10 @@ public class TaskRunnable implements Runnable {
         }
 
         try {
-            while (!logStack.isEmpty()) {
-                addLog(logStack.pop(), 0);
+            synchronized (logLock) {
+                while (!logStack.isEmpty()) {
+                    addLogLocked(logStack.pop());
+                }
             }
             if (logged) addLog(new LogInfo(new DateTimeLog()), 0);
         } catch (Exception e) {
@@ -112,15 +124,22 @@ public class TaskRunnable implements Runnable {
 
     public void pushStack(Task task, Action action) {
         taskContextStack.push(new TaskContext(task, action));
-        if (debug) logStackIndex.push(logStack.size());
+        if (debug) {
+            synchronized (logLock) {
+                logStackIndex.push(logStack.size());
+            }
+        }
     }
 
     public void popStack() {
         taskContextStack.pop();
         if (debug) {
-            int index = logStackIndex.pop();
-            while (logStack.size() > index) {
-                addLog(logStack.pop(), 0);
+            synchronized (logLock) {
+                if (logStackIndex.isEmpty()) return;
+                int index = logStackIndex.pop();
+                while (logStack.size() > index) {
+                    addLogLocked(logStack.pop());
+                }
             }
         }
     }
@@ -178,29 +197,50 @@ public class TaskRunnable implements Runnable {
     }
 
     public void addLog(LogInfo logInfo, int stackOption) {
-        switch (stackOption) {
-            case -1 -> {
-                LogInfo info = logStack.pop();
-                info.syncLog(logInfo.getLogObject());
-                addLog(info, 0);
-            }
-            case 0 -> {
-                if (logStack.isEmpty()) {
-                    if (!cacheLog) {
-                        LogSaver.getInstance().addLog(task.getId(), logInfo, true);
-                        logged = true;
+        // 锁内同时保证"栈结构"与"落盘顺序"一致：若把 LogSaver 调用挪到锁外，
+        // 多线程下日志条目的 uid 会与实际层级顺序错位，日志树看起来会乱。
+        synchronized (logLock) {
+            switch (stackOption) {
+                case -1 -> {
+                    if (logStack.isEmpty()) {
+                        // 防御：没有对应的入栈记录（父日志可能已被提前弹出），退化为普通日志
+                        fallbackLog(logInfo);
+                        return;
                     }
-                    cacheLogList.add(logInfo);
-                } else {
-                    logStack.peek().addChild(logInfo);
-                    if (!cacheLog) {
-                        LogSaver.getInstance().addLog(task.getId(), logInfo, false);
-                        logged = true;
-                    }
+                    LogInfo info = logStack.pop();
+                    info.syncLog(logInfo.getLogObject());
+                    addLogLocked(info);
                 }
+                case 0 -> addLogLocked(logInfo);
+                case 1 -> logStack.push(logInfo);
             }
-            case 1 -> logStack.push(logInfo);
         }
+    }
+
+    /** 调用方必须已持有 logLock */
+    private void addLogLocked(LogInfo logInfo) {
+        if (logStack.isEmpty()) {
+            if (!cacheLog) {
+                LogSaver.getInstance().addLog(task.getId(), logInfo, true);
+                logged = true;
+            }
+            cacheLogList.add(logInfo);
+        } else {
+            logStack.peek().addChild(logInfo);
+            if (!cacheLog) {
+                LogSaver.getInstance().addLog(task.getId(), logInfo, false);
+                logged = true;
+            }
+        }
+    }
+
+    /** 调用方必须已持有 logLock */
+    private void fallbackLog(LogInfo logInfo) {
+        if (!cacheLog) {
+            LogSaver.getInstance().addLog(task.getId(), logInfo, true);
+            logged = true;
+        }
+        cacheLogList.add(logInfo);
     }
 
     public void addDebugLog(Action action, int stackOption) {
@@ -208,8 +248,11 @@ public class TaskRunnable implements Runnable {
         if (debug) addLog(new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0)), stackOption);
     }
 
+    /** 返回快照：调用方（并行分支汇总）会遍历，直接给内部 list 会触发并发修改异常 */
     public List<LogInfo> getCacheLogList() {
-        return cacheLogList;
+        synchronized (logLock) {
+            return new ArrayList<>(cacheLogList);
+        }
     }
 
     public int getProgress() {

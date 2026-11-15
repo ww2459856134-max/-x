@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.AttrRes;
 import androidx.annotation.StringRes;
 
@@ -7,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class ActionCheckResult {
+    @SerializedName("results")
     private final List<Result> results = new ArrayList<>();
 
     public void addResult(ResultType type, @StringRes int msg) {

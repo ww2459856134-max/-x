@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.graphics.Point;
@@ -247,7 +249,9 @@ public class PinTouchPath extends PinScaleAble<String> {
 
     // 路径片段，格式为 time;[id.x.y,id.x.y,...]
     public static class PathPart {
+        @SerializedName("time")
         private int time;
+        @SerializedName("points")
         private final Set<PathPoint> points = new HashSet<>();
 
         public PathPart(int time) {
@@ -365,7 +369,9 @@ public class PinTouchPath extends PinScaleAble<String> {
 
     // 路径点 格式为 id.x.y
     public static class PathPoint extends Point {
+        @SerializedName("id")
         private int id;
+        @SerializedName("end")
         private boolean end;
 
         public PathPoint(int id, int x, int y) {

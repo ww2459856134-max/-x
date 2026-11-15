@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other.run;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.os.Handler;
 import android.os.Looper;
 
@@ -28,9 +30,12 @@ import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinImage;
 public class RunResultSaver {
     private volatile static RunResultSaver instance;
 
+    @SerializedName("results")
     private final Map<String, ActionRunResult> results = new ConcurrentHashMap<>();
     // 每个任务本轮运行的开始时间戳：用于区分"本次执行过"与"上次残留"（时间戳方案天然免疫重复 beginRun）
+    @SerializedName("runMarks")
     private final Map<String, Long> runMarks = new ConcurrentHashMap<>();
+    @SerializedName("runCounts")
     private final Map<String, Integer> runCounts = new ConcurrentHashMap<>();
 
     // 任务维度的运行统计（本会话累计）
@@ -45,8 +50,11 @@ public class RunResultSaver {
         public String lastRunTime;
     }
 
+    @SerializedName("statsMap")
     private final Map<String, TaskStats> statsMap = new ConcurrentHashMap<>();
+    @SerializedName("listeners")
     private final Set<OnRunResultListener> listeners = ConcurrentHashMap.newKeySet();
+    @SerializedName("mainHandler")
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public interface OnRunResultListener {

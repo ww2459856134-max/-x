@@ -64,10 +64,12 @@ public class HidRelayAction extends ExecuteAction {
         Point endPoint = end.getValue();
         long time = Math.max(0, Math.min(60000, duration.getValue()));
 
-        if (host == null || startPoint == null) {
-            if (host == null) android.widget.Toast.makeText(MainApplication.getInstance(),
-                    "[HID中继] 请先在 设置 中配置 ESP32 设备IP", android.widget.Toast.LENGTH_SHORT).show();
-            runnable.addLog(new LogInfo(new NormalLog("[HID中继] 请先在 设置 中配置 ESP32 设备IP")), 0);
+        if (!HidClient.isConfigured() || startPoint == null) {
+            if (!HidClient.isConfigured()) {
+                runnable.addLog(new LogInfo(new NormalLog("[HID中继] " + HidClient.configHint())), 0);
+            } else {
+                runnable.addLog(new LogInfo(new NormalLog("[HID中继] 起点/终点为空，无法执行")), 0);
+            }
             successPin.getValue(PinBoolean.class).setValue(false);
             executeNext(runnable, outPin);
             return;
@@ -117,12 +119,14 @@ public class HidRelayAction extends ExecuteAction {
             if (!ok) {
                 allOk = false;
                 runnable.addLog(new LogInfo(new NormalLog("[HID中继] 发送失败: " + hexLog)), 0);
-                android.widget.Toast.makeText(MainApplication.getInstance(),
-                        "[HID中继] 发送失败，请检查设备IP与WiFi网络", android.widget.Toast.LENGTH_SHORT).show();
                 break;
             }
             if (i == 0) {
-                runnable.addLog(new LogInfo(new NormalLog("[HID中继] " + host + ":" + port
+                // 纯蓝牙模式没有 IP，日志里按实际通道显示，避免出现 "null:21115"
+                String target = (host != null && !host.trim().isEmpty())
+                        ? host + ":" + port
+                        : "BLE " + top.bogey.touch_tool.utils.BleHidClient.getConfigMac();
+                runnable.addLog(new LogInfo(new NormalLog("[HID中继] " + target
                         + " len=" + (hexLog.length() / 3) + " hex=" + hexLog)), 0);
             }
             // 等待固件按 duration 插值完成，避免连续手势重叠

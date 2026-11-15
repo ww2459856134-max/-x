@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
@@ -23,8 +25,11 @@ import top.bogey.touch_tool.utils.GsonUtil;
 
 public class Variable extends Identity implements ITagManager {
     private transient Task parent;
+    @SerializedName("value")
     private PinObject value;
+    @SerializedName("saveValue")
     private PinObject saveValue;
+    @SerializedName("tagManager")
     private final TagManager tagManager;
 
     public Variable(PinObject value) {

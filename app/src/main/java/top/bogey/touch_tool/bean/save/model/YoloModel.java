@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -21,7 +23,9 @@ import java.util.zip.ZipInputStream;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class YoloModel extends LiteRTModel {
+    @SerializedName("labels")
     private List<String> labels = new ArrayList<>();
+    @SerializedName("modelConfig")
     private YoloModelConfig modelConfig;
 
     private transient LiteRTModelExecutor executor;

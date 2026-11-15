@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_execute;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
@@ -17,6 +19,7 @@ import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinIconExecute extends PinStringExecute {
+    @SerializedName("image")
     private String image;
     private transient Bitmap bitmap;
 

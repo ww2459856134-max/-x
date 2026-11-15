@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.util.Pair;
 
 import com.tencent.mmkv.MMKV;
@@ -19,6 +21,7 @@ public class SearchHistorySaver {
         return instance;
     }
 
+    @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID("SEARCH_HISTORY_DB", MMKV.SINGLE_PROCESS_MODE);
 
     public void addSearchHistory(String history) {

@@ -1,6 +1,9 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 public abstract class ModelConfig {
+    @SerializedName("modelName")
     private final String modelName;
 
     public ModelConfig(String modelName) {

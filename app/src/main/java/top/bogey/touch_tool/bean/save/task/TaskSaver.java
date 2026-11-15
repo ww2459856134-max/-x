@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.net.Uri;
 
 import com.tencent.mmkv.MMKV;
@@ -52,8 +54,11 @@ public class TaskSaver {
         return tags.contains(tag);
     }
 
+    @SerializedName("saves")
     private final Map<String, TaskSave> saves = new HashMap<>();
+    @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID("TASK_DB", MMKV.SINGLE_PROCESS_MODE);
+    @SerializedName("listeners")
     private final Set<TaskSaveListener> listeners = new HashSet<>();
 
     private TaskSaver() {

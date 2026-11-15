@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.action.normal;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Point;
 
 import com.google.gson.JsonObject;
@@ -11,6 +13,7 @@ import top.bogey.touch_tool.service.TaskRunnable;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class ShowTextAction extends CalculateAction {
+    @SerializedName("size")
     private Point size = new Point();
 
     public ShowTextAction() {

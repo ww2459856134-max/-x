@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.log;
 
+import com.google.gson.annotations.SerializedName;
+
 import com.tencent.mmkv.MMKV;
 
 import top.bogey.touch_tool.bean.other.log.LogInfo;
@@ -10,9 +12,12 @@ import top.bogey.touch_tool.utils.tree.ITreeNodeDataLoader;
 public class LogSave implements ITreeNodeDataLoader {
     private final static String COUNT = "count";
 
+    @SerializedName("mmkv")
     private final MMKV mmkv;
+    @SerializedName("key")
     private final String key;
 
+    @SerializedName("time")
     private long time = System.currentTimeMillis();
 
     public LogSave(String key, String path) {

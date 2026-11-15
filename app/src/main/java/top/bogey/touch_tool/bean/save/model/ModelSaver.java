@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
@@ -36,9 +38,13 @@ public class ModelSaver {
     private static final String MODEL_DB = "MODEL_DB";
     private static final String METADATA = "metadata.json";
 
+    @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID(MODEL_DB, MMKV.SINGLE_PROCESS_MODE);
+    @SerializedName("modelMap")
     private final Map<String, LiteRTModel> modelMap = new LinkedHashMap<>();
+    @SerializedName("listeners")
     private final Set<OnModelChangedListener> listeners = ConcurrentHashMap.newKeySet();
+    @SerializedName("mainHandler")
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public interface OnModelChangedListener {

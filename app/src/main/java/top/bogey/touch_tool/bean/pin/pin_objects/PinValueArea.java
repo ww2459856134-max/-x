@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.NonNull;
 
 import com.google.gson.JsonObject;
@@ -7,9 +9,12 @@ import com.google.gson.JsonObject;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinValueArea extends PinObject {
+    @SerializedName("min")
     private int min;
+    @SerializedName("max")
     private int max;
     // 区间插值表达式：如 {延迟范围} 或 {最小}~{最大}，运行时插值后解析；空表示纯数值区间
+    @SerializedName("expression")
     private String expression;
 
     public PinValueArea() {

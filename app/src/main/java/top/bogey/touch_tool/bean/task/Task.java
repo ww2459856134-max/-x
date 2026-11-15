@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.task;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Point;
 
 import com.google.gson.JsonDeserializationContext;
@@ -38,20 +40,35 @@ import top.bogey.touch_tool.utils.GsonUtil;
 import top.bogey.touch_tool.utils.callback.BooleanResultCallback;
 
 public class Task extends Identity implements IActionManager, ITaskManager, IVariableManager, ITagManager {
+    // 当前存档结构版本。改动字段类型/语义/拆分时 +1，并在 TaskMigrator 里补一步迁移
+    public final static int SCHEMA_VERSION = 1;
+
     public final static int FLAG_DEBUG = 1;
     // 隐藏运行结果角标（默认显示，flag 语义保证旧任务兼容）
     public final static int FLAG_HIDE_RUN_BADGE = 2;
 
+    @SerializedName("createTime")
     private final long createTime;
 
+    @SerializedName("actionManager")
     private final ActionManager actionManager;
 
+    @SerializedName("taskManager")
     private final TaskManager taskManager;
+    @SerializedName("variableManager")
     private final VariableManager variableManager;
 
+    @SerializedName("tagManager")
     private final TagManager tagManager;
 
+    @SerializedName("flag")
     private int flag = 0;
+
+    // 存档结构版本：老数据没有这个字段，读出为 0；新建/迁移后写当前版本。
+    // 改字段类型、改字段语义、拆分字段时，靠它触发 TaskMigrator 的迁移链，
+    // 单纯改字段名不需要加版本——@SerializedName 已经把 JSON key 绑死了。
+    @SerializedName("schemaVersion")
+    private int schemaVersion = SCHEMA_VERSION;
 
     private transient Task parent;
 
@@ -457,6 +474,17 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
 
     public int getFlag() {
         return flag;
+    }
+
+    /**
+     * 存档结构版本。0 表示"引入版本号之前的历史数据"，已在 TaskSave 读取时自动迁移。
+     */
+    public int getSchemaVersion() {
+        return schemaVersion;
+    }
+
+    public void setSchemaVersion(int schemaVersion) {
+        this.schemaVersion = schemaVersion;
     }
 
     public void setFlag(int flag) {

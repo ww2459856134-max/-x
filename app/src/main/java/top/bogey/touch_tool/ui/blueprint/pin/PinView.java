@@ -70,8 +70,13 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
         Button removeButton = getRemoveButton();
         if (removeButton != null) {
-            removeButton.setVisibility(pin.isDynamic() ? VISIBLE : GONE);
-            removeButton.setOnClickListener(v -> card.removePin(pin));
+            // 动态针脚可直接删；普通参数针脚走「打标记」的软删除，位置和值都保留
+            boolean removable = pin.isDynamic() || pin.canRemove();
+            removeButton.setVisibility(removable ? VISIBLE : GONE);
+            removeButton.setOnClickListener(v -> {
+                if (pin.isDynamic()) card.removePin(pin);
+                else card.softRemovePin(pin);
+            });
         }
 
         // 拖动柄只出现在可拖动排序的卡片里，且只给动态添加的针脚做提示
@@ -193,6 +198,11 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
     public void expand(Action.ExpandType expandType) {
         if (pin instanceof AlwaysShowPin) return;
+        // 用户删除的针脚：直接不渲染，但数据仍在列表原位，随时可以恢复
+        if (pin.isRemoved()) {
+            setVisibility(GONE);
+            return;
+        }
         if (pin instanceof NotShowPin) {
             setVisibility(GONE);
             return;
@@ -287,6 +297,8 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
     @Override
     public void onValueUpdated(Task task, Pin origin, PinBase value) {
+        // 值和折叠/删除状态都可能变化，统一走一次重排
+        if (card != null) post(card::refreshPinsExpand);
     }
 
     @Override

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Color;
 
 import androidx.annotation.ColorInt;
@@ -61,7 +63,9 @@ public class PinColor extends PinScaleAble<PinColor.ColorInfo> {
 
     public static class ColorInfo {
         private @ColorInt int color;
+        @SerializedName("minArea")
         private int minArea;
+        @SerializedName("maxArea")
         private int maxArea;
 
         public ColorInfo(@ColorInt int color, int minArea, int maxArea) {

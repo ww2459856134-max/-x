@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.StringRes;
 
 import com.google.gson.JsonDeserializationContext;
@@ -23,6 +25,8 @@ import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.base.Identity;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBase;
+import top.bogey.touch_tool.bean.pin.pin_objects.PinAdd;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinMap;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinType;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_list.PinList;
@@ -30,16 +34,26 @@ import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class Pin extends Identity {
+    @SerializedName("value")
     private PinBase value;
+    @SerializedName("links")
     private Map<String, String> links = new HashMap<>();
 
     // 快速存变量：输出针脚绑定的变量 id，运行时执行完自动把针脚值写入该变量
+    @SerializedName("saveVarId")
     private String saveVarId;
 
+    @SerializedName("out")
     private boolean out;
     // 是否为动态针脚，动态针脚可以被删除
+    @SerializedName("dynamic")
     private boolean dynamic;
+    @SerializedName("hide")
     private boolean hide;
+    // 用户删除标记。只打标记、不从 pins 列表移除：针脚仍占住原来的位置，
+    // 「按位置反序列化」的老逻辑完全不受影响，删错了也能原样恢复（值、连线都还在）。
+    @SerializedName("removed")
+    private Boolean removed;
 
     private transient String ownerId;
     private transient @StringRes int titleId;
@@ -82,6 +96,7 @@ public class Pin extends Identity {
         dynamic = GsonUtil.getAsBoolean(jsonObject, "dynamic", false);
         hide = GsonUtil.getAsBoolean(jsonObject, "hide", false);
         saveVarId = GsonUtil.getAsString(jsonObject, "saveVarId", null);
+        removed = GsonUtil.getAsBoolean(jsonObject, "removed", false) ? Boolean.TRUE : null;
     }
 
     public void sync(Pin pin) {
@@ -98,6 +113,8 @@ public class Pin extends Identity {
         setDynamic(pin.isDynamic());
         setHide(pin.isHide());
         setSaveVarId(pin.saveVarId);
+        // 删除标记必须随存档一起流转，否则复制卡片后已删除的参数会「复活」
+        if (pin.removed != null) setRemoved(pin.removed);
     }
 
     public Pin getLinkedPin(Task task) {
@@ -329,6 +346,28 @@ public class Pin extends Identity {
 
     public void setHide(boolean hide) {
         this.hide = hide;
+    }
+
+    // 用户是否已删除该针脚（仅隐藏语义）
+    public boolean isRemoved() {
+        return removed != null && removed;
+    }
+
+    public void setRemoved(boolean removed) {
+        this.removed = removed;
+    }
+
+    // 能否被用户删除：流程针脚（入口/出口/未达成/添加占位）一律不允许，
+    // 已连线的也不允许（删了线画不出来，但 links 还在，会出现看不见却仍在被读的怪现象）
+    public boolean canRemove() {
+        if (value instanceof PinExecute) return false;
+        if (value instanceof PinAdd) return false;
+        return !isLinked();
+    }
+
+    // 是否应该出现在面板上（显示顺序由 Action.getDisplayPins 决定，这里只管显示与否）
+    public boolean isVisible() {
+        return !isRemoved();
     }
 
     public String getOwnerId() {

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.save.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.util.Log;
 
 import com.google.ai.edge.litert.Accelerator;
@@ -27,11 +29,16 @@ public class LiteRTModelExecutor {
         }
     }
 
+    @SerializedName("model")
     private CompiledModel model;
+    @SerializedName("inputs")
     private List<TensorBuffer> inputs;
+    @SerializedName("outputs")
     private List<TensorBuffer> outputs;
 
+    @SerializedName("inputShape")
     private int[] inputShape;
+    @SerializedName("outputShape")
     private int[] outputShape;
 
     public LiteRTModelExecutor(String modelPath) {

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.pin.pin_objects.pin_string;
 
+import com.google.gson.annotations.SerializedName;
+
 import androidx.annotation.ArrayRes;
 
 import com.google.gson.JsonObject;
@@ -15,6 +17,7 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinSubType;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class PinSingleSelect extends PinString {
+    @SerializedName("options")
     private List<String> options = new ArrayList<>();
 
     public PinSingleSelect() {

@@ -1,5 +1,7 @@
 package top.bogey.touch_tool.bean.other.log;
 
+import com.google.gson.annotations.SerializedName;
+
 import android.graphics.Bitmap;
 
 import com.google.gson.JsonObject;
@@ -20,12 +22,18 @@ import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.utils.GsonUtil;
 
 public class ActionLog extends Log {
+    @SerializedName("index")
     private final int index;
 
+    @SerializedName("topTaskId")
     private final String topTaskId;
+    @SerializedName("taskId")
     private final String taskId;
+    @SerializedName("actionId")
     private final String actionId;
+    @SerializedName("execute")
     private final boolean execute;
+    @SerializedName("values")
     private final Map<String, PinObject> values = new LinkedHashMap<>();
 
     public ActionLog(int index, Task task, Action action, boolean execute) {
