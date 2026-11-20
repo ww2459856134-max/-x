@@ -21,7 +21,9 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -36,6 +38,7 @@ import androidx.annotation.Nullable;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -48,7 +51,11 @@ import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.action.ActionInfo;
 import top.bogey.touch_tool.bean.action.parent.SyncAction;
+import top.bogey.touch_tool.bean.action.variable.GetOrSetVariableAction;
+import top.bogey.touch_tool.bean.action.variable.GetVariableAction;
+import top.bogey.touch_tool.bean.action.variable.SetVariableAction;
 import top.bogey.touch_tool.bean.pin.Pin;
+import top.bogey.touch_tool.bean.pin.PinInfo;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.save.task.TaskSaveListener;
@@ -96,6 +103,13 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
     private final Paint gridPaint;
     private final Paint linkPaint;
 
+    // 绘制缓存：连线 Path / 角点效果 / 选中颜色滤镜跨帧复用，
+    // 拖动缩放时每帧几十条连线不再重建对象，消除 GC 抖动（第七轮 P1-1）
+    private final Path linkPath = new Path();
+    private CornerPathEffect cornerPathEffect = null;
+    private float cornerEffectGridSize = -1;
+    private LightingColorFilter selectedColorFilter = null;
+
     private final ScaleGestureDetector detector;
 
     private TouchState touchState = TouchState.TOUCH_NONE;
@@ -127,7 +141,52 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
     private boolean editable = true;
 
+    // 打开任务分帧加载预算（v124）：单帧最多花 8ms 造卡，剩余留给渲染
+    private static final long LOAD_BUDGET_MS = 8;
+    private static final int LOAD_MIN_BATCH = 4;
+    // 加载代次：切换任务时自增，用来作废上一轮还在排队的加载链
+    private int loadGeneration = 0;
+
     private boolean loaded = false;
+
+    // 视口矩形：只在测量尺寸变化时重建，避免每张卡每次定位都 new RectF
+    private final RectF windowRect = new RectF();
+
+    // 视口坐标分配 & 可视性判定复用同一个 RectF，消除每张卡每次定位的 1~3 次堆分配
+    private final RectF tmpCardRect = new RectF();
+
+    // 是否已完成过首帧布局；首帧前算出的坐标与可见性都作废，由 onLayout 统一补算
+    private boolean layoutApplied = false;
+
+    // 校验已排队：合并多次 checkCards() 请求，避免重复跑全量 check()
+    private boolean checkScheduled = false;
+
+    // ===== 平移快速路径 =====
+    // 缩放不变时，平移只是所有卡片整体位移：容器用 translation 一帧挪完，
+    // 不再逐卡 setX/setY（100 张卡每次移动事件要碰 100 个 View）。
+    // 代价是容器坐标系临时出现了位移，所以在按下、缩放、程序化取坐标前必须先归位。
+    private float panCorrectionX = 0;
+    private float panCorrectionY = 0;
+
+    // ===== 造卡时序调度（v135）=====
+    // 打开任务时，用户最先看到的是卡片的摆放形状。原来的顺序是"按 x+y 从左上角依次造"，
+    // 于是屏幕中心的卡片要排队等在几百张卡之后。这里改成：
+    //   1) 先按视口把动作分成「首屏可见」与「其余」，首屏内按离屏幕中心远近排序，
+    //      用较大的帧预算快速铺出用户正在看的那一片；
+    //   2) 其余动作用较小预算一帧一帧补，绝不抢首屏的帧；
+    //   3) 用户一按屏幕就暂停补造（拖动/缩放/点击优先），松手 120ms 后自动续上。
+    // 不改变 task 里的动作列表顺序，只影响 View 的建造顺序。
+    private static final long LOAD_FIRST_BUDGET_MS = 32;
+    private static final int LOAD_FIRST_MIN_BATCH = 8;
+    private static final long LOAD_REST_BUDGET_MS = 3;
+    private static final int LOAD_REST_MIN_BATCH = 2;
+
+    private List<Action> loadVisible = Collections.emptyList();
+    private List<Action> loadRest = Collections.emptyList();
+    private int loadRestIndex = 0;
+    private boolean loadPaused = false;
+    private float loadCenterX = 0;
+    private float loadCenterY = 0;
 
     public CardLayoutView(@NonNull Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
@@ -173,6 +232,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
             @Override
             public boolean onScaleBegin(@NonNull ScaleGestureDetector detector) {
+                commitPan();
                 touchState = TouchState.TOUCH_SCALE;
                 return true;
             }
@@ -191,6 +251,32 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
     @Override
     public void onRunResultRecorded() {
         refreshRunBadges();
+    }
+
+    @Override
+    public void onRunResultRecorded(String actionId) {
+        // 定向刷新：只更新刚执行的那个动作的角标，不再全卡遍历（手动执行专项 #1）
+        ActionCard card = cards.get(actionId);
+        if (card != null) card.refreshRunBadge();
+    }
+
+    /** 平移：缩放未变时的快速路径，只挪容器，不逐卡定位 */
+    private void panBy(float dx, float dy) {
+        panCorrectionX -= dx;
+        panCorrectionY -= dy;
+        setTranslationX(-panCorrectionX);
+        setTranslationY(-panCorrectionY);
+        if (panCorrectionX == 0 && panCorrectionY == 0) updateCardsPos();
+    }
+
+    /** 归位：把容器上的平移量换成每张卡的真实坐标，之后坐标运算与前缀逻辑都按原语义走 */
+    private void commitPan() {
+        if (panCorrectionX == 0 && panCorrectionY == 0) return;
+        panCorrectionX = 0;
+        panCorrectionY = 0;
+        setTranslationX(0);
+        setTranslationY(0);
+        updateCardsPos();
     }
 
     // 刷新全部卡片运行角标（编辑页 onResume 时也调用一次兜底）
@@ -217,6 +303,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
         this.task = task;
         loaded = false;
+        layoutApplied = false;
         offsetX = layoutInfo.getOffsetX();
         offsetY = layoutInfo.getOffsetY();
         scale = layoutInfo.getScale();
@@ -232,29 +319,140 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
             Point pos2 = o2.getPos();
             return (pos1.x + pos1.y) - (pos2.x + pos2.y);
         });
+        loadGeneration++;
         loadCards(0);
     }
 
-    private void loadCards(int index) {
-        Map<String, ActionCard> cardMap = new HashMap<>();
-        for (int i = index; i < index + 5; i++) {
-            if (i >= actions.size()) {
-                updateCardsPos(cardMap);
+    private void loadCards(int start) {
+        if (actions == null) return;
+        // 页面暂时不在窗口上（退出编辑页 / 被临时移除）：先不造卡，排进 View 的 RunQueue，
+        // 重新挂载后自动继续，既不后台空跑也不会留下半页卡片
+        // （start == 0 时 setTask 是在 onCreateView 里同步调用的，此时可能尚未 attach，不能拦）
+        if (start > 0 && !isAttachedToWindow()) {
+            final int gen = loadGeneration;
+            post(() -> {
+                if (gen == loadGeneration) loadCards(start);
+            });
+            return;
+        }
+        if (start == 0) planLoadOrder();
+
+        int total = loadVisible.size();
+        boolean firstScreen = start < total;
+        int from = firstScreen ? start : start - total;
+        // 首屏给足预算（用户就在看这一片），补造阶段每帧只占 3ms，剩下的帧留给滚动与渲染
+        long budget = firstScreen ? LOAD_FIRST_BUDGET_MS : LOAD_REST_BUDGET_MS;
+        int minBatch = firstScreen ? LOAD_FIRST_MIN_BATCH : LOAD_REST_MIN_BATCH;
+        long deadline = SystemClock.uptimeMillis() + budget;
+
+        int i = from;
+        int end = firstScreen ? total : loadRest.size();
+        while (i < end) {
+            Action action = firstScreen ? loadVisible.get(i) : loadRest.get(i);
+            buildCard(action);
+            i++;
+            if (i - from >= minBatch && SystemClock.uptimeMillis() >= deadline) break;
+        }
+        if (!firstScreen) loadRestIndex = i;
+
+        if (i >= end) {
+            if (firstScreen) {
+                // 首屏铺完，接着补其余（补造前让出一帧，先让首屏画出来）
+                postOnAnimation(() -> loadCards(total));
+            } else {
                 checkCards();
                 invalidate();
                 loaded = true;
-                return;
             }
-            Action action = actions.get(i);
-            if (action instanceof SyncAction syncAction) syncAction.sync(task);
-            ActionCard card = newCard(actions.get(i));
-            cards.put(action.getId(), card);
-            cardMap.put(action.getId(), card);
-            addView(card);
+        } else {
+            final int next = firstScreen ? i : total + i;
+            final int gen = loadGeneration;
+            postOnAnimation(() -> {
+                // 期间切换过任务则本轮作废，否则会用新任务的数据从旧索引续造
+                if (gen != loadGeneration) return;
+                // 用户正在操作画布：暂停补造，等松手（见 scheduleResumeLoad）
+                if (!firstScreen && loadPaused) return;
+                loadCards(next);
+            });
         }
-        updateCardsPos(cardMap);
-        postDelayed(() -> loadCards(index + 5), 100);
     }
+
+    private void buildCard(Action action) {
+        try {
+            if (action instanceof SyncAction syncAction) syncAction.sync(task);
+            ActionCard card = newCard(action);
+            cards.put(action.getId(), card);
+            addView(card);
+            // 造一张就定位一张：不必等全部造完才统一摆位，首屏卡片能立刻出现在正确位置
+            if (layoutApplied) updateCardPos(card);
+        } catch (Exception e) {
+            // 单张卡构造失败不再中断整条加载链
+            Log.e("CardLayoutView", "造卡失败已跳过: " + action.getType(), e);
+        }
+    }
+
+    // 按当前视口把动作分成「首屏」与「其余」，首屏内离屏幕中心近的先造
+    private void planLoadOrder() {
+        List<Action> all = new ArrayList<>(actions);
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            // 首帧前拿不到视口：退化为原顺序（x+y 从左上到右下）
+            loadVisible = all;
+            loadRest = Collections.emptyList();
+            loadRestIndex = 0;
+            return;
+        }
+        loadCenterX = w / 2f;
+        loadCenterY = h / 2f;
+        float pad = gridSize * 2;
+        final float left = -pad;
+        final float top = -pad;
+        final float right = w + pad;
+        final float bottom = h + pad;
+        final float grid = getScaleGridSize();
+        final float ox = offsetX;
+        final float oy = offsetY;
+        final float cx = loadCenterX;
+        final float cy = loadCenterY;
+
+        List<Action> visible = new ArrayList<>();
+        List<Action> rest = new ArrayList<>();
+        for (Action action : all) {
+            Point pos = action.getPos();
+            float x = pos.x * grid + ox;
+            float y = pos.y * grid + oy;
+            // 按网格坐标粗判即可：卡片尺寸远小于一格误差，判定偏保守也不会漏
+            if (x >= left && x <= right && y >= top && y <= bottom) visible.add(action);
+            else rest.add(action);
+        }
+        // 离屏幕中心近的优先：大任务里用户一眼看的是中间那几张
+        visible.sort((a1, a2) -> {
+            Point p1 = a1.getPos();
+            Point p2 = a2.getPos();
+            float d1 = Math.abs(p1.x * grid + ox - cx) + Math.abs(p1.y * grid + oy - cy);
+            float d2 = Math.abs(p2.x * grid + ox - cx) + Math.abs(p2.y * grid + oy - cy);
+            return Float.compare(d1, d2);
+        });
+        loadVisible = visible;
+        loadRest = rest;
+        loadRestIndex = 0;
+    }
+
+    // 松手后恢复补造：连拖带点的一连串操作只触发一次
+    private void scheduleResumeLoad() {
+        if (!loadPaused) return;
+        loadPaused = false;
+        if (loaded || actions == null) return;
+        longTouchHandler.removeCallbacks(resumeLoadRunnable);
+        longTouchHandler.postDelayed(resumeLoadRunnable, 120);
+    }
+
+    private final Runnable resumeLoadRunnable = () -> {
+        if (loaded || actions == null || !isAttachedToWindow()) return;
+        // 回到"首屏已铺完、正在补造"的位置继续
+        loadCards(loadVisible.size() + loadRestIndex);
+    };
 
     public ActionCard newCard(Action action) {
         ActionInfo info = ActionInfo.getActionInfo(action.getType());
@@ -337,11 +535,12 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
         float y = pos.y * getScaleGridSize() + offsetY;
         card.updateCardPos(x, y);
 
+        // 容器还没测量（首帧前）：算出来的可见性一定是错的，先不写
+        if (getWidth() <= 0 || getHeight() <= 0) return;
         RectF area = getCardArea(card);
         area.offset(offsetX, offsetY);
-        RectF windowSize = new RectF(0, 0, getWidth(), getHeight());
-        boolean intersects = RectF.intersects(windowSize, area);
-        boolean contains = windowSize.contains(area);
+        boolean intersects = RectF.intersects(windowRect, area);
+        boolean contains = windowRect.contains(area);
         card.setNeedDraw(intersects || contains);
     }
 
@@ -378,6 +577,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
     public void focusCard(ActionCard card) {
         if (card == null) return;
 
+        commitPan();
         cleanSelectedCards();
         addSelectedCard(card);
         card.bringToFront();
@@ -446,7 +646,8 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
         float cardY = cardPos.y * gridSize;
         float cardWidth = card.getWidth() * scale;
         float cardHeight = card.getHeight() * scale;
-        return new RectF(cardX, cardY, cardX + cardWidth, cardY + cardHeight);
+        tmpCardRect.set(cardX, cardY, cardX + cardWidth, cardY + cardHeight);
+        return tmpCardRect;
     }
 
     private RectF calculateCardsArea(Collection<ActionCard> cards) {
@@ -471,11 +672,14 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
     public boolean onInterceptTouchEvent(MotionEvent event) {
         float x = event.getX();
         float y = event.getY();
-        float realX = x - offsetX;
-        float realY = y - offsetY;
-
         if (!editable) return true;
 
+        // 指针坐标是窗口坐标，而下面取卡/取针脚用的是容器坐标：平移期间容器带位移，先归位。
+        // 归位会改 offsetX，必须在下面算 realX/realY 之前做
+        commitPan();
+
+        float realX = x - offsetX;
+        float realY = y - offsetY;
         ActionCard card = getActionCard(realX, realY, false);
         if (card != null) {
             if (card.isEmptyPosition(x - card.getX(), y - card.getY())) {
@@ -512,6 +716,9 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
                 lastY = y;
                 realLastX = realX;
                 realLastY = realY;
+
+                // 手指一落屏就暂停补造卡片：拖动、缩放、点选都比"后台把剩下的卡造完"更急
+                if (!loaded) loadPaused = true;
 
                 touchState = TouchState.TOUCH_BACKGROUND;
                 touchedCard = null;
@@ -637,11 +844,16 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
                 switch (touchState) {
                     case TOUCH_DRAG_BACKGROUND -> {
-                        offsetX += x - lastX;
-                        offsetY += y - lastY;
+                        float dx = x - lastX;
+                        float dy = y - lastY;
+                        offsetX += dx;
+                        offsetY += dy;
                         lastX = x;
                         lastY = y;
-                        updateCardsPos();
+                        panBy(dx, dy);
+                        // 容器的 translation 只影响绘制、不影响布局，这里主动请求重绘即可，
+                        // 不必等 ViewRootImpl 因为 setTranslationX 触发的那一轮全局 dirty 判定
+                        invalidate();
                     }
 
                     case TOUCH_SELECT_AREA -> {
@@ -694,6 +906,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
             case MotionEvent.ACTION_UP -> {
                 longTouchHandler.removeCallbacksAndMessages(null);
+                scheduleResumeLoad();
                 clearLinkHints();
 
                 switch (touchState) {
@@ -764,6 +977,11 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
                 lastX = 0;
                 lastY = 0;
             }
+
+            // 手势被打断（来电、多指变单指等）也要把补造续上，否则卡片会停在半截
+            default -> {
+                scheduleResumeLoad();
+            }
         }
         invalidate();
         return true;
@@ -786,7 +1004,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
         offsetX += sideMoveX;
         offsetY += sideMoveY;
-        updateCardsPos();
+        panBy(sideMoveX, sideMoveY);
     }
 
     public boolean isTouchLinkablePin(TouchState touchState, Pin pin) {
@@ -933,9 +1151,17 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        windowRect.set(0, 0, w, h);
+    }
+
+    @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        if (changed) {
+        // 首次布局或尺寸变化后补算一次：首帧前算出的坐标/可见性作废，这里统一重算
+        if (changed || !layoutApplied) {
+            layoutApplied = true;
             updateCardsPos();
         }
     }
@@ -1042,7 +1268,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
         drawBackground(canvas, offsetX, offsetY, gridSize);
 
 
-        CornerPathEffect cornerPathEffect = new CornerPathEffect(gridSize * CardLayoutHelper.CORNER_GRID_COUNT / 2);
+        CornerPathEffect cornerPathEffect = getCornerPathEffect(gridSize);
         linkPaint.setPathEffect(cornerPathEffect);
 
         linkPaint.setStrokeWidth(gridSize / 4);
@@ -1054,67 +1280,75 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
             action.getPins().forEach(pin -> {
                 // 输出针脚才需要画线
                 if (!pin.isOut()) return;
-                PinView cardPinView = card.getPinView(pin.getId());
-                if (cardPinView == null) return;
+                PointF startPoint = slotPosInLayout(card, pin);
+                if (startPoint == null) return;
 
                 pin.getLinks().forEach((key, value) -> {
                     ActionCard actionCard = cards.get(value);
-
                     if (actionCard == null) return;
-
                     if (selectedCards.contains(actionCard)) return;
 
-                    PinView pinView = actionCard.getPinView(key);
-                    if (pinView == null) return;
+                    // 骨架卡的针脚没有 View，按 action 数据取
+                    Pin endPin = actionCard.getAction().getPinById(key);
+                    if (endPin == null) return;
+                    PointF endPoint = slotPosInLayout(actionCard, endPin);
+                    if (endPoint == null) return;
 
-                    if (pinView.getPin().isSameClass(pin)) {
+                    int startColor = pinColorOf(card, pin);
+                    int endColor = pinColorOf(actionCard, endPin);
+
+                    if (endPin.isSameClass(pin)) {
                         linkPaint.setShader(null);
-                        linkPaint.setColor(pinView.getPinColor());
+                        linkPaint.setColor(endColor);
                     } else {
-                        PointF startPoint = cardPinView.getSlotPosInLayout(scale);
-                        PointF endPoint = pinView.getSlotPosInLayout(scale);
-                        linkPaint.setShader(new LinearGradient(startPoint.x, startPoint.y, endPoint.x, endPoint.y, cardPinView.getPinColor(), pinView.getPinColor(), Shader.TileMode.CLAMP));
+                        linkPaint.setShader(new LinearGradient(startPoint.x, startPoint.y, endPoint.x, endPoint.y, startColor, endColor, Shader.TileMode.CLAMP));
                         linkPaint.setColor(Color.WHITE);
                     }
 
-                    canvas.drawPath(calculateLinkPath(cardPinView, pinView), linkPaint);
+                    canvas.drawPath(calculateLinkPath(startPoint, endPoint, pin.isVertical(), linkPath), linkPaint);
                 });
             });
         });
 
         linkPaint.setStrokeWidth(gridSize / 2);
-        linkPaint.setColorFilter(new LightingColorFilter(getResources().getColor(R.color.SelectedPinMul, null), getResources().getColor(R.color.SelectedPinAdd, null)));
+        if (selectedColorFilter == null) {
+            selectedColorFilter = new LightingColorFilter(
+                    getResources().getColor(R.color.SelectedPinMul, null),
+                    getResources().getColor(R.color.SelectedPinAdd, null));
+        }
+        linkPaint.setColorFilter(selectedColorFilter);
         // 选中的卡片
         selectedCards.forEach(card -> {
             Action action = card.getAction();
             action.getPins().forEach(pin -> {
-                PinView cardPinView = card.getPinView(pin.getId());
-                if (cardPinView == null) return;
+                PointF startPoint = slotPosInLayout(card, pin);
+                if (startPoint == null) return;
 
                 pin.getLinks().forEach((key, value) -> {
                     ActionCard actionCard = cards.get(value);
-
                     if (actionCard == null) return;
 
-                    PinView pinView = actionCard.getPinView(key);
-                    if (pinView == null) return;
+                    Pin endPin = actionCard.getAction().getPinById(key);
+                    if (endPin == null) return;
+                    PointF endPoint = slotPosInLayout(actionCard, endPin);
+                    if (endPoint == null) return;
 
-                    linkPaint.setColor(pinView.getPinColor());
+                    int startColor = pinColorOf(card, pin);
+                    int endColor = pinColorOf(actionCard, endPin);
+                    linkPaint.setColor(endColor);
 
-                    if (pinView.getPin().isSameClass(pin)) {
+                    if (endPin.isSameClass(pin)) {
                         linkPaint.setShader(null);
-                        linkPaint.setColor(pinView.getPinColor());
+                        linkPaint.setColor(endColor);
                     } else {
-                        PointF startPoint = cardPinView.getSlotPosInLayout(scale);
-                        PointF endPoint = pinView.getSlotPosInLayout(scale);
-                        linkPaint.setShader(new LinearGradient(startPoint.x, startPoint.y, endPoint.x, endPoint.y, cardPinView.getPinColor(), pinView.getPinColor(), Shader.TileMode.CLAMP));
+                        linkPaint.setShader(new LinearGradient(startPoint.x, startPoint.y, endPoint.x, endPoint.y, startColor, endColor, Shader.TileMode.CLAMP));
                         linkPaint.setColor(Color.WHITE);
                     }
 
-                    if (pinView.getPin().isOut()) {
-                        canvas.drawPath(calculateLinkPath(pinView, cardPinView), linkPaint);
+                    if (endPin.isOut()) {
+                        canvas.drawPath(calculateLinkPath(endPoint, startPoint, pin.isVertical(), linkPath), linkPaint);
                     } else {
-                        canvas.drawPath(calculateLinkPath(cardPinView, pinView), linkPaint);
+                        canvas.drawPath(calculateLinkPath(startPoint, endPoint, pin.isVertical(), linkPath), linkPaint);
                     }
                 });
             });
@@ -1142,7 +1376,7 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
             }
 
             if (touchState == TouchState.TOUCH_DRAG_PIN) {
-                canvas.drawPath(calculateLinkPath(touchedPin), linkPaint);
+                canvas.drawPath(calculateLinkPath(touchedPin, linkPath), linkPaint);
             } else {
                 for (Map.Entry<String, String> entry : selectedLinks.entrySet()) {
                     String key = entry.getKey();
@@ -1152,14 +1386,13 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
                     PinView pinView = actionCard.getPinView(key);
                     if (pinView == null) continue;
 
-                    canvas.drawPath(calculateLinkPath(pinView), linkPaint);
+                    canvas.drawPath(calculateLinkPath(pinView, linkPath), linkPaint);
                 }
             }
         }
 
         super.dispatchDraw(canvas);
 
-        // 框选
         if (touchState == TouchState.TOUCH_SELECT_AREA || !selectedCards.isEmpty()) {
             DashPathEffect dashPathEffect = new DashPathEffect(new float[]{gridSize, gridSize}, 0);
             linkPaint.setPathEffect(new ComposePathEffect(cornerPathEffect, dashPathEffect));
@@ -1180,30 +1413,81 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
     }
 
     private Path calculateLinkPath(PinView start, PinView end) {
+        Path path = new Path();
+        calculateLinkPath(start, end, path);
+        return path;
+    }
+
+    /** 复用传入 Path 画连线，避免每帧新建 */
+    private Path calculateLinkPath(PinView start, PinView end, Path out) {
         PointF startPoint = start.getSlotPosInLayout(scale);
         PointF endPoint = end.getSlotPosInLayout(scale);
-        return CardLayoutHelper.calculateLinkPath(getScaleGridSize(), startPoint, endPoint, start.getPin().isVertical());
+        CardLayoutHelper.calculateLinkPath(getScaleGridSize(), startPoint, endPoint, start.getPin().isVertical(), out);
+        return out;
+    }
+
+    // S1：骨架卡的针脚没有 View，直接按坐标画线
+    private Path calculateLinkPath(PointF startPoint, PointF endPoint, boolean vertical, Path out) {
+        CardLayoutHelper.calculateLinkPath(getScaleGridSize(), startPoint, endPoint, vertical, out);
+        return out;
+    }
+
+    /** 取针脚在画布上的坐标：完整卡走 PinView，骨架卡走几何估算 */
+    private PointF slotPosInLayout(ActionCard card, Pin pin) {
+        PinView pinView = card.getPinView(pin.getId());
+        if (pinView != null) return pinView.getSlotPosInLayout(scale);
+        return null;
+    }
+
+    private int pinColorOf(ActionCard card, Pin pin) {
+        PinView pinView = card.getPinView(pin.getId());
+        if (pinView != null) return pinView.getPinColor();
+        PinInfo info = PinInfo.getPinInfo(pin.getValue().getType(), pin.getValue().getSubType());
+        return info == null ? Color.GRAY : info.getColor();
     }
 
     private Path calculateLinkPath(PinView pinView) {
+        Path path = new Path();
+        calculateLinkPath(pinView, path);
+        return path;
+    }
+
+    /** 复用传入 Path 画拖动中的连线，避免每帧新建 */
+    private Path calculateLinkPath(PinView pinView, Path out) {
         PointF pos = pinView.getSlotPosInLayout(scale);
         if (pinView.getPin().isOut()) {
-            return CardLayoutHelper.calculateLinkPath(getScaleGridSize(), pos, new PointF(lastX, lastY), pinView.getPin().isVertical());
+            CardLayoutHelper.calculateLinkPath(getScaleGridSize(), pos, new PointF(lastX, lastY), pinView.getPin().isVertical(), out);
         } else {
-            return CardLayoutHelper.calculateLinkPath(getScaleGridSize(), new PointF(lastX, lastY), pos, pinView.getPin().isVertical());
+            CardLayoutHelper.calculateLinkPath(getScaleGridSize(), new PointF(lastX, lastY), pos, pinView.getPin().isVertical(), out);
         }
+        return out;
+    }
+
+    /** 角点效果按网格尺寸缓存，缩放变化时才重建 */
+    private CornerPathEffect getCornerPathEffect(float size) {
+        if (cornerPathEffect == null || cornerEffectGridSize != size) {
+            cornerPathEffect = new CornerPathEffect(size * CardLayoutHelper.CORNER_GRID_COUNT / 2);
+            cornerEffectGridSize = size;
+        }
+        return cornerPathEffect;
     }
 
     public void checkCards() {
         if (!Looper.getMainLooper().isCurrentThread()) return;
-
-        int count = 0;
-        for (ActionCard card : cards.values()) {
-            boolean result = card.check();
-            if (!result) count++;
-        }
-        if (count == 0) return;
-        Toast.makeText(getContext(), getContext().getString(R.string.card_check_error_tips, count), Toast.LENGTH_SHORT).show();
+        // 打开任务时不再同步跑全量校验（check() 会写 errorText，且要遍历针脚与连线）；
+        // 延后到布局完成之后执行，并用标志位合并 onCreate/onRemove/onSave 的重复请求
+        if (checkScheduled) return;
+        checkScheduled = true;
+        post(() -> {
+            checkScheduled = false;
+            int count = 0;
+            for (ActionCard card : cards.values()) {
+                boolean result = card.check();
+                if (!result) count++;
+            }
+            if (count == 0) return;
+            Toast.makeText(getContext(), getContext().getString(R.string.card_check_error_tips, count), Toast.LENGTH_SHORT).show();
+        });
     }
 
     public void syncCards() {
@@ -1358,7 +1642,22 @@ public class CardLayoutView extends FrameLayout implements TaskSaveListener, Var
 
     @Override
     public void onUpdate(Variable var) {
-        syncCards();
+        // 变量更新只刷新引用了该变量的卡片，避免每次写变量全卡 sync + 重建（编辑器专项 #2）
+        if (var == null || var.getId() == null) return;
+        String varId = var.getId();
+        boolean touched = false;
+        for (ActionCard card : cards.values()) {
+            Action action = card.getAction();
+            boolean hit = (action instanceof GetVariableAction get && varId.equals(get.getVarId()))
+                    || (action instanceof SetVariableAction set && varId.equals(set.getVarId()))
+                    || (action instanceof GetOrSetVariableAction getSet && varId.equals(getSet.getVarId()));
+            if (hit && action instanceof SyncAction syncAction) {
+                syncAction.sync(task);
+                card.refreshCardInfo();
+                touched = true;
+            }
+        }
+        if (touched) checkCards();
     }
 
     @Override

@@ -232,12 +232,21 @@ public class RecognitionLearner {
             return DisplayUtil.matchTemplateResult(frame, template, area, similarity, speed, canny);
         }
 
+        // 快路径（第四轮 P0）：无负样本的模板（绝大多数）不需要候选池——
+        // 原实现一律先以"相似度-15"跑全图 matchAllTemplate 多候选扫描（含 NMS+排序），
+        // 然后把低于阈值的候选全部丢掉只取最高分，与单结果匹配答案相同却贵数倍。
+        // 有负样本时才需要放宽阈值拿候选池做降权选优。
+        TplData precheck = key == null ? null : dataCache.get(key);
+        if (precheck == null || precheck.negatives.isEmpty()) {
+            return DisplayUtil.matchTemplateResult(frame, template, area, similarity, speed, canny);
+        }
+
         // 阈值放宽 15 分拿候选池，交由负样本降权选出真目标
         int low = Math.max(1, similarity - 15);
         List<MatchResult> candidates = DisplayUtil.matchAllTemplate(frame, template, area, low, speed, canny);
         if (candidates == null || candidates.isEmpty()) return null;
 
-        TplData data = dataCache.get(key);
+        TplData data = precheck;
         if (data != null && !data.negatives.isEmpty()) {
             // 先按分数排序（matchAllTemplate 已按 value 升序），从高到低选第一个「非干扰」候选
             List<Bitmap> negatives = new ArrayList<>();

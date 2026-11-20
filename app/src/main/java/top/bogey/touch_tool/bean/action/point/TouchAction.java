@@ -4,6 +4,7 @@ import android.os.Build;
 
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -129,13 +130,16 @@ public class TouchAction extends ExecuteAction {
             return false;
         }
 
-        // 关键帧间线性插值（每段 4 个采样点），总点数限制在 120 以内（固件上限 199 对坐标）
+        // 通道点数上限：UDP 走大包可达固件上限 199 对坐标；BLE 受 MTU 限制保守用 120（方案 B）
+        int limit = (host != null && !host.trim().isEmpty()) ? 199 : 120;
+
+        // 关键帧间线性插值（每段最多 8 个采样点），不加中途截断，先完整展开
         List<android.graphics.Point> points = new java.util.ArrayList<>();
-        int perSeg = Math.max(1, Math.min(8, 120 / keyFrames.size()));
+        int perSeg = Math.max(1, Math.min(8, limit / Math.max(1, keyFrames.size())));
         for (int i = 0; i < keyFrames.size() - 1; i++) {
             android.graphics.Point a = keyFrames.get(i);
             android.graphics.Point b = keyFrames.get(i + 1);
-            for (int s = 0; s < perSeg && points.size() < 120; s++) {
+            for (int s = 0; s < perSeg; s++) {
                 double t = (double) s / perSeg;
                 points.add(new android.graphics.Point(
                         (int) Math.round(a.x + (b.x - a.x) * t),
@@ -143,6 +147,15 @@ public class TouchAction extends ExecuteAction {
             }
         }
         points.add(keyFrames.get(keyFrames.size() - 1));
+
+        // 方案 A：超上限时按弧长均匀抽稀（保首尾、保形状），替代原先的硬截断丢后半段
+        if (points.size() > limit) {
+            int original = points.size();
+            points = resampleByArcLength(points, limit);
+            runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                    new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] 轨迹 " + original + " 点超通道上限 "
+                            + limit + "，已均匀抽稀至 " + limit + " 点")), 0);
+        }
 
         // 时长取录制路径各时间片之和，除以手势速度
         long duration = totalTime > 0
@@ -160,5 +173,38 @@ public class TouchAction extends ExecuteAction {
                 new top.bogey.touch_tool.bean.other.log.NormalLog("[HID] 手势已发送: " + points.size() + "点 " + duration + "ms -> " + host + ":" + port)), 0);
         runnable.sleep((int) Math.min(duration + 100, 60000));
         return true;
+    }
+
+    // 按弧长均匀重采样：把任意长度轨迹抽稀为 target 个点，首尾点保持原坐标（方案 A）
+    private static List<android.graphics.Point> resampleByArcLength(List<android.graphics.Point> src, int target) {
+        if (target < 2 || src.size() <= target) return new ArrayList<>(src);
+        int n = src.size();
+        double[] cum = new double[n];
+        for (int i = 1; i < n; i++) {
+            double dx = src.get(i).x - src.get(i - 1).x;
+            double dy = src.get(i).y - src.get(i - 1).y;
+            cum[i] = cum[i - 1] + Math.hypot(dx, dy);
+        }
+        double total = cum[n - 1];
+        List<android.graphics.Point> out = new ArrayList<>(target);
+        if (total <= 0) {
+            // 所有点重合：保留首尾即可
+            out.add(new android.graphics.Point(src.get(0)));
+            out.add(new android.graphics.Point(src.get(n - 1)));
+            return out;
+        }
+        int seg = 1;
+        for (int k = 0; k < target; k++) {
+            double t = total * k / (target - 1);
+            while (seg < n - 1 && cum[seg] < t) seg++;
+            double d = cum[seg] - cum[seg - 1];
+            double f = d <= 0 ? 0 : (t - cum[seg - 1]) / d;
+            android.graphics.Point a = src.get(seg - 1);
+            android.graphics.Point b = src.get(seg);
+            out.add(new android.graphics.Point(
+                    (int) Math.round(a.x + (b.x - a.x) * f),
+                    (int) Math.round(a.y + (b.y - a.y) * f)));
+        }
+        return out;
     }
 }

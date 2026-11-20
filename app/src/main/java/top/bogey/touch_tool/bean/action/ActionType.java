@@ -50,6 +50,7 @@ public enum ActionType {
     HID_RELAY,
     HID_KEY,
     HID_WHEEL,
+    PAGE_SCROLL,
     HID_INPUT_TEXT,
     STICK,
     CLOSE_STICK,

@@ -122,7 +122,29 @@ public class TaskRunnable implements Runnable {
         }
     }
 
+    /**
+     * 子任务递归限深。
+     * Task.copy() 保留原任务 id，调用链上再次出现同一任务 id 即为递归调用
+     * （A 调 A、A↔B 互调），每层整树拷贝无限增长直至 OOM/StackOverflow，直接拒绝。
+     * 并行分支走独立 TaskRunnable（栈独立），不受此限制误伤。
+     */
+    private static final int MAX_TASK_STACK_DEPTH = 32;
+
     public void pushStack(Task task, Action action) {
+        if (task != null) {
+            int depth = 0;
+            boolean repeated = false;
+            for (TaskContext context : taskContextStack) {
+                if (context.task != null && task.getId() != null && task.getId().equals(context.task.getId())) {
+                    repeated = true;
+                }
+                depth++;
+            }
+            if (repeated || depth >= MAX_TASK_STACK_DEPTH) {
+                throw new IllegalStateException((repeated ? "任务递归调用" : "任务嵌套超过 " + MAX_TASK_STACK_DEPTH + " 层")
+                        + "，已中断执行（任务：" + task.getTitle() + "）");
+            }
+        }
         taskContextStack.push(new TaskContext(task, action));
         if (debug) {
             synchronized (logLock) {
@@ -224,7 +246,7 @@ public class TaskRunnable implements Runnable {
                 LogSaver.getInstance().addLog(task.getId(), logInfo, true);
                 logged = true;
             }
-            cacheLogList.add(logInfo);
+            addCacheLog(logInfo);
         } else {
             logStack.peek().addChild(logInfo);
             if (!cacheLog) {
@@ -240,6 +262,15 @@ public class TaskRunnable implements Runnable {
             LogSaver.getInstance().addLog(task.getId(), logInfo, true);
             logged = true;
         }
+        addCacheLog(logInfo);
+    }
+
+    /** 缓存日志上限 2000 条，防止长期运行的任务日志无限增长导致 OOM */
+    private static final int MAX_CACHE_LOG_SIZE = 2000;
+
+    /** 调用方必须已持有 logLock */
+    private void addCacheLog(LogInfo logInfo) {
+        if (cacheLogList.size() >= MAX_CACHE_LOG_SIZE) cacheLogList.remove(0);
         cacheLogList.add(logInfo);
     }
 
@@ -279,10 +310,21 @@ public class TaskRunnable implements Runnable {
         return interrupt || taskContextStack.peek().isInterrupt();
     }
 
+    // 暂停归属：并行分支是独立 TaskRunnable，父任务暂停时需传播到分支（手动执行专项 #4）
+    private volatile TaskRunnable pauseOwner = null;
+
+    public void setPauseOwner(TaskRunnable owner) {
+        pauseOwner = owner;
+    }
+
+    public boolean isPaused() {
+        return forcePaused || pauseTime >= 0 || (pauseOwner != null && pauseOwner.isPaused());
+    }
+
     private synchronized void checkStatus() {
-        while ((pauseTime >= 0 || forcePaused) && !interrupt) {
+        while (isPaused() && !interrupt) {
             try {
-                if (forcePaused) {
+                if (forcePaused || (pauseOwner != null && pauseOwner.forcePaused)) {
                     wait();
                 } else {
                     long currentPauseTime = pauseTime;

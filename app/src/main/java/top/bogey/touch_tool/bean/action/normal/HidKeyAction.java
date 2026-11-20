@@ -73,8 +73,8 @@ public class HidKeyAction extends ExecuteAction {
         }
         if (allOk) {
             runnable.addLog(new LogInfo(new NormalLog("[HID按键] " + key + " ×" + times)), 0);
-            // 给系统留一点响应时间，避免连续按键被吞
-            runnable.sleep((int) Math.max(80, interval));
+            // 连续按键时给系统留一点响应时间，避免被吞；单次按键无需额外等待
+            if (times > 1) runnable.sleep((int) Math.max(80, interval));
         } else {
             // 失败详情已在上面的循环里逐条写入运行日志，这里不再重复弹 Toast
             runnable.addLog(new LogInfo(new NormalLog("[HID按键] 本次按键未全部发送成功")), 0);

@@ -45,6 +45,14 @@ public class HidClient {
     // ACK 等待时长：固件支持回执时在该时间内收到即算真成功
     private static final int ACK_TIMEOUT_MS = 350;
 
+    // 回执能力自适应（性能优化 #1）：老固件没有回执机制，但每次发送都死等 350ms 超时，
+    // "连点间隔 100ms" 实际变成 450ms/次。连续 3 次收不到回执即认定固件不支持，
+    // 后续发送后立即返回（与超时分支同语义：不写在线缓存，避免"关机假成功"）。
+    private static final int ACK_MISS_DISABLE_THRESHOLD = 3;
+    private static volatile boolean ackWaitEnabled = true;
+    private static final java.util.concurrent.atomic.AtomicInteger ackMissCount =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     /** 全局设备地址（设置里配置），返回 null 表示未配置 */
     public static String getConfigHost() {
         String host = top.bogey.touch_tool.bean.save.setting.SettingSaver.HID_DEVICE_IP.get();
@@ -200,6 +208,17 @@ public class HidClient {
     public static boolean sendWheel(String host, int port, int vertical, int horizontal,
                                     int ticks, long intervalMs, int mode, int x, int y,
                                     StringBuilder hexLog) {
+        return sendWheel(host, port, vertical, horizontal, ticks, intervalMs, mode, x, y, -1, hexLog);
+    }
+
+    /**
+     * 发送鼠标滚轮指令（含每格滑动距离覆盖，需固件 v1.5.3+；旧固件/缺省忽略 s 字段走网页设置）
+     *
+     * @param stepPx 每格滑动像素（20~500）；范围外不发送 s 字段，跟随固件网页设置
+     */
+    public static boolean sendWheel(String host, int port, int vertical, int horizontal,
+                                    int ticks, long intervalMs, int mode, int x, int y, int stepPx,
+                                    StringBuilder hexLog) {
         if (vertical == 0 && horizontal == 0) return true;
         int v = Math.max(-127, Math.min(127, vertical));
         int h = Math.max(-127, Math.min(127, horizontal));
@@ -210,6 +229,8 @@ public class HidClient {
                 .append(",\"i\":").append(Math.max(0, intervalMs));
         if (mode == 0 || mode == 1) json.append(",\"m\":").append(mode);
         if (x >= 0 && y >= 0) json.append(",\"x\":").append(x).append(",\"y\":").append(y);
+        // v1.5.3 固件支持 s 字段覆盖每格距离；范围外（含 -1 缺省）不发送，走固件网页设置
+        if (stepPx >= 20 && stepPx <= 500) json.append(",\"s\":").append(stepPx);
         json.append("}");
         return sendCommand(host, port, json.toString(), CMD_WHEEL, hexLog);
     }
@@ -240,6 +261,9 @@ public class HidClient {
     // 若固件支持回执，会回一个字节，收到才认定为真成功；收不到则按超时回落为"已发送"，
     // 但连续超时会标记设备离线，让后续动作直接走无障碍兜底而不是干等。
     private static boolean sendCommand(String host, int port, String payload, byte cmd, StringBuilder hexLog) {
+        // P0-1 加固：设置了 UDP 口令时，把 "u":"<token>" 注入 JSON 载荷。
+        // 固件（v1.5.17+）校验不匹配即丢包；旧固件的 ArduinoJson 会忽略未知字段，保持兼容。
+        payload = injectToken(payload);
         byte[] body = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] data = new byte[1 + body.length];
         data[0] = cmd;
@@ -270,17 +294,27 @@ public class HidClient {
                 socket.send(new DatagramPacket(data, data.length, address, port));
                 if (hexLog != null) hexLog.append(toHex(data));
 
+                // 固件确认不支持回执：发出即返回，不付 350ms 的等待（性能优化 #1）
+                if (!ackWaitEnabled) {
+                    return true;
+                }
+
                 // 等回执：收到任意字节都视为设备已处理
                 byte[] ack = new byte[64];
                 DatagramPacket ackPacket = new DatagramPacket(ack, ack.length);
                 try {
                     socket.receive(ackPacket);
+                    ackMissCount.set(0);
                     markOnline();
                     return true;
                 } catch (java.net.SocketTimeoutException timeout) {
                     // 固件未实现回执：报文已发出，但没有"设备已处理"的证据。
                     // 这里刻意不 markOnline()——UDP 无连接，设备关机同样会走到这个分支，
                     // 一旦把超时当成功写进 10 秒缓存，就会重现"关机后 10 秒内点击全部假成功"。
+                    // 连续多次无回执后关闭等待，老固件的每次点击不再白等 350ms。
+                    if (ackMissCount.incrementAndGet() >= ACK_MISS_DISABLE_THRESHOLD) {
+                        ackWaitEnabled = false;
+                    }
                     if (hexLog != null) hexLog.append("[无回执] ");
                     return true;
                 }
@@ -292,6 +326,18 @@ public class HidClient {
             }
         }
         return false;
+    }
+
+    /**
+     * 向 JSON 载荷注入通道口令字段 "u"。非 JSON 载荷或未配置口令时原样返回。
+     */
+    private static String injectToken(String payload) {
+        String token = top.bogey.touch_tool.bean.save.setting.SettingSaver.HID_UDP_TOKEN.get();
+        if (token == null || token.trim().isEmpty()) return payload;
+        if (payload == null || !payload.startsWith("{") || !payload.endsWith("}")) return payload;
+        String inner = payload.substring(1, payload.length() - 1);
+        String sep = inner.trim().isEmpty() ? "" : ",";
+        return "{" + inner + sep + "\"u\":\"" + escapeJson(token.trim()) + "\"}";
     }
 
     /** BLE 当前是否值得一试（已配置 + 未处于熔断冷却期） */

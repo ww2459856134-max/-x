@@ -39,15 +39,19 @@ public class HidRelayAction extends ExecuteAction {
     private final transient Pin repeatPin = new Pin(new PinInteger(1), R.string.hid_relay_repeat);
     private final transient Pin intervalPin = new Pin(new PinInteger(120), R.string.hid_relay_interval);
     private final transient Pin successPin = new Pin(new PinBoolean(), R.string.file_action_success, true);
+    // 随机偏移：填幅度，每次执行在实际偏移 ∈ [-幅度, +幅度] 内随机取（与 HID 滚轮 v1.5.2b 对齐）；
+    // 起点和终点都叠加偏移，每次运行轨迹都不同；0 = 不偏移。新针脚追加在末尾，旧任务按位置同步不受影响
+    private final transient Pin offXPin = new Pin(new PinInteger(0), R.string.hid_wheel_action_off_x);
+    private final transient Pin offYPin = new Pin(new PinInteger(0), R.string.hid_wheel_action_off_y);
 
     public HidRelayAction() {
         super(ActionType.HID_RELAY);
-        addPins(typePin, startPin, endPin, durationPin, repeatPin, intervalPin, successPin);
+        addPins(typePin, startPin, endPin, durationPin, repeatPin, intervalPin, successPin, offXPin, offYPin);
     }
 
     public HidRelayAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(typePin, startPin, endPin, durationPin, repeatPin, intervalPin, successPin);
+        reAddPins(typePin, startPin, endPin, durationPin, repeatPin, intervalPin, successPin, offXPin, offYPin);
     }
 
     @Override
@@ -78,7 +82,16 @@ public class HidRelayAction extends ExecuteAction {
         int typeIndex = type == null ? TYPE_CLICK : type.getIndex();
         int repeat = Math.max(1, ((PinInteger) getPinValue(runnable, repeatPin)).intValue());
         long interval = Math.max(0, ((PinInteger) getPinValue(runnable, intervalPin)).intValue());
-        if (repeat > 1 && typeIndex != TYPE_REPEAT && typeIndex != TYPE_CLICK) repeat = 1;
+        // 长按不支持连发（同一位置反复长按易触发系统手势）；单击/连点/滑动/拖拽均允许 repeat
+        if (repeat > 1 && typeIndex == TYPE_LONG_PRESS) repeat = 1;
+
+        // 随机偏移：起点和终点都叠加 ±幅度 内的随机偏移，每次执行轨迹不同（固件端会对坐标做 clamp）
+        int ampX = Math.max(0, Math.min(10000, ((PinInteger) getPinValue(runnable, offXPin)).intValue()));
+        int ampY = Math.max(0, Math.min(10000, ((PinInteger) getPinValue(runnable, offYPin)).intValue()));
+        if (ampX > 0 || ampY > 0) {
+            startPoint = randomOffset(startPoint, ampX, ampY);
+            if (endPoint != null) endPoint = randomOffset(endPoint, ampX, ampY);
+        }
 
         List<Point> path;
         long gestureTime = time;
@@ -135,5 +148,13 @@ public class HidRelayAction extends ExecuteAction {
 
         successPin.getValue(PinBoolean.class).setValue(allOk);
         executeNext(runnable, outPin);
+    }
+
+    // 在副本上叠加随机偏移，不改动用户配置的原始坐标
+    private static Point randomOffset(Point point, int ampX, int ampY) {
+        Point p = new Point(point);
+        if (ampX > 0) p.x += java.util.concurrent.ThreadLocalRandom.current().nextInt(-ampX, ampX + 1);
+        if (ampY > 0) p.y += java.util.concurrent.ThreadLocalRandom.current().nextInt(-ampY, ampY + 1);
+        return p;
     }
 }

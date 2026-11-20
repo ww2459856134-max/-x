@@ -66,6 +66,9 @@ public class SettingSaver {
     /// v1.2.3: 指令走 BLE GATT 直连（不依赖 WiFi）；false = 走 UDP/WiFi
     public final static SettingSave<Boolean> HID_USE_BLE = new SettingSave<>("HID_USE_BLE", false);
     public final static SettingSave<String> HID_BLE_MAC = new SettingSave<>("HID_BLE_MAC", "");
+    /// UDP 通道口令（P0-1）：非空时注入到指令 JSON 的 "u" 字段，
+    /// 固件（v1.5.17+）校验不匹配即丢弃，防同 WiFi 他人伪造点击；旧固件忽略该字段
+    public final static SettingSave<String> HID_UDP_TOKEN = new SettingSave<>("HID_UDP_TOKEN", "");
     /// 定位权限
     public final static SettingSave<Boolean> PERMISSION_LOCATION = new SettingSave<>("PERMISSION_LOCATION", false);
 

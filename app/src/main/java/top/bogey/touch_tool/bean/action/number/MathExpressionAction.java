@@ -7,6 +7,8 @@ import net.objecthunter.exp4j.ExpressionBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.ActionType;
@@ -35,23 +37,37 @@ public class MathExpressionAction extends CalculateAction implements DynamicPins
         reAddPins(new Pin(new PinDouble()));
     }
 
+    // 编译缓存：同一表达式 + 变量集只 tokenize/编译一次（第八轮 P1-1）。
+    // 放在循环里时原来每次迭代都重新编译；缓存 64 个，超限整体清空防无界增长。
+    private static final Map<String, Expression> EXPRESSION_CACHE = new ConcurrentHashMap<>();
+    private static final int EXPRESSION_CACHE_MAX = 64;
+
     @Override
     public void calculate(TaskRunnable runnable, Pin pin) {
         PinString expression = getPinValue(runnable, expressionPin);
         String expressionStr = expression.getValue();
         if (expressionStr == null || expressionStr.isEmpty()) return;
 
-        ExpressionBuilder builder = new ExpressionBuilder(expressionStr);
         List<Pin> dynamicPins = getDynamicPins();
-        dynamicPins.forEach(dynamicPin -> builder.variable(dynamicPin.getTitle()));
         try {
-            Expression exp = builder.build();
-            dynamicPins.forEach(dynamicPin -> {
-                PinNumber<?> value = getPinValue(runnable, dynamicPin);
-                exp.setVariable(dynamicPin.getTitle(), value.doubleValue());
+            StringBuilder keyBuilder = new StringBuilder(expressionStr);
+            for (Pin dynamicPin : dynamicPins) keyBuilder.append('#').append(dynamicPin.getTitle());
+            if (EXPRESSION_CACHE.size() >= EXPRESSION_CACHE_MAX) EXPRESSION_CACHE.clear();
+            Expression exp = EXPRESSION_CACHE.computeIfAbsent(keyBuilder.toString(), key -> {
+                ExpressionBuilder builder = new ExpressionBuilder(expressionStr);
+                dynamicPins.forEach(dynamicPin -> builder.variable(dynamicPin.getTitle()));
+                return builder.build();
             });
-            double result = exp.evaluate();
-            resultPin.getValue(PinDouble.class).setValue(result);
+
+            // exp4j 的 setVariable/evaluate 非线程安全，并行分支共享同一缓存实例时串行化
+            synchronized (exp) {
+                dynamicPins.forEach(dynamicPin -> {
+                    PinNumber<?> value = getPinValue(runnable, dynamicPin);
+                    exp.setVariable(dynamicPin.getTitle(), value.doubleValue());
+                });
+                double result = exp.evaluate();
+                resultPin.getValue(PinDouble.class).setValue(result);
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

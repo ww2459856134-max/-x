@@ -38,6 +38,8 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
         appName = getString(R.string.app_name);
 
         MMKV.initialize(this);
+        // 在任何设置读取前，把旧明文实例的设置项迁移进加密存储（P0-3）
+        top.bogey.touch_tool.bean.save.setting.SettingSecureStore.migrateFromLegacy();
         SettingSaver.APP_RUN_TIMES.add();
         SettingSaver.getInstance().init(this);
 
@@ -52,6 +54,10 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
             version = packageManager.getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
+
+        // 提前建 TaskSaver，让后台预热在列表页取数据之前就开始跑（v127）
+        // 构造本身只读 mmkv keys，不解析任务；解析由后台线程完成
+        top.bogey.touch_tool.bean.save.task.TaskSaver.getInstance();
     }
 
     public void setActivity(MainActivity activity) {

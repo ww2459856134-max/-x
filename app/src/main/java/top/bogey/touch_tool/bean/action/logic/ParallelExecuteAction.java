@@ -55,6 +55,13 @@ import top.bogey.touch_tool.utils.tree.ITreeNodeData;
 public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsAction {
     private final static Pin morePin = new Pin(new PinExecute(), R.string.pin_execute, true);
 
+    // P1-1 兜底：timeout<=0（无限等待）时也不能永远等。
+    // 分支经共享线程池执行，父任务阻塞等 latch 本身占一个池线程；
+    // 并发/嵌套较多时池线程可能全被阻塞的父任务占满，队列里的分支永不上车——
+    // 此时 latch.await() 会永久挂死整条任务链。设 10 分钟兜底上限，
+    // 超时按普通超时路径停止所有分支，线程最终都能释放。
+    private final static long MAX_INFINITE_WAIT_MS = 600_000L;
+
     private final transient Pin countPin = new Pin(new PinInteger(1), R.string.parallel_action_count);
     private final transient Pin timeoutPin = new Pin(new PinInteger(5000), R.string.parallel_action_timeout);
     // 完成模式：0 赛马（任一完成即停其他）/ 1 汇合（全部完成）/ 2 快速失败（任一分支未达即停其他）
@@ -123,12 +130,14 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
             int branchIndex = i + 1; // 对外展示 1 基
             String branchLabel = "分支" + branchIndex;
 
+            // 性能优化 #4：分支提交到专用线程池。父任务此刻正占着共享任务池的一个线程
+            // 阻塞等 latch，分支若也排共享池，嵌套并行时池线程会被"等待中的父任务"占满，
+            // 队列里的分支永远无法上车（P1-1 死锁的根因）。独立池后父子互不抢桌。
             TaskRunnable taskRunnable = service.runTask(currTask, new InnerStartAction(dynamicPin), new ITaskListener() {
                 @Override
                 public void onExecute(TaskRunnable run, Action action, int progress) {
                     if (runnable.isCurrentInterrupt()) run.stop();
                 }
-
                 @Override
                 public void onFinish(TaskRunnable run) {
                     // 日志先落盘（无论哪种模式都需要）
@@ -161,7 +170,7 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                         runnable.addLog("并行执行：" + branchLabel + "完成");
                     }
                 }
-            });
+            }, true);
             runnableList.add(taskRunnable);
 
             // 坑1修复：分支启动失败（线程池满）不计入等待，立即记日志并放行 latch
@@ -171,6 +180,8 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                 runnable.addLog("并行执行：" + branchLabel + "启动失败（线程池已满），已跳过");
                 latch.countDown();
             } else {
+                // 父任务暂停时传播到分支（独立 TaskRunnable 各自有锁，不传播就管不住）
+                taskRunnable.setPauseOwner(runnable);
                 startedList.add(true);
             }
         }
@@ -191,7 +202,12 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         boolean timeouted = false;
         try {
             if (timeout.intValue() <= 0) {
-                latch.await();
+                // P1-1：不再无限等待，最多等 10 分钟后强制收尾
+                timeouted = !latch.await(MAX_INFINITE_WAIT_MS, TimeUnit.MILLISECONDS);
+                if (timeouted) {
+                    runnable.addLog("并行执行：无限等待已达 10 分钟兜底上限，强制停止未完成分支" +
+                            "（如需更长等待请改用超时参数，或检查线程池是否被占满）");
+                }
             } else {
                 // 坑2修复：记录是否超时返回
                 timeouted = !latch.await(timeout.intValue(), TimeUnit.MILLISECONDS);

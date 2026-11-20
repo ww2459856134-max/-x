@@ -59,6 +59,11 @@ public class RunResultSaver {
 
     public interface OnRunResultListener {
         void onRunResultRecorded();
+
+        /** 定向回调：只记录了指定动作的结果，实现方可只刷新对应卡片（手动执行专项 #1） */
+        default void onRunResultRecorded(String actionId) {
+            onRunResultRecorded();
+        }
     }
 
     // 任务每次开始运行时调用：记录本轮开始时间
@@ -77,6 +82,10 @@ public class RunResultSaver {
         return statsMap.computeIfAbsent(taskId, k -> new TaskStats());
     }
 
+    // 每个任务最多保留的失败截图数（性能审查第二轮 #8）：
+    // 原实现按时间戳无限累积 JPEG，长期运行吃满磁盘。写入前清理旧文件只留最近 N 张。
+    private static final int MAX_FAILURE_SCREENSHOTS = 20;
+
     // 失败瞬间保存屏幕快照，返回文件路径（失败时返回 null）
     public String saveFailureScreenshot(String taskId) {
         try {
@@ -90,9 +99,25 @@ public class RunResultSaver {
             try (FileOutputStream out = new FileOutputStream(file)) {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 60, out);
             }
+            cleanupOldScreenshots(dir);
             return file.getAbsolutePath();
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** 清理旧失败截图：按文件名（时间戳）降序保留最新 MAX_FAILURE_SCREENSHOTS 张 */
+    private void cleanupOldScreenshots(File dir) {
+        try {
+            File[] files = dir.listFiles((d, name) -> name.endsWith(".jpg"));
+            if (files == null || files.length <= MAX_FAILURE_SCREENSHOTS) return;
+            java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (int i = MAX_FAILURE_SCREENSHOTS; i < files.length; i++) {
+                //noinspection ResultOfMethodCallIgnored
+                files[i].delete();
+            }
+        } catch (Exception ignored) {
+            // 清理失败不影响本次截图落盘
         }
     }
 
@@ -147,16 +172,26 @@ public class RunResultSaver {
                 result.outputs.add(new String[]{pin.getTitle(), text});
             }
             results.put(action.getId(), result);
-            notifyListeners();
+            notifyListeners(action.getId());
         } catch (Exception ignored) {
             // 快照失败不影响任务运行
         }
     }
 
-    private void notifyListeners() {
+    /** 动作开始执行时打"运行中"标记，编辑页角标可实时跟随进度（手动执行专项 #9） */
+    public void markRunning(Action action, String taskId) {
+        try {
+            results.put(action.getId(), new ActionRunResult(ActionRunResult.STATUS_RUNNING, 0));
+            getStats(taskId).actionTitles.putIfAbsent(action.getId(), action.getTitle());
+            notifyListeners(action.getId());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void notifyListeners(String actionId) {
         mainHandler.post(() -> listeners.forEach(l -> {
             try {
-                l.onRunResultRecorded();
+                l.onRunResultRecorded(actionId);
             } catch (Exception ignored) {
             }
         }));

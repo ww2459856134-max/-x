@@ -5,10 +5,11 @@ import java.util.List;
 
 // 单个动作最近一次运行结果（内存即焚，不持久化）
 public class ActionRunResult {
-    // 0=成功 1=未达成(走了else分支) 2=异常
+    // 0=成功 1=未达成(走了else分支) 2=异常 3=运行中
     public static final int STATUS_SUCCESS = 0;
     public static final int STATUS_UNACHIEVED = 1;
     public static final int STATUS_ERROR = 2;
+    public static final int STATUS_RUNNING = 3;
 
     public final int status;
     public final long duration;

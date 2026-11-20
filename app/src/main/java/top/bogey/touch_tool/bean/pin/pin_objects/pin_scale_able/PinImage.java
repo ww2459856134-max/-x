@@ -25,6 +25,17 @@ public class PinImage extends PinScaleAble<String> {
     private transient Bitmap image;
     private transient boolean serialized = true;
 
+    // 全局模板位图缓存（图片动作性能建议 P0）：PinImage 的实例级缓存挡不住任务深拷贝——
+    // 循环任务每轮 copy 都产生新实例（image=null），导致同一张模板反复 Base64 解码。
+    // 改为按 "value@scale" 全局缓存，解码一次全 App 复用；内存压力由 LruCache 自动淘汰。
+    private static final android.util.LruCache<String, Bitmap> IMAGE_CACHE =
+            new android.util.LruCache<String, Bitmap>(32) {
+                @Override
+                protected int sizeOf(String key, Bitmap bitmap) {
+                    return Math.max(1, bitmap.getByteCount() / 1024); // KB
+                }
+            };
+
     public PinImage() {
         super(PinType.IMAGE);
     }
@@ -57,6 +68,12 @@ public class PinImage extends PinScaleAble<String> {
     public Bitmap getImage() {
         if (image == null || image.isRecycled()) {
             if (value == null || value.isEmpty()) return null;
+            String cacheKey = value + "@" + getScale();
+            Bitmap cached = IMAGE_CACHE.get(cacheKey);
+            if (cached != null && !cached.isRecycled()) {
+                image = cached;
+                return image;
+            }
             try {
                 byte[] bytes = Base64.decode(value, Base64.NO_WRAP);
                 image = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
@@ -64,6 +81,7 @@ public class PinImage extends PinScaleAble<String> {
                 if (scale != 1) {
                     image = Bitmap.createScaledBitmap(image, (int) (image.getWidth() * scale), (int) (image.getHeight() * scale), true);
                 }
+                if (image != null) IMAGE_CACHE.put(cacheKey, image);
             } catch (Exception | Error e) {
                 e.printStackTrace();
             }

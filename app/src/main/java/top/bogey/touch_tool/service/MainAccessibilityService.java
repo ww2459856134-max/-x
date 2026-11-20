@@ -29,6 +29,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.FileObserver;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -120,8 +121,6 @@ public class MainAccessibilityService extends AccessibilityService {
         String packageName = event.getPackageName().toString();
         String className = event.getClassName().toString();
         if (packageName.isEmpty() || className.isEmpty()) return;
-        Log.d("TAG", "onAccessibilityEvent: " + event);
-        Log.d("TAG", "onAccessibilityEvent: " + packageName + "/" + className);
 
         int eventType = event.getEventType();
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -295,6 +294,14 @@ public class MainAccessibilityService extends AccessibilityService {
     }
 
     public TaskRunnable runTask(Task task, StartAction startAction, ITaskListener listener) {
+        return runTask(task, startAction, listener, false);
+    }
+
+    /**
+     * @param useBranchPool true 时提交到并行分支专用线程池（性能优化 #4），
+     *                      避免父任务阻塞共享池线程、分支排队互锁
+     */
+    public TaskRunnable runTask(Task task, StartAction startAction, ITaskListener listener, boolean useBranchPool) {
         cleanInterruptTask();
 
         if (task == null || startAction == null) return null;
@@ -338,12 +345,17 @@ public class MainAccessibilityService extends AccessibilityService {
         listeners.stream().filter(Objects::nonNull).forEach(runnable::addListener);
         Future<?> future;
         try {
-            future = ThreadUtil.submitTask(runnable);
+            future = useBranchPool ? ThreadUtil.submitBranchTask(runnable) : ThreadUtil.submitTask(runnable);
         } catch (RejectedExecutionException e) {
             // 线程池容量已满，任务没有真正提交，也就永远不会触发 onFinish，
             // 必须立刻从运行列表里移除，否则会被当成运行中的任务
             tasks.remove(runnable);
             Log.e("TAG", "runTask: 线程池已满，任务未能提交", e);
+            return null;
+        }
+        if (future == null) {
+            // 分支池已满（submitBranchTask 已兜住拒绝异常），同样要立刻移除
+            tasks.remove(runnable);
             return null;
         }
         runnable.setFuture(future);
@@ -1029,6 +1041,11 @@ public class MainAccessibilityService extends AccessibilityService {
     private Bitmap screenShotBitmap = null;
     private Bitmap staleScreenShot = null;
 
+    // 帧缓存时间窗（性能优化 #3）：找图/找色/OCR 等"截屏→匹配→失败→延时→再截屏"链路里，
+    // 100ms 内的同帧请求直接复用缓存，截屏次数近乎减半。时间戳在 replaceScreenShot 里更新。
+    private static final long SCREEN_SHOT_CACHE_MS = 100L;
+    private volatile long screenShotAt = 0L;
+
     private void replaceScreenShot(Bitmap bitmap) {
         if (bitmap == null) return;
         Bitmap recycle = null;
@@ -1038,6 +1055,7 @@ public class MainAccessibilityService extends AccessibilityService {
             staleScreenShot = screenShotBitmap;
             screenShotBitmap = bitmap;
         }
+        screenShotAt = SystemClock.elapsedRealtime();
         // 回收两代前的位图，且在锁外执行
         if (recycle != null && !recycle.isRecycled()) recycle.recycle();
     }
@@ -1051,6 +1069,13 @@ public class MainAccessibilityService extends AccessibilityService {
     public synchronized Bitmap getScreenShotByCapture() {
         Bitmap cachedBitmap = getCachedScreenShot();
         if (captureBinder == null) return cachedBitmap;
+
+        // 100ms 帧缓存（性能优化 #3）：命中时直接复用上一帧，不再走 ImageReader 抓全屏。
+        // 返回缓存位图的语义与原"抓取失败回退缓存"分支一致，调用方本就须容忍共享位图。
+        if (cachedBitmap != null && !cachedBitmap.isRecycled()
+                && SystemClock.elapsedRealtime() - screenShotAt < SCREEN_SHOT_CACHE_MS) {
+            return cachedBitmap;
+        }
 
         Bitmap bitmap = captureBinder.getScreenShot();
         if (bitmap == null) {

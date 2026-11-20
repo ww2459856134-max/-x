@@ -45,6 +45,16 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
     protected PinSlotView slotView;
 
+    // 折叠态（卡片只显示一排接口）：不为隐藏的按钮创建视图，展开时统一补上
+    private boolean expandMode = false;
+
+    /** 卡片展开/折叠时切换针脚形态：true = 折叠态（轻量），false = 展开态（完整） */
+    public void applyExpandMode(boolean light) {
+        if (expandMode == light) return;
+        expandMode = light;
+        init();
+    }
+
     public PinView(@NonNull Context context, ActionCard card, Pin pin, boolean custom) {
         super(context);
         this.card = card;
@@ -68,26 +78,35 @@ public abstract class PinView extends FrameLayout implements PinListener {
             }
         }
 
+        // 折叠态：卡片只有一排接口，复制/删除/拖拽按钮本来就不可见，
+        // 这里直接不建，等卡片展开（applyExpandMode）时再补。是否可删仍按原规则登记，
+        // 展开时据此设置可见性与点击行为
+        expandMode = card.isLightPin(pin.getId());
+
         Button removeButton = getRemoveButton();
         if (removeButton != null) {
             // 动态针脚可直接删；普通参数针脚走「打标记」的软删除，位置和值都保留
             boolean removable = pin.isDynamic() || pin.canRemove();
-            removeButton.setVisibility(removable ? VISIBLE : GONE);
-            removeButton.setOnClickListener(v -> {
-                if (pin.isDynamic()) card.removePin(pin);
-                else card.softRemovePin(pin);
-            });
+            if (expandMode) {
+                removeButton.setVisibility(GONE);
+            } else {
+                removeButton.setVisibility(removable ? VISIBLE : GONE);
+                removeButton.setOnClickListener(v -> {
+                    if (pin.isDynamic()) card.removePin(pin);
+                    else card.softRemovePin(pin);
+                });
+            }
         }
 
         // 拖动柄只出现在可拖动排序的卡片里，且只给动态添加的针脚做提示
         Button dragButton = getDragButton();
         if (dragButton != null) {
-            boolean dragAble = card instanceof IDynamicPinCard && pin.isDynamic();
+            boolean dragAble = !expandMode && card instanceof IDynamicPinCard && pin.isDynamic();
             dragButton.setVisibility(dragAble ? VISIBLE : GONE);
         }
 
         Button copyButton = getCopyAndPasteButton();
-        if (copyButton != null) {
+        if (copyButton != null && !expandMode) {
             copyButton.setOnClickListener(v -> {
                 if (copyValue == null || !pin.isSameClass(copyValue)) {
                     copyValue = (PinObject) pin.getValue().copy();
@@ -184,7 +203,7 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
     public void refreshCopyButton() {
         MaterialButton button = (MaterialButton) getCopyAndPasteButton();
-        if (button == null) return;
+        if (button == null || expandMode) return;
 
         boolean visible = (pin.getValue() instanceof PinObject) && (!pin.isLinked());
         button.setVisibility(visible ? View.VISIBLE : View.GONE);
@@ -197,6 +216,12 @@ public abstract class PinView extends FrameLayout implements PinListener {
     }
 
     public void expand(Action.ExpandType expandType) {
+        // 形态始终跟着卡片走（造卡时卡片已设好折叠态，这里再对齐一次成本极低）
+        boolean light = card.isLightPin(pin.getId());
+        if (expandMode != light) {
+            expandMode = light;
+            init();
+        }
         if (pin instanceof AlwaysShowPin) return;
         // 用户删除的针脚：直接不渲染，但数据仍在列表原位，随时可以恢复
         if (pin.isRemoved()) {
@@ -297,8 +322,9 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
     @Override
     public void onValueUpdated(Task task, Pin origin, PinBase value) {
-        // 值和折叠/删除状态都可能变化，统一走一次重排
-        if (card != null) post(card::refreshPinsExpand);
+        // 值更新只重排本卡（可见性可能随值变化），不再触发全画布刷新（编辑器专项 #1）；
+        // 折叠/删除等显式操作仍走 refreshPinsExpand 的全量路径
+        if (card != null) post(card::refreshPinsExpandLocal);
     }
 
     @Override

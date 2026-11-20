@@ -5,7 +5,6 @@ import com.google.gson.annotations.SerializedName;
 import com.tencent.mmkv.MMKV;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.ConcurrentHashMap;
 
 import top.bogey.touch_tool.bean.other.Usage;
 import top.bogey.touch_tool.bean.save.task.TaskSaver;
@@ -30,8 +30,9 @@ public class VariableSaver {
         return instance;
     }
 
+    // ConcurrentHashMap：Timer/触发器线程遍历与任务线程增删并发，HashMap 有并发修改与死循环风险
     @SerializedName("saves")
-    private final Map<String, VariableSave> saves = new HashMap<>();
+    private final Map<String, VariableSave> saves = new ConcurrentHashMap<>();
     @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID("VARIABLE_DB", MMKV.SINGLE_PROCESS_MODE);
     @SerializedName("listeners")

@@ -96,8 +96,10 @@
 
     <!-- 动作-Logic -->
     <string name="if_action">如果…就…</string>
-    <string name="if_action_desc">满足条件时执行，否则执行未达成节点</string>
+    <string name="if_action_desc">满足条件时执行，否则执行未达成节点。可点加号添加多个条件，按「条件组合」选择全部满足或任一满足</string>
     <string name="if_action_else">未达成</string>
+    <string name="if_action_condition_mode">条件组合</string>
+    <string name="pin_add_condition">添加条件</string>
 
     <string name="else_if_action">否则如果…就…</string>
     <string name="else_if_action_desc">从上往下判断多个条件，执行第一个满足条件的分支，都不满足时执行未达成节点</string>
@@ -355,6 +357,14 @@
     <string name="hid_key_action_interval">间隔(ms)</string>
     <string name="hid_wheel_action">HID滚轮</string>
     <string name="hid_wheel_action_desc">通过 ESP32 蓝牙 HID 发送鼠标滚轮（上/下/左/右滚动），翻页、缩放列表用，固件 v1.5.0+ 支持</string>
+    <string name="page_scroll_action">页面滚动</string>
+    <string name="page_scroll_action_desc">对页面上的可滚动控件（列表/ScrollView/ViewPager）直接执行系统滚动动作：本机执行、不依赖坐标，找不到控件时可用滑动手势兜底</string>
+    <string name="page_scroll_action_count">滚动次数</string>
+    <string name="page_scroll_action_mode">滚动方式</string>
+    <string name="page_scroll_action_duration">滑动时长(毫秒)</string>
+    <string name="page_scroll_action_ratio">滑动距离(%屏，100=一屏)</string>
+    <string name="page_scroll_action_fallback">找不到控件时滑动手势兜底</string>
+    <string name="help_page_scroll">两种滚动方式：\n1) 手势滑动（推荐，也是"自动"的首选）：在屏幕中部按设定距离和时长做本机滑动，由系统在拖拽瞬间判定命中哪个控件，桌面、抖音、自绘 View 都适用；"滑动距离(%屏)"填 100 即滑一整屏，填 200 自动连滑两屏；时长越短越像"甩"，短视频翻页更容易成功（建议 150~300ms）\n2) 控件滚动：对屏幕中心命中的可滚动控件执行系统方向 Action（ACTION_SCROLL_UP/DOWN 等），每次滚系统的"一页"，精确但幅度不可控，所以"滑动距离"对它无效\n自动模式 = 先手势，手势没滚成再退回控件；"仅控件"用于手势被系统拦截的极少数页面</string>
     <string name="hid_wheel_action_dir">滚动方向</string>
     <string name="hid_wheel_action_ticks">滚动格数</string>
     <string name="hid_wheel_action_interval">格间隔(ms)</string>
@@ -364,6 +374,10 @@
     <string name="hid_wheel_action_pos_y">位置Y(px)</string>
     <string name="hid_wheel_action_off_x">随机偏移X(px)</string>
     <string name="hid_wheel_action_off_y">随机偏移Y(px)</string>
+    <string name="hid_wheel_action_strength">滚动力度(刻度/格)</string>
+    <string name="hid_wheel_action_dist_type">每格滑动距离</string>
+    <string name="hid_wheel_action_dist_px">每格距离(像素，20-500)</string>
+    <string name="hid_wheel_action_dist_pct">每格距离(屏%,1-50)</string>
     <string name="hid_input_action">HID键盘输入</string>
     <string name="hid_input_action_desc">通过 ESP32 蓝牙 HID 逐字打字（仅英文数字符号），用于屏蔽无障碍写入的输入框</string>
     <string name="hid_input_action_text">输入内容（仅英文数字符号）</string>
@@ -378,6 +392,8 @@
     <string name="stick_screen_action">贴图到屏幕上</string>
     <string name="stick_screen_action_desc">将针脚内容贴到屏幕上</string>
     <string name="stick_screen_action_id">标志</string>
+    <string name="stick_screen_action_auto_close">自动关闭(秒，0=常驻)</string>
+    <string name="log_action_show_duration">显示时长(毫秒)</string>
 
     <string name="stick_close_action">关闭贴图</string>
     <string name="stick_close_action_desc">关闭对应贴图</string>
@@ -1402,6 +1418,7 @@
     <string name="run_result_success">执行成功</string>
     <string name="run_result_unachieved">未达成（走了失败分支）</string>
     <string name="run_result_failed">执行异常</string>
+    <string name="run_result_running">正在执行…</string>
     <string name="run_result_duration">耗时</string>
     <string name="run_result_no_output">无输出数据</string>
 

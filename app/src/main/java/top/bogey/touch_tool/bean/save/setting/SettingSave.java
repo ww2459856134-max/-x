@@ -15,11 +15,22 @@ public class SettingSave<T> {
     @SerializedName("defaultValue")
     private final T defaultValue;
 
-    private final static MMKV mmkv = MMKV.defaultMMKV();
+    // 设置项统一走加密实例（见 SettingSecureStore）；P0-3 修复：不再明文落盘 OCR 密钥
+    private final static MMKV mmkv = SettingSecureStore.get();
 
     public SettingSave(String key, T defaultValue) {
         this.key = key;
         this.defaultValue = defaultValue;
+    }
+
+    /** 存储键名，供加密迁移使用 */
+    String getKey() {
+        return key;
+    }
+
+    /** 默认值（同时决定类型），供加密迁移使用 */
+    Object getDefaultValue() {
+        return defaultValue;
     }
 
     public T get() {

@@ -14,9 +14,11 @@ import top.bogey.touch_tool.bean.other.log.NormalLog;
 import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBoolean;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinInteger;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinPoint;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleSelect;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinString;
+import top.bogey.touch_tool.bean.pin.special_pin.NotLinkAblePin;
 import top.bogey.touch_tool.service.TaskRunnable;
 import top.bogey.touch_tool.ui.custom.float_view.ToastFloatView;
 import top.bogey.touch_tool.utils.DisplayUtil;
@@ -31,17 +33,19 @@ public class LoggerAction extends ExecuteAction {
     private final transient Pin gravityPin = new Pin(new PinSingleSelect(R.array.anchor, 7), R.string.screen_anchor, false, false, true);
     private final transient Pin showPosPin = new Pin(new PinPoint(), R.string.screen_anchor_pos, false, false, true);
     private final transient Pin savePin = new Pin(new PinBoolean(true), R.string.log_action_save, false, false, true);
+    // 弹出提示的显示时长（毫秒），默认 1500，0 回退默认，上限 60 秒。新针脚追加在末尾，旧任务按位置同步不受影响
+    private final transient Pin durationPin = new NotLinkAblePin(new PinInteger(1500), R.string.log_action_show_duration);
 
     public LoggerAction() {
         super(ActionType.LOG);
         Size size = DisplayUtil.getScreenSize(MainApplication.getInstance());
         showPosPin.getValue(PinPoint.class).setValue(new Point(0, -size.getHeight() / 5));
-        addPins(logPin, logOutPin, showPin, anchorPin, gravityPin, showPosPin, savePin);
+        addPins(logPin, logOutPin, showPin, anchorPin, gravityPin, showPosPin, savePin, durationPin);
     }
 
     public LoggerAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(logPin, logOutPin, showPin, anchorPin, gravityPin, showPosPin, savePin);
+        reAddPins(logPin, logOutPin, showPin, anchorPin, gravityPin, showPosPin, savePin, durationPin);
     }
 
     @Override
@@ -58,7 +62,9 @@ public class LoggerAction extends ExecuteAction {
         PinBoolean save = getPinValue(runnable, savePin);
 
         if (show.getValue()) {
-            ToastFloatView.showToast(text, EAnchor.values()[anchor.getIndex()], EAnchor.values()[gravity.getIndex()], showPos.getValue());
+            // 显示时长针脚：0/负数回退默认 1.5 秒，上限 60 秒（ToastFloatView 内再兜底）
+            int duration = ((PinInteger) getPinValue(runnable, durationPin)).intValue();
+            ToastFloatView.showToast(text, EAnchor.values()[anchor.getIndex()], EAnchor.values()[gravity.getIndex()], showPos.getValue(), duration);
         }
 
         if (save.getValue()) {

@@ -105,8 +105,12 @@ public class Pin extends Identity {
         setTitle(pin.title);
         setDescription(pin.description);
 
-        // 值需要让他自己同步
-        getValue().sync(pin.getValue());
+        // 值需要让他自己同步。
+        // P1-3 修复：旧存档缺 "value" 字段时 getValue() 为 null，直接 sync 会 NPE，
+        // 被 ActionDeserializer 整体捕获后返回 null —— 整个动作卡片会静默消失。
+        if (getValue() != null && pin.getValue() != null) {
+            getValue().sync(pin.getValue());
+        }
         setLinks(pin.getLinks());
 
         setOut(pin.isOut());

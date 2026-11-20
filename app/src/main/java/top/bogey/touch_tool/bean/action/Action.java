@@ -134,8 +134,13 @@ public abstract class Action extends Identity implements PinListener {
                 tmpPins.remove(0);
                 def.sync(tmpPin);
             } else {
+                // P1-2 修复：类型不匹配时无论 backSync 与否都必须消费掉这个旧针脚。
+                // 之前 backSync=false 时不消费，残留的 tmpPin 会让后续所有
+                // reAddPin 都从同一条旧针脚起步，整体错位一位——
+                // 正是 v47"前置延时针脚错位"事故的同源形态。
+                // 类型不匹配说明该位置的旧值不可复用，按"消费但不回填"处理。
+                tmpPins.remove(0);
                 if (backSync) {
-                    tmpPins.remove(0);
                     def.setValue(tmpPin.getValue());
                     def.sync(tmpPin);
                 }
@@ -304,6 +309,8 @@ public abstract class Action extends Identity implements PinListener {
         }
         long runStartTime = System.currentTimeMillis();
         String taskId = runnable.getStartTask().getId();
+        // 开始执行先打"运行中"标记，编辑页角标实时跟随（手动执行专项 #9）
+        RunResultSaver.getInstance().markRunning(action, taskId);
         try {
             action.execute(runnable, linkedPin);
             // 执行完后记录所有可展示针脚的当前值，供长按针脚查看“上次运行值”

@@ -335,7 +335,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 dismiss();
             }
             case 2 -> {
-                HIDE_TIME = System.currentTimeMillis() + 3 * 50 * 1000;
+                HIDE_TIME = System.currentTimeMillis() + 5 * 60 * 1000;
                 dismiss();
             }
 

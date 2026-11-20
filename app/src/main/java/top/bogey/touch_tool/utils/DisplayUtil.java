@@ -390,8 +390,11 @@ public class DisplayUtil {
         return matchTemplateResult(bitmap, template, area, similarity, 0, false);
     }
 
-    // 与 matchAllTemplate/matchColor 保持一致加锁，避免并发调用 native 时互相干扰
-    public static synchronized MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
+    // 并发说明（图片动作性能建议 #1）：原先三个匹配入口都加类级 synchronized，
+// 并行任务的找图在此串行排队。native 层已确认无共享静态状态（native-lib.cpp 的
+// static 均为函数、Mat 全部局部变量、matchRegionValue 自带 clone），OpenCV
+// matchTemplate/matchColor 可重入，故移除类级锁，允许并行分支并发匹配。
+    public static MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
         if (bitmap == null) return null;
         if (template == null) return null;
         // 如果图片尺寸小于模板尺寸，则不匹配
@@ -426,7 +429,7 @@ public class DisplayUtil {
 
     public static native List<MatchResult> nativeMatchAllTemplate(Bitmap bitmap, Bitmap template, int similarity, int speed, boolean canny);
 
-    public static synchronized List<MatchResult> matchAllTemplate(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
+    public static List<MatchResult> matchAllTemplate(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
         if (bitmap == null) return null;
         if (template == null) return null;
         // 如果图片尺寸小于模板尺寸，则不匹配
@@ -460,7 +463,7 @@ public class DisplayUtil {
 
     public static native List<MatchResult> nativeMatchColor(Bitmap bitmap, int[] color, int similarity);
 
-    public static synchronized List<Rect> matchColor(Bitmap bitmap, int color, Rect area, int similarity) {
+    public static List<Rect> matchColor(Bitmap bitmap, int color, Rect area, int similarity) {
         if (bitmap == null) return null;
         if (area == null) area = new Rect();
 

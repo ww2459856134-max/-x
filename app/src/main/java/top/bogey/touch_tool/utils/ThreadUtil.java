@@ -14,6 +14,11 @@ public class ThreadUtil {
     private static final ExecutorService executorService = new TaskThreadPoolExecutor(2, 10, 60, TimeUnit.SECONDS, new TaskQueue<>(10));
     private static final ExecutorService taskService = new TaskThreadPoolExecutor(5, 30, 60, TimeUnit.SECONDS, new TaskQueue<>(20));
 
+    // 并行执行动作的分支专用池（性能优化 #4）：父任务在共享任务池的线程里阻塞等分支完成，
+    // 分支若也排队同一个池，嵌套/并发场景下线程会全被"等待中的父任务"占满，
+    // 队列里的分支永远轮不上（P1-1 死锁的根因）。分支走独立池后父与子互不抢桌。
+    private static final ExecutorService branchService = new TaskThreadPoolExecutor(5, 16, 60, TimeUnit.SECONDS, new TaskQueue<>(20));
+
     // 发出即忘的辅助线程，调用方（删标签、自动备份、导入模型、整理布局等）不关心结果，
     // 池满时这里兜住拒绝异常，只记日志，不让它把 UI 线程炸掉
     public static void execute(Runnable runnable) {
@@ -30,5 +35,15 @@ public class ThreadUtil {
 
     public static Future<?> submitTask(Runnable runnable) {
         return taskService.submit(runnable);
+    }
+
+    /** 并行执行动作的分支任务专用提交入口，池满时返回 null（调用方按启动失败处理） */
+    public static Future<?> submitBranchTask(Runnable runnable) {
+        try {
+            return branchService.submit(runnable);
+        } catch (RejectedExecutionException e) {
+            Log.e("TAG", "submitBranchTask: 分支线程池已满，任务未能提交", e);
+            return null;
+        }
     }
 }

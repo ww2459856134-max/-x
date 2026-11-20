@@ -267,6 +267,14 @@
         <item>特征点</item>
     </string-array>
 
+    <!-- 多目标动作（找多图/触摸多图）专用：特征点引擎不支持多目标，
+         旧任务里存过"特征点"的 getIndex() 会回落到 0（原图），不产生静默降级 -->
+    <string-array name="match_image_scale_multi">
+        <item>原图</item>
+        <item>两倍</item>
+        <item>四倍</item>
+    </string-array>
+
     <string-array name="picker_node_type">
         <item>仅可用</item>
         <item>顶部优先</item>
@@ -665,8 +673,23 @@
         <item>屏幕下 1/3</item>
         <item>自定义坐标</item>
     </string-array>
+    <string-array name="hid_wheel_dist_type">
+        <item>跟随固件设置</item>
+        <item>固定像素</item>
+        <item>屏幕百分比</item>
+    </string-array>
+    <string-array name="page_scroll_mode">
+        <item>自动（手势优先，推荐）</item>
+        <item>仅手势滑动</item>
+        <item>仅控件滚动（一页，距离不参与）</item>
+    </string-array>
     <string-array name="touch_image_channel">
         <item>无障碍</item>
         <item>HID 触摸(ESP32)</item>
+    </string-array>
+
+    <string-array name="if_condition_mode">
+        <item>全部满足（且）</item>
+        <item>任一满足（或）</item>
     </string-array>
 </resources>

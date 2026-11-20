@@ -27,7 +27,6 @@ public class ActionMap {
                     ActionType.BROADCAST_START,
                     ActionType.OUT_CALL_START,
                     ActionType.FILE_START,
-                    ActionType.QUICK_TILE_START,
                     ActionType.GEOFENCE_START,
                     ActionType.NODE_APPEAR_START,
                     ActionType.NOTIFICATION_BUTTON_START,
@@ -56,6 +55,7 @@ public class ActionMap {
                     ActionType.HID_RELAY,
                     ActionType.HID_KEY,
                     ActionType.HID_WHEEL,
+                    ActionType.PAGE_SCROLL,
                     ActionType.HID_INPUT_TEXT,
                     ActionType.STICK,
                     ActionType.CLOSE_STICK,
@@ -74,7 +74,6 @@ public class ActionMap {
                     ActionType.TOUCH_POINT,
                     ActionType.NODE_TOUCH,
                     ActionType.TOUCH_IMAGE,
-                    ActionType.TOUCH_IMAGE_ALL,
                     ActionType.DRAG_IMAGE,
                     ActionType.TOUCH_COLOR
             ));
@@ -235,7 +234,6 @@ public class ActionMap {
                     ActionType.FIND_IMAGES,
                     ActionType.IS_IMAGE_EXIST,
                     ActionType.TOUCH_IMAGE,
-                    ActionType.TOUCH_IMAGE_ALL,
                     ActionType.DRAG_IMAGE,
                     ActionType.CREATE_QRCODE,
                     ActionType.PARSE_QRCODE,

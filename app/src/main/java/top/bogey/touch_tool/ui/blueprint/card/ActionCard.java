@@ -18,8 +18,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import top.bogey.touch_tool.bean.other.run.ActionRunResult;
 import top.bogey.touch_tool.bean.other.run.RunResultSaver;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PointF;
 import android.graphics.RectF;
+import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -36,8 +38,10 @@ import com.google.android.material.textview.MaterialTextView;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import top.bogey.touch_tool.MainApplication;
@@ -50,6 +54,7 @@ import top.bogey.touch_tool.bean.action.ActionListener;
 import top.bogey.touch_tool.bean.action.TestRunAble;
 import top.bogey.touch_tool.bean.action.TestRunResult;
 import top.bogey.touch_tool.bean.pin.Pin;
+import top.bogey.touch_tool.bean.pin.PinInfo;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.ui.blueprint.BlueprintView;
 import top.bogey.touch_tool.ui.blueprint.CardLayoutView;
@@ -68,6 +73,7 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
     private MaterialTextView posView;
     private LinearLayout runBadgeBox;
     private MaterialButton runBadgeButton;
+
      public ActionCard(Context context, Task task, Action action) {
         super(context);
         this.task = task;
@@ -85,11 +91,14 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         setLayoutParams(params);
 
         init();
-
         // 显示顺序与存档顺序解耦：默认同序，个别动作可重排面板
+        // 折叠态只造轻量针脚：这批卡片上被隐藏的按钮不必创建（打开大任务的主要成本就在这里）
+        if (action.getExpandType() == Action.ExpandType.NONE) {
+            action.getDisplayPins().forEach(pin -> lightPins.add(pin.getId()));
+        }
         action.getDisplayPins().forEach(this::addPinView);
-        action.addListener(this);
         bringRunBadgeToFront();
+        action.addListener(this);
     }
 
     @Override
@@ -113,8 +122,10 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         if (title != null) title.setText(action.getTitle());
 
         if (des != null) {
-            des.setText(action.getDescription());
-            des.setVisibility((action.getDescription() == null || action.getDescription().isEmpty()) ? GONE : VISIBLE);
+            // 说明文本只取一次：原来 setText 与可见性判断各取一遍，同一次初始化调用 3 次
+            String description = action.getDescription();
+            des.setText(description);
+            des.setVisibility((description == null || description.isEmpty()) ? GONE : VISIBLE);
         }
 
         initRunBadge();
@@ -150,9 +161,8 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.gravity = Gravity.CENTER_VERTICAL;
+        // MaterialButtonGroup 是水平顺序排列、不重叠：索引 0 就是最左，无需再置顶
         buttonGroup.addView(debugButton, 0, params);
-        // 按钮组后加的视图 z 序更高，重新置顶防被盖
-        debugButton.post(() -> debugButton.bringToFront());
 
         // 单卡试跑（E2）：识别类动作额外提供「试跑识别」按钮
         if (action instanceof TestRunAble) {
@@ -164,7 +174,6 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             LinearLayout.LayoutParams testParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             testParams.gravity = Gravity.CENTER_VERTICAL;
             buttonGroup.addView(testButton, 1, testParams);
-            testButton.post(() -> testButton.bringToFront());
         }
     }
 
@@ -305,8 +314,8 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         params.gravity = Gravity.TOP | Gravity.END;
         addView(badgeBox, params);
         runBadgeBox = badgeBox;
-        // 针脚槽在角标之后添加（z序更高会盖住角标），延迟提到最上层
-        badgeBox.post(() -> badgeBox.bringToFront());
+        // 置顶统一由构造末尾的 bringRunBadgeToFront() 同步完成；
+        // 这里不再 post(bringToFront)——那是 removeView + addView，每卡白搭一次布局请求
 
         badge.setOnClickListener(v -> showRunResultDialog());
         refreshRunBadge();
@@ -335,6 +344,11 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         }
         runBadgeButton.setText(" " + formatDuration(result.duration));
         switch (result.status) {
+            case ActionRunResult.STATUS_RUNNING -> {
+                runBadgeButton.setText("");
+                runBadgeButton.setIconResource(R.drawable.icon_autoplay);
+                runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFF1565C0));
+            }
             case ActionRunResult.STATUS_SUCCESS -> {
                 runBadgeButton.setIconResource(R.drawable.icon_check_circle);
                 runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFF2E7D32));
@@ -367,6 +381,7 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             message.append(getContext().getString(R.string.run_result_stale)).append("\n\n");
         }
         message.append(getContext().getString(switch (result.status) {
+            case ActionRunResult.STATUS_RUNNING -> R.string.run_result_running;
             case ActionRunResult.STATUS_SUCCESS -> R.string.run_result_success;
             case ActionRunResult.STATUS_UNACHIEVED -> R.string.run_result_unachieved;
             default -> R.string.run_result_failed;
@@ -564,25 +579,47 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         BlueprintView.tryRefreshPinView();
     }
 
+    /**
+     * 本地重排：只处理本卡的针脚可见性与布局，不触发全画布 refreshPinView。
+     * 值更新走这条路径——showAble 可能随值变化需要重排本卡，
+     * 但全图刷 copy 按钮没必要（编辑器专项 #1）。
+     */
+    public void refreshPinsExpandLocal() {
+        pinViews.forEach((id, pinView) -> pinView.expand(action.getExpandType()));
+        check();
+        requestLayout();
+        invalidate();
+    }
+
     public void removePinView(Pin pin) {
         PinView view = pinViews.remove(pin.getId());
         if (view != null) ((ViewGroup) view.getParent()).removeView(view);
     }
 
+    private String lastPosText;
+
     @SuppressLint("SetTextI18n")
     public void updateCardPos(float x, float y) {
         setX(x);
         setY(y);
-        if (posView != null) posView.setText(action.getPos().x + "," + action.getPos().y);
+        // 位置文案只有拖动卡片时才会变，但画布每次缩放/平移都会全量调到这里；
+        // 相同文案不再重复 setText，避免每次全画布平移都触发一轮文字重排
+        if (posView != null) {
+            String text = action.getPos().x + "," + action.getPos().y;
+            if (!text.equals(lastPosText)) {
+                lastPosText = text;
+                posView.setText(text);
+            }
+        }
     }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         // 触摸点落在运行角标上时强制优先分发给角标，防止被针脚槽触控区抢走
         if (runBadgeBox != null && runBadgeBox.getVisibility() == VISIBLE && runBadgeBox.getParent() == this) {
-            android.graphics.Rect hitRect = new android.graphics.Rect();
-            runBadgeBox.getHitRect(hitRect);
-            if (hitRect.contains((int) ev.getX(), (int) ev.getY())) {
+            android.graphics.Rect badgeRect = new android.graphics.Rect();
+            runBadgeBox.getHitRect(badgeRect);
+            if (badgeRect.contains((int) ev.getX(), (int) ev.getY())) {
                 return runBadgeBox.dispatchTouchEvent(ev);
             }
         }
@@ -622,7 +659,14 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             expandType = Action.ExpandType.FULL;
         }
         action.setExpandType(expandType);
+        syncPinWeight(expandType);
         pinViews.forEach((id, pinView) -> pinView.expand(action.getExpandType()));
+    }
+
+    // 折叠态用轻量针脚，展开态用完整针脚；切换时逐个针脚换视图
+    private void syncPinWeight(Action.ExpandType expandType) {
+        if (expandType == Action.ExpandType.NONE) applyLightPins();
+        else restoreFullPins();
     }
 
     public void expand() {
@@ -636,6 +680,7 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
                 case HALF, FULL -> action.setExpandType(Action.ExpandType.NONE);
             }
         }
+        syncPinWeight(action.getExpandType());
         pinViews.forEach((id, pinView) -> pinView.expand(action.getExpandType()));
     }
 
@@ -705,6 +750,10 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         return new RectF(bx, by, bx + bw, by + bh).contains(x, y);
     }
 
+    // 命中测试复用的矩形：onInterceptTouchEvent 每次触摸都会走到这里，其中基类这部分
+    // 对每张卡按针脚数分配 RectF，借用一个成员对象消掉这些临时分配
+    private final RectF hitRect = new RectF();
+
     public boolean isEmptyPosition(float x, float y) {
         float scale = getScaleX();
 
@@ -717,7 +766,8 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             float py = pointF.y * scale;
             float width = pinView.getWidth() * scale;
             float height = pinView.getHeight() * scale;
-            if (new RectF(px, py, px + width, py + height).contains(x, y)) return false;
+            hitRect.set(px, py, px + width, py + height);
+            if (hitRect.contains(x, y)) return false;
         }
         return true;
     }
@@ -752,6 +802,9 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
     public void bringRunBadgeToFront() {
         for (int i = getChildCount() - 1; i >= 0; i--) {
             if ("run_badge".equals(getChildAt(i).getTag())) {
+                // 已经在最上层就什么都不做：bringToFront 是 removeView + addView，
+                // 会触发一次完整 requestLayout，而角标本来就是卡片最后一个直接子 View
+                if (i == getChildCount() - 1) return;
                 getChildAt(i).bringToFront();
                 return;
             }
@@ -802,5 +855,63 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
 
     public Map<String, PinView> getPinViews() {
         return pinViews;
+    }
+
+    // ===== 折叠态轻量针脚（v136）=====
+    // 卡片被折叠成一排接口（ExpandType.NONE）时，针脚上的「复制 / 删除 / 拖拽」按钮本来
+    // 就是隐藏的，却仍要为每个针脚创建多个 MaterialButton。这里在折叠态把针脚换成一套
+    // 极简视图（2~3 个 View），展开时再换回完整视图；针脚在面板中的位置与顺序保持不变。
+    private final Set<String> lightPins = new HashSet<>();
+
+    public boolean isLightPin(String pinId) {
+        return lightPins.contains(pinId);
+    }
+
+    /** 折叠态：把已造出来的针脚换成轻量视图 */
+    public void applyLightPins() {
+        for (String id : new ArrayList<>(pinViews.keySet())) {
+            swapPinView(id, true);
+        }
+    }
+
+    /** 任何展开态：轻量针脚换回完整视图 */
+    public void restoreFullPins() {
+        for (String id : new ArrayList<>(lightPins)) {
+            swapPinView(id, false);
+        }
+    }
+
+    private void swapPinView(String pinId, boolean light) {
+        if (lightPins.contains(pinId) == light) return;
+        Pin pin = action.getPinById(pinId);
+        if (pin == null) return;
+        // 动态针脚由列表适配器托管，替换会打断拖动排序，保持原样
+        if (pin.isDynamic()) return;
+        PinView old = pinViews.remove(pinId);
+        if (old == null) return;
+        int index = 0;
+        int visibility = old.getVisibility();
+        ViewGroup parent = (ViewGroup) old.getParent();
+        if (parent != null) {
+            index = Math.max(0, Math.min(parent.indexOfChild(old), parent.getChildCount() - 1));
+            parent.removeView(old);
+        }
+        if (light) lightPins.add(pinId);
+        else lightPins.remove(pinId);
+
+        addPinView(pin, 0);
+        PinView now = pinViews.get(pinId);
+        if (now == null) return;
+        now.setVisibility(visibility);
+        ViewGroup nowParent = (ViewGroup) now.getParent();
+        if (nowParent != null) {
+            // 重建后监听随挂载自动补齐，这里只需把顺序摆回原位
+            int target = Math.max(0, Math.min(index, nowParent.getChildCount() - 1));
+            if (nowParent.indexOfChild(now) != target) {
+                nowParent.removeView(now);
+                nowParent.addView(now, target);
+            }
+        }
+        now.expand(action.getExpandType());
     }
 }

@@ -3,6 +3,8 @@ package top.bogey.touch_tool.bean.save.task;
 import com.google.gson.annotations.SerializedName;
 
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.tencent.mmkv.MMKV;
 
@@ -30,6 +32,7 @@ import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.ui.InstantActivity;
 import top.bogey.touch_tool.utils.AppUtil;
+import top.bogey.touch_tool.utils.ThreadUtil;
 
 public class TaskSaver {
     private static TaskSaver instance;
@@ -64,6 +67,27 @@ public class TaskSaver {
     private TaskSaver() {
         recycle();
         load();
+        // 首次解析提前到后台：列表页 getTasks() 与蓝图页 getTask() 从"主线程同步解析"
+        // 退化成"命中内存缓存"，点任务到出现卡片之间不再夹着 JSON 解析（v127）
+        // 延迟 150ms（约 9 帧）再开工：避开冷启动首帧，又能赶在列表页 onBind 取数据之前
+        new Handler(Looper.getMainLooper()).postDelayed(() -> ThreadUtil.execute(this::preloadAll), 150);
+    }
+
+    /**
+     * 后台预热全部任务。
+     * <p>
+     * 可在任意线程调用：解析结果写回各自 {@link TaskSave} 的内存缓存，
+     * 单个任务失败只跳过它（真正打开时 getTask() 会再解析一次并走原有异常路径）。
+     */
+    public void preloadAll() {
+        // 快照遍历：预热期间主线程仍可能新增/删除任务
+        for (TaskSave save : new ArrayList<>(saves.values())) {
+            try {
+                save.preload();
+            } catch (Throwable ignored) {
+                // 预热失败不影响任何功能，只是少了一次加速
+            }
+        }
     }
 
     private void load() {

@@ -25,6 +25,11 @@ public class ToastFloatView extends FrameLayout implements FloatInterface {
     private final Handler handler;
 
     public static void showToast(String msg, EAnchor anchor, EAnchor gravity, Point pos) {
+        // 旧签名：走默认 1.5 秒
+        showToast(msg, anchor, gravity, pos, 1500);
+    }
+
+    public static void showToast(String msg, EAnchor anchor, EAnchor gravity, Point pos, int durationMs) {
         KeepAliveFloatView keepView = (KeepAliveFloatView) FloatWindow.getView(KeepAliveFloatView.class.getName());
         if (keepView == null) return;
         new Handler(Looper.getMainLooper()).post(() -> {
@@ -33,7 +38,7 @@ public class ToastFloatView extends FrameLayout implements FloatInterface {
                 toastView = new ToastFloatView(keepView.getThemeContext());
                 toastView.show();
             }
-            toastView.innerShowToast(msg, anchor, gravity, pos);
+            toastView.innerShowToast(msg, anchor, gravity, pos, durationMs);
         });
     }
 
@@ -48,11 +53,13 @@ public class ToastFloatView extends FrameLayout implements FloatInterface {
         handler = new Handler(Looper.getMainLooper());
     }
 
-    private void innerShowToast(String msg, EAnchor anchor, EAnchor gravity, Point pos) {
+    private void innerShowToast(String msg, EAnchor anchor, EAnchor gravity, Point pos, int durationMs) {
         binding.title.setText(msg);
         post(() -> FloatWindow.setLocation(ToastFloatView.class.getName(), anchor, gravity, pos));
         handler.removeCallbacksAndMessages(null);
-        handler.postDelayed(this::dismiss, 1500);
+        // 显示时长由调用方传入（日志卡针脚），0 或负数回退默认 1.5 秒，上限 60 秒
+        long duration = (durationMs <= 0) ? 1500L : Math.min(60000L, durationMs);
+        handler.postDelayed(this::dismiss, duration);
     }
 
     @Override
