@@ -4,6 +4,8 @@
 
 TouchTool 是一款 Android 自动化点击工具，通过无障碍服务实现自动点击、屏幕录制、OCR 识别等功能，帮助用户实现手机操作的自动化。
 
+> **当前版本 1.32**（2026-11-20）· 配套固件 **v1.5.19** · [下载安装](#下载安装)
+
 ## 核心特色
 
 ### 蓝图式任务编辑
@@ -30,16 +32,49 @@ TouchTool 采用直观的**蓝图式任务编辑器**，通过可视化节点连
 
 ### 下载安装
 
-前往 [Releases](https://github.com/ww2459856134-max/TouchTool/releases) 下载最新签名 APK（正式证书，可直接覆盖升级）。更新日志见 [CHANGELOG.md](CHANGELOG.md)。
+前往 [Releases](https://github.com/ww2459856134-max/-x/releases) 下载签名 APK（同一套证书，可直接覆盖升级，任务与配置都不会丢）。逐版本更新日志见 [CHANGELOG.md](CHANGELOG.md)。
 
-**当前推荐组合（2026-11-04）**：
+**当前版本（2026-11-20）：App 1.32 + 固件 v1.5.19**
 
-| 下载 | 说明 |
-|---|---|
-| [App v92 回退版](https://github.com/ww2459856134-max/TouchTool/releases/tag/v92-rollback) | 移除 USB 通道，指令走蓝牙 GATT→WiFi/UDP，覆盖安装配置不丢 |
-| [固件 v1.2.9](https://github.com/ww2459856134-max/TouchTool/releases/tag/v1.2.9-firmware) | 单蓝牙稳定版（ESP32-S3），纯蓝牙点击方案，与 v92 实测全通 |
+| 下载 | 大小 | 说明 |
+|---|---|---|
+| [App 1.32](https://github.com/ww2459856134-max/-x/releases/tag/v1.32) | 43 MB | 回退骨架卡片，恢复完整卡片编辑；`versionName 261120_1904` |
+| [固件 v1.5.19](https://github.com/ww2459856134-max/-x/releases/tag/v1.32) | 4 MB | ESP32-C3 BLE HID，含全镜像与 OTA 包 |
 
-> 固件刷写：Flash App 选芯片 **ESP32-S3**、offset **0x0**、flashSize **16MB**；刷完蓝牙需重新配对。
+**装 App**：直接覆盖安装，不需要先卸载。
+
+**刷固件**：
+
+| 场景 | 用哪个文件 | 参数 |
+|---|---|---|
+| 已刷过 v1.5.x | `touchtool_hid_v1.5.19.bin`（1.3 MB） | 连设备热点 → 打开 Web 页 → 固件升级 → 上传，自动重启 |
+| 首次刷机 / OTA 失败 | `touchtool_hid_v1.5.19_merged.bin`（4.0 MB） | Flash Download Tool 选芯片 **ESP32-C3**、地址 **0x0**、flashSize **4 MB** |
+
+命令行等价写法：`esptool.py --chip esp32c3 --port COMx --baud 921600 write_flash 0x0 touchtool_hid_v1.5.19_merged.bin`
+
+> 刷完固件后蓝牙要**重新配对**；验证方式见 [firmware/README_刷入说明.md](firmware/README_刷入说明.md)。
+
+### 从源码构建
+
+环境：JDK 21 + Android SDK 36（含 NDK、CMake）。仓库自带 Gradle 9.7.1 wrapper，不需要单独装 Gradle。
+
+```bash
+git clone https://github.com/ww2459856134-max/-x.git
+cd -- -x                      # 仓库名以 - 开头，-- 不能省
+./gradlew assembleRelease     # 产物在 app/build/outputs/apk/release/
+```
+
+签名信息从根目录的 `local.properties` 读取（该文件按约定不入库），自己建一个：
+
+```properties
+tt.storePassword=你的密钥库密码
+tt.keyAlias=ttkey
+tt.keyPassword=你的密钥密码
+```
+
+首次同步会比较久：`app/src/main/cpp/OpenCV/` 内含完整 OpenCV Android SDK，`app/src/main/assets/models/` 内含离线 OCR 模型，合计约 125 MB。
+
+> 说明：本仓库源码基于 **1.32**，另外保留了后续几轮「打开大任务提速」的实验性调度改动（分帧造卡等），因此直接构建出来的包与 Release 里的 1.32 安装包在画布加载策略上略有差异，功能与界面一致。
 
 ### ESP32 单蓝牙模式
 
