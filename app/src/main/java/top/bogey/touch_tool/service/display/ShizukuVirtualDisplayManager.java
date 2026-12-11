@@ -1120,9 +1120,9 @@ public class ShizukuVirtualDisplayManager {
         ISuperUser su = SuperUser.getInstance();
         if (su == null || !su.isValid()) return "Shizuku 未连接，无法检测";
         try {
-            CmdResult dump = su.runCommand("dumpsys package " + pkg);
+            // dumpsys package 全量输出有几 MB，会撑爆 binder 缓冲（DeadObjectException）——服务端先 grep 过滤
+            CmdResult dump = su.runCommand("dumpsys package " + pkg + " 2>/dev/null | grep -m20 -E 'launchMode=|SingleTask|SingleInstance' ");
             String text = dump == null ? "" : (dump.getOutput() == null ? "" : dump.getOutput());
-            if (text.isEmpty()) return "无法读取包信息（" + pkg + "）";
 
             // 找 launcher activity 的 launchMode
             String launchMode = null;
@@ -1157,7 +1157,7 @@ public class ShizukuVirtualDisplayManager {
             }
 
             // 探测系统双开用户
-            CmdResult users = su.runCommand("pm list users");
+            CmdResult users = su.runCommand("pm list users 2>/dev/null | head -30");
             String usersText = users == null ? "" : (users.getOutput() == null ? "" : users.getOutput());
             java.util.regex.Matcher um = java.util.regex.Pattern.compile("\\{(?i)id:(\\d+)").matcher(usersText);
             java.util.List<String> ids = new java.util.ArrayList<>();
@@ -1173,7 +1173,11 @@ public class ShizukuVirtualDisplayManager {
             }
             return sb.toString();
         } catch (Throwable throwable) {
-            return "检测异常：" + throwable;
+            String msg = String.valueOf(throwable);
+            if (msg.contains("DeadObject") || msg.contains("binder")) {
+                return "检测异常：" + msg + "\n\nbinder 通信中断——请在 Shizuku App 里停止并重新启动服务后重试";
+            }
+            return "检测异常：" + msg;
         }
     }
 }
