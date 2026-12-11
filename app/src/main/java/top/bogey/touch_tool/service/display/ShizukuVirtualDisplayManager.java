@@ -295,10 +295,12 @@ public class ShizukuVirtualDisplayManager {
         int displayId = mirror.getDisplayId();
         if (displayId <= 0) {
             mirror.stop();
-            String reason = "";
-            ISuperUser superUser = SuperUser.getInstance();
-            if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
-                reason = shizuku.getLastVirtualDisplayError();
+            String reason = mirror.lastStartError == null ? "" : mirror.lastStartError;
+            if (reason.isEmpty()) {
+                ISuperUser superUser = SuperUser.getInstance();
+                if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
+                    reason = shizuku.getLastVirtualDisplayError();
+                }
             }
             throw new Exception("建屏失败 displayId=" + displayId + (reason == null || reason.isEmpty() ? "" : "：" + reason));
         }
