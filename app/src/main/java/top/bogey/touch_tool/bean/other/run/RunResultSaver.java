@@ -68,6 +68,7 @@ public class RunResultSaver {
 
     // 任务每次开始运行时调用：记录本轮开始时间
     public void beginRun(String taskId) {
+        if (taskId == null || runMarks == null || runCounts == null) return;
         runMarks.put(taskId, System.currentTimeMillis());
         runCounts.merge(taskId, 1, Integer::sum);
         getStats(taskId).runCount++;
@@ -123,7 +124,10 @@ public class RunResultSaver {
 
     // 本轮运行开始时间（从未运行过返回 0：任何记录都不算残留，正常显示状态与耗时）
     public long getRunBeginTime(String taskId) {
-        return runMarks.getOrDefault(taskId, 0L);
+        Map<String, Long> marks = runMarks;
+        if (marks == null || taskId == null) return 0L;
+        Long mark = marks.get(taskId);
+        return mark == null ? 0L : mark;
     }
 
     public void addListener(OnRunResultListener listener) {
