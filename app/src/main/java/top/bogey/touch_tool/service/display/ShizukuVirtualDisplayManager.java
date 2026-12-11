@@ -1180,4 +1180,41 @@ public class ShizukuVirtualDisplayManager {
             return "检测异常：" + msg;
         }
     }
+
+    /**
+     * 把系统双开版（独立用户空间）的指定应用拉到副屏：
+     * 1) pm list users 找双开用户 id（非 0 的第一个）
+     * 2) cmd package resolve-activity --user <id> 解析双开版的启动 Activity
+     * 3) am start --user <id> --display <displayId> 启动
+     * 返回 null 表示成功，否则返回错误文本。
+     */
+    public static String launchDualApp(int displayId, String pkg) {
+        ISuperUser su = SuperUser.getInstance();
+        if (su == null || !su.isValid()) return "Shizuku 未连接";
+        try {
+            CmdResult users = su.runCommand("pm list users 2>/dev/null | head -30");
+            String usersText = users == null || users.getOutput() == null ? "" : users.getOutput();
+            java.util.regex.Matcher um = java.util.regex.Pattern.compile("\\{(?i)id:(\\d+)").matcher(usersText);
+            String dualUser = null;
+            while (um.find()) {
+                if (!"0".equals(um.group(1))) { dualUser = um.group(1); break; }
+            }
+            if (dualUser == null) return "系统里没有双开用户：请先在系统设置 → 应用双开里开启该应用";
+
+            CmdResult resolve = su.runCommand("cmd package resolve-activity --brief --user " + dualUser + " " + pkg + " 2>/dev/null | tail -1");
+            String activity = resolve == null || resolve.getOutput() == null ? "" : resolve.getOutput().trim();
+            if (activity.isEmpty() || activity.contains("No activity") || activity.contains("Error")) {
+                return "双开空间里没有安装该应用（用户 " + dualUser + "）——系统双开开启后需在双开版里完成一次初始化";
+            }
+            CmdResult start = su.runCommand("am start --user " + dualUser + " --display " + displayId + " -n " + activity);
+            String startOut = start == null || start.getOutput() == null ? "" : start.getOutput();
+            if (startOut.contains("Error") || startOut.contains("Exception")) {
+                return "启动失败：" + startOut.trim();
+            }
+            log("双开版已拉起 user=" + dualUser + " display=" + displayId + " " + activity);
+            return null;
+        } catch (Throwable throwable) {
+            return "启动异常：" + throwable;
+        }
+    }
 }

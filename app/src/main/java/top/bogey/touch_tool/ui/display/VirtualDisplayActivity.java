@@ -581,11 +581,22 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                     toast("检测失败：" + error);
                     return;
                 }
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                        .setTitle("共存检测结果")
-                        .setMessage(report)
-                        .setPositiveButton("好", null)
-                        .show();
+                // 双开方案可用时附赠一键拉起按钮
+                java.util.List<ShizukuVirtualDisplayManager.Session> alive = ShizukuVirtualDisplayManager.listSessions();
+                com.google.android.material.dialog.MaterialAlertDialogBuilder builder =
+                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                                .setTitle("共存检测结果")
+                                .setMessage(report)
+                                .setPositiveButton("好", null);
+                if (report.contains("双开用户") && !alive.isEmpty()) {
+                    int targetId = alive.get(0).displayId;
+                    builder.setNeutralButton("把双开版拉到副屏 #" + targetId, (d, w) ->
+                            ShizukuVirtualDisplayManager.async(this, (r, err) ->
+                                    toast(err != null ? "拉起失败：" + err
+                                            : (r == null || r.isEmpty() ? "已把双开版拉到副屏 #" + targetId : "拉起失败：" + r)),
+                                    () -> ShizukuVirtualDisplayManager.launchDualApp(targetId, pkg)));
+                }
+                builder.show();
             }, () -> ShizukuVirtualDisplayManager.checkCoexistence(this, pkg));
         });
     }
