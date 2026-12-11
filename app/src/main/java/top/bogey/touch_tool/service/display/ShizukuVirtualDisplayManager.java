@@ -289,6 +289,8 @@ public class ShizukuVirtualDisplayManager {
     /** 建一块真实虚拟屏，返回 displayId。耗时较长，需在后台线程调用。 */
     public static int createDisplay(String preset) throws Exception {
         if (listSessions().size() >= 3) throw new Exception("最多同时开 3 块副屏");
+        if (!(SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser))
+            throw new Exception("超级用户通道不是 Shizuku（虚拟屏仅支持 Shizuku），请在设置里切换");
         int[] size = parsePreset(preset);
         MirrorDisplaySession mirror = new MirrorDisplaySession();
         mirror.start(size[0], size[1], size[2], null);

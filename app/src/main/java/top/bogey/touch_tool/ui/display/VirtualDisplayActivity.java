@@ -106,9 +106,12 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         toast("诊断失败：" + error);
                         return;
                     }
+                    String shown = (text == null || text.trim().isEmpty())
+                            ? "诊断结果为空：Shizuku 用户服务未连接。\n\n请检查：\n1. Shizuku App 是否显示『运行中』\n2. 本应用是否已获 Shizuku 授权（弹窗允许）\n3. 安装/更新本应用后需重启 Shizuku 服务"
+                            : text;
                     new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                             .setTitle("注入链路诊断")
-                            .setMessage(text)
+                            .setMessage(shown)
                             .setPositiveButton("好", null)
                             .show();
                 }, ShizukuVirtualDisplayManager::diagnoseInjection));
