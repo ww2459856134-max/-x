@@ -1550,4 +1550,5 @@
     <string name="vd_pin_list">虚拟屏列表</string>
     <string name="vd_pin_fail">未达成</string>
     <string name="vd_pin_display_id_0">虚拟屏编号（0=主屏）</string>
+    <string name="virtual_display_tool">虚拟屏</string>
 </resources>
