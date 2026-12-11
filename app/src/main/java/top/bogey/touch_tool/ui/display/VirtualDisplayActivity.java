@@ -150,9 +150,10 @@ public class VirtualDisplayActivity extends AppCompatActivity {
     private void refresh() {
         txtChannelBadge.setText("Shizuku 检测中");
         ShizukuVirtualDisplayManager.async(this, (sessions, error) -> {
-            if (error != null) {
+            String channelError = ShizukuVirtualDisplayManager.probeChannel();
+            if (channelError != null) {
                 txtChannelBadge.setText("不可用");
-                txtCapabilityDetail.setText("Shizuku 未授权或未连接：" + error);
+                txtCapabilityDetail.setText(channelError);
                 render(new ArrayList<>());
                 return;
             }

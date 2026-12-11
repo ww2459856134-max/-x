@@ -1029,6 +1029,21 @@ public class ShizukuVirtualDisplayManager {
         }
     }
 
+    /** 真实探测 Shizuku 通道：返回 null 表示可用，否则返回可读错误。 */
+    public static String probeChannel() {
+        if (!ensureShizuku(null)) {
+            return "Shizuku 未授权或未连接：请确认 Shizuku App 显示『运行中』，并允许本应用的授权弹窗；更新应用后需重启 Shizuku 服务";
+        }
+        ISuperUser su = SuperUser.getInstance();
+        if (!(su instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser)) {
+            return "超级用户通道不是 Shizuku：" + (su == null ? "null" : su.getClass().getSimpleName());
+        }
+        if (!((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) su).isValid()) {
+            return "Shizuku 用户服务未连接（binder 为空）";
+        }
+        return null;
+    }
+
     public static String diagnoseInjection() {
         ISuperUser superUser = SuperUser.getInstance();
         if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
