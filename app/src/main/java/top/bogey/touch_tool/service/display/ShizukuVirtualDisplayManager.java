@@ -1108,4 +1108,72 @@ public class ShizukuVirtualDisplayManager {
         }
         return null;
     }
+
+    /**
+     * 应用共存检测：
+     * 1) dumpsys package 解析 launcher Activity 的 launchMode——standard 可主副屏裸共存；
+     *    singleTask/singleInstance 会被整体搬到主屏，需走双开。
+     * 2) pm list users 探测系统双开用户（MIUI 999 / 通用 10、11 等），存在则给出双开拉起方案。
+     * 需在后台线程调用。
+     */
+    public static String checkCoexistence(android.content.Context context, String pkg) {
+        ISuperUser su = SuperUser.getInstance();
+        if (su == null || !su.isValid()) return "Shizuku 未连接，无法检测";
+        try {
+            CmdResult dump = su.runCommand("dumpsys package " + pkg);
+            String text = dump == null ? "" : (dump.getOutput() == null ? "" : dump.getOutput());
+            if (text.isEmpty()) return "无法读取包信息（" + pkg + "）";
+
+            // 找 launcher activity 的 launchMode
+            String launchMode = null;
+            String activity = null;
+            java.util.regex.Matcher am = java.util.regex.Pattern.compile(
+                    "Activity Resolver Table[\\s\\S]*?(?m)^\\s*([\\w.]+)/(?:\\w+\\.)?\\w+.*?$").matcher(text);
+            java.util.regex.Matcher lm = java.util.regex.Pattern.compile(
+                    "(?m)^\\s*launchMode=(\\d)\\b").matcher(text);
+            if (lm.find()) {
+                launchMode = lm.group(1);
+            }
+            // 优先取 manifest 里声明的 launchMode=（整数 0..3），0=standard 1=singleTop 2=singleTask 3=singleInstance
+            String verdict;
+            if (launchMode == null) {
+                verdict = "未在包信息里找到 launchMode，按常见情况（singleTask）处理：主屏打开会顶走副屏实例";
+                launchMode = "2";
+            } else switch (launchMode) {
+                case "0", "1" -> verdict = "✅ 可裸共存：主屏和副屏可以同时各开一个实例";
+                case "2" -> verdict = "❌ 不可裸共存（singleTask）：主屏一打开，副屏实例会被整体搬到主屏";
+                case "3" -> verdict = "❌ 不可裸共存（singleInstance）：全局仅一个实例";
+                default -> verdict = "未知启动模式";
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("应用：").append(pkg).append('\n');
+            sb.append("启动模式：").append(launchMode).append('\n');
+            sb.append("结论：").append(verdict).append("\n\n");
+
+            if ("0".equals(launchMode) || "1".equals(launchMode)) {
+                sb.append("用法：先【往虚拟屏启动应用】到副屏，再正常从主屏打开即可，两边独立运行。");
+                return sb.toString();
+            }
+
+            // 探测系统双开用户
+            CmdResult users = su.runCommand("pm list users");
+            String usersText = users == null ? "" : (users.getOutput() == null ? "" : users.getOutput());
+            java.util.regex.Matcher um = java.util.regex.Pattern.compile("\\{(?i)id:(\\d+)").matcher(usersText);
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            while (um.find()) {
+                if (!"0".equals(um.group(1))) ids.add(um.group(1));
+            }
+            if (ids.isEmpty()) {
+                sb.append("未检测到系统双开用户。\n建议：系统设置 → 应用设置 → 应用双开，开启该应用；\n开启后回到本页重新检测，即可一键把双开版拉到副屏。");
+            } else {
+                sb.append("检测到系统双开用户：").append(ids).append("\n");
+                sb.append("方案：开启系统『应用双开』后，双开版运行在独立用户空间，与主屏本体完全共存。\n");
+                sb.append("可在虚拟屏页『选择自动启动的应用』后建屏自动拉起，或用任务卡【往虚拟屏启动应用】。");
+            }
+            return sb.toString();
+        } catch (Throwable throwable) {
+            return "检测异常：" + throwable;
+        }
+    }
 }

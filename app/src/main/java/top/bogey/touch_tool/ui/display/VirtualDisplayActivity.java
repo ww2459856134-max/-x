@@ -140,6 +140,9 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         awakeSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
                 top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_KEEP_AWAKE.set(isChecked));
 
+        // 应用共存检测：主屏与副屏能否同时跑同一个应用
+        findViewById(R.id.btnCoexist).setOnClickListener(v -> showCoexistCheck());
+
         findViewById(R.id.btnSavePreset).setOnClickListener(v -> savePreset());
         findViewById(R.id.btnApplyPreset).setOnClickListener(v -> applyPreset());
         findViewById(R.id.btnCloseAll).setOnClickListener(v -> closeAll());
@@ -569,6 +572,24 @@ public class VirtualDisplayActivity extends AppCompatActivity {
     }
 
     /** 副屏启动器：只选择不启动，选完存设置供建屏后自动打开。 */
+    /** 应用共存检测：查启动模式判断能否主副屏同开；不行则探测系统双开用户并给出拉起方法。 */
+    private void showCoexistCheck() {
+        showAppPicker("选择要检测共存的应用", pkg -> {
+            toast("检测中：" + pkg);
+            ShizukuVirtualDisplayManager.async(this, (report, error) -> {
+                if (error != null) {
+                    toast("检测失败：" + error);
+                    return;
+                }
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle("共存检测结果")
+                        .setMessage(report)
+                        .setPositiveButton("好", null)
+                        .show();
+            }, () -> ShizukuVirtualDisplayManager.checkCoexistence(this, pkg));
+        });
+    }
+
     private void pickAutoLaunchApp() {
         showAppPicker("选择建屏后自动打开的应用", pkg -> {
             top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_PKG.set(pkg);
