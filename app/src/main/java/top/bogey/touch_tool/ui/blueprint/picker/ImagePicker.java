@@ -43,6 +43,10 @@ public class ImagePicker extends FullScreenPicker<Bitmap> {
     private int mode = MODE_NONE;
     private int moveMode = MODE_NONE;
 
+    public static ImagePicker forCropExisting(Context context, ResultCallback<Bitmap> callback, Bitmap image) {
+        return new ImagePicker(context, callback, image);
+    }
+
     public ImagePicker(@NonNull Context context, ResultCallback<Bitmap> callback, Bitmap image) {
         super(context, callback);
         binding = FloatPickerAreaBinding.inflate(LayoutInflater.from(context), this, true);
@@ -244,6 +248,7 @@ public class ImagePicker extends FullScreenPicker<Bitmap> {
             }
         }
 
+        if (screenInfo == null) { super.dispatchDraw(canvas); return; }
         Bitmap screenShot = screenInfo.getScreenShot();
         if (screenShot != null) canvas.drawBitmap(screenShot, 0, 0, bitmapPaint);
 

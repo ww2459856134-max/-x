@@ -38,6 +38,10 @@ import top.bogey.touch_tool.utils.listener.TextChangedListener;
 
 @SuppressLint("ViewConstructor")
 public class LogFloatView extends FrameLayout implements FloatInterface, LogSaveListener {
+    public static void openSmart(android.content.Context context, Task task, int unused) {
+        new LogFloatView(context, task).show();
+    }
+
     private final FloatLogBinding binding;
     private final LogFloatViewAdapter adapter;
     private final String tag = LogFloatView.class.getName();

@@ -107,11 +107,13 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
     @Override
     public void addAction(Action action) {
         actionManager.addAction(action);
+        this.netIndexCache = null;
     }
 
     @Override
     public void removeAction(String id) {
         actionManager.removeAction(id);
+        this.netIndexCache = null;
     }
 
     @Override
@@ -512,5 +514,81 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
         public Task deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws JsonParseException {
             return new Task(json.getAsJsonObject());
         }
+    }
+
+    /** 网络名索引缓存；invalidateNetIndex() 时置空，下次查询重建。 */
+    private java.util.Map<String, java.util.List<Pin>> netIndexCache;
+
+    public void invalidateNetIndex() {
+        this.netIndexCache = null;
+    }
+
+    private java.util.Map<String, java.util.List<Pin>> buildNetIndex() {
+        java.util.Map<String, java.util.List<Pin>> index = new java.util.HashMap<>();
+        for (Action action : getActions()) {
+            for (Pin pin : action.getPins()) {
+                String name = pin.getNetName();
+                if (name == null || name.isEmpty()) continue;
+                java.util.List<Pin> list = index.get(name);
+                if (list == null) {
+                    list = new java.util.ArrayList<>();
+                    index.put(name, list);
+                }
+                list.add(pin);
+            }
+        }
+        return index;
+    }
+
+    public java.util.List<Pin> getPinsByNetName(String netName) {
+        String name = Pin.normalizeNetName(netName);
+        if (name.isEmpty()) return new java.util.ArrayList<>();
+        java.util.Map<String, java.util.List<Pin>> index = this.netIndexCache;
+        if (index == null) {
+            index = buildNetIndex();
+            this.netIndexCache = index;
+        }
+        java.util.List<Pin> found = index.get(name);
+        if (found == null) return new java.util.ArrayList<>();
+        return new java.util.ArrayList<>(found);
+    }
+
+    public java.util.Set<String> getAllNetNames() {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (Action action : getActions()) {
+            for (Pin pin : action.getPins()) {
+                if (pin.hasNetName()) names.add(pin.getNetName());
+            }
+        }
+        return names;
+    }
+
+    public java.util.List<Pin> getNetPeerPins(Pin pin) {
+        java.util.List<Pin> peers = getPinsByNetName(pin.getNetName());
+        peers.remove(pin);
+        return peers;
+    }
+
+    /** 同一任务同时只排一次保存，避免频繁编辑时堆积大量序列化线程。 */
+    private transient final java.util.concurrent.atomic.AtomicBoolean savePending = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    public void saveAsync() {
+        if (!savePending.compareAndSet(false, true)) return;
+        top.bogey.touch_tool.utils.ThreadUtil.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    save();
+                } finally {
+                    savePending.set(false);
+                }
+            }
+        });
+    }
+
+
+    // 新画布编辑用：编辑中的目标上下文（X 版恒为 null，保持兼容）
+    public Object getExecutionTarget() {
+        return null;
     }
 }

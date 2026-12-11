@@ -123,4 +123,9 @@ public abstract class PinScaleAble<T> extends PinObject {
         result = 31 * result + Objects.hashCode(getValue());
         return result;
     }
+
+    // 新画布引擎读取：0 表示无特殊目标宽度
+    public int getTargetWidth() {
+        return 0;
+    }
 }

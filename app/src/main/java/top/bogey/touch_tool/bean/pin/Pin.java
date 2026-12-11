@@ -38,6 +38,8 @@ public class Pin extends Identity {
     private PinBase value;
     @SerializedName("links")
     private Map<String, String> links = new HashMap<>();
+    // 网络名：跨任务/跨卡片的逻辑连接名，画布引擎按名字路由连线
+    private String netName = "";
 
     // 快速存变量：输出针脚绑定的变量 id，运行时执行完自动把针脚值写入该变量
     @SerializedName("saveVarId")
@@ -92,6 +94,7 @@ public class Pin extends Identity {
         super(jsonObject);
         value = GsonUtil.getAsObject(jsonObject, "value", PinBase.class, null);
         links = GsonUtil.getAsObject(jsonObject, "links", TypeToken.getParameterized(HashMap.class, String.class, String.class).getType(), new HashMap<>());
+        netName = normalizeNetName(GsonUtil.getAsString(jsonObject, "netName", ""));
         out = GsonUtil.getAsBoolean(jsonObject, "out", false);
         dynamic = GsonUtil.getAsBoolean(jsonObject, "dynamic", false);
         hide = GsonUtil.getAsBoolean(jsonObject, "hide", false);
@@ -208,6 +211,35 @@ public class Pin extends Identity {
     public boolean isVertical() {
         if (value == null) return false;
         return value.getType() == PinType.EXECUTE;
+    }
+
+    public boolean hasDirectLinks() {
+        return !links.isEmpty();
+    }
+
+    public static String normalizeNetName(String name) {
+        return name == null ? "" : name.trim();
+    }
+
+    public String getNetName() {
+        return netName == null ? "" : netName;
+    }
+
+    public boolean hasNetName() {
+        return !getNetName().isEmpty();
+    }
+
+    public void setNetName(String name) {
+        this.netName = normalizeNetName(name);
+    }
+
+    public void setNetName(Task task, String name) {
+        String normalized = normalizeNetName(name);
+        if (java.util.Objects.equals(getNetName(), normalized)) return;
+        if (!normalized.isEmpty() && isSingleLink() && !links.isEmpty()) {
+            clearLinks(task);
+        }
+        this.netName = normalized;
     }
 
     public boolean isSingleLink() {

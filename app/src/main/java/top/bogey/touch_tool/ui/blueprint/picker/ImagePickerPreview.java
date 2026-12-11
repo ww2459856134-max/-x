@@ -25,6 +25,11 @@ import top.bogey.touch_tool.utils.float_window_manager.FloatWindow;
 
 @SuppressLint("ViewConstructor")
 public class ImagePickerPreview extends BasePicker<Bitmap> {
+    /** 新画布用：本次预览是否来自重新取图。旧版没有这个概念，恒为 false。 */
+    public boolean isRepickedFromScreen() {
+        return false;
+    }
+
     private final FloatPickerImagePreviewBinding binding;
     private Bitmap template;
     private boolean test;
@@ -95,7 +100,7 @@ public class ImagePickerPreview extends BasePicker<Bitmap> {
             if (service != null && service.isEnabled()) {
                 FloatWindow.hide(tag);
                 postDelayed(() -> {
-                    Bitmap bitmap = service.tryGetScreenShot();
+                    Bitmap bitmap = service.tryGetScreenShotForEdit();
                     FloatWindow.show(tag);
                     if (bitmap != null) {
                         Rect rect = DisplayUtil.matchTemplate(bitmap, template, null, 0, scale, binding.cannySwitch.isChecked());
@@ -115,7 +120,7 @@ public class ImagePickerPreview extends BasePicker<Bitmap> {
     private void matchImage() {
         MainAccessibilityService service = MainApplication.getInstance().getService();
         if (service == null || !service.isEnabled()) return;
-        Bitmap bitmap = service.tryGetScreenShot();
+        Bitmap bitmap = service.tryGetScreenShotForEdit();
         if (bitmap != null) {
             MatchResult matchResult = DisplayUtil.matchTemplateResult(bitmap, template, null, 0, scale, binding.cannySwitch.isChecked());
             if (matchResult == null) binding.matchedImage.setImageDrawable(null);

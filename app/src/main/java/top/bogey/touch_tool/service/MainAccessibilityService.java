@@ -1128,6 +1128,10 @@ public class MainAccessibilityService extends AccessibilityService {
         }
     }
 
+    public Bitmap tryGetScreenShotForEdit() {
+        return tryGetScreenShot();
+    }
+
     public Bitmap tryGetScreenShot() {
         if (isCaptureEnabled()) {
             return getScreenShotByCapture();

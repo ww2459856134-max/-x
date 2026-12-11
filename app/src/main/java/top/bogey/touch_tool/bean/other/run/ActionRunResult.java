@@ -11,6 +11,8 @@ public class ActionRunResult {
     public static final int STATUS_ERROR = 2;
     public static final int STATUS_RUNNING = 3;
 
+    public final String actionId;
+    public final String taskId;
     public final int status;
     public final long duration;
     public final long timestamp;
@@ -20,8 +22,20 @@ public class ActionRunResult {
     public String screenshotPath;
 
     public ActionRunResult(int status, long duration) {
+        this(null, status, duration, null, System.currentTimeMillis());
+    }
+
+    public ActionRunResult(String actionId, int status, long duration, String taskId, long timestamp) {
+        this.actionId = actionId;
         this.status = status;
         this.duration = duration;
-        this.timestamp = System.currentTimeMillis();
+        this.taskId = taskId;
+        this.timestamp = timestamp;
+    }
+
+    /** 耗时显示：小于 1 秒保留毫秒，否则用秒。 */
+    public static String formatDuration(long ms) {
+        if (ms < 1000L) return ms + "ms";
+        return String.format(java.util.Locale.US, "%.1fs", ms / 1000.0d);
     }
 }

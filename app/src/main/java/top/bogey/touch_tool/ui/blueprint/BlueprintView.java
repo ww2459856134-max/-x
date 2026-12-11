@@ -1,13 +1,15 @@
 package top.bogey.touch_tool.ui.blueprint;
 
 import android.app.ActivityManager;
-import android.content.Context;
+import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.graphics.PointF;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.util.Size;
 import android.view.LayoutInflater;
@@ -15,775 +17,948 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-
 import androidx.activity.OnBackPressedCallback;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.fragment.app.Fragment;
-
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.imageview.ShapeableImageView;
-
-import android.widget.Toast;
-
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
-
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
-import top.bogey.touch_tool.bean.combo.ActionCombo;
-import top.bogey.touch_tool.bean.combo.ComboSaver;
 import top.bogey.touch_tool.bean.action.start.StartAction;
 import top.bogey.touch_tool.bean.action.task.CustomEndAction;
 import top.bogey.touch_tool.bean.action.task.CustomStartAction;
+import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.save.task.TaskSaver;
-import top.bogey.touch_tool.bean.other.run.RunResultSaver;
 import top.bogey.touch_tool.bean.task.Task;
-import top.bogey.touch_tool.bean.task.Variable;
-import top.bogey.touch_tool.databinding.DialogComboSaveBinding;
 import top.bogey.touch_tool.databinding.ViewBlueprintBinding;
-import top.bogey.touch_tool.MainApplication;
+import top.bogey.touch_tool.service.display.DisplayContextScope;
 import top.bogey.touch_tool.ui.MainActivity;
-import top.bogey.touch_tool.ui.blueprint.card.ActionCard;
-import top.bogey.touch_tool.ui.blueprint.selecter.combo.ComboLibraryDialog;
+import top.bogey.touch_tool.ui.blueprint.canvas.BlueprintCanvasView;
+import top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine;
 import top.bogey.touch_tool.ui.blueprint.selecter.select_action.SelectActionDialog;
-import top.bogey.touch_tool.ui.tool.watcher.VariableWatcherFloatView;
 import top.bogey.touch_tool.ui.tool.log.LogFloatView;
+import top.bogey.touch_tool.utils.AppLog;
 import top.bogey.touch_tool.utils.AppUtil;
 import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.utils.ThreadUtil;
 import top.bogey.touch_tool.utils.listener.TextChangedListener;
 
+/* JADX INFO: loaded from: classes4.dex */
 public class BlueprintView extends Fragment {
-
-    private final static List<Action> copyActions = new ArrayList<>();
-
-    private final Stack<Task> taskStack = new Stack<>();
-
+    private static final List<Action> copyActions = new ArrayList();
     private ViewBlueprintBinding binding;
+    IBlueprintCanvas canvas;
+    private final Stack<Task> taskStack = new Stack<>();
     private boolean needDelete = false;
+    private boolean arranging = false;
+    private final Handler autoSaveHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autoSaveRunnable = new BlueprintView$$ExternalSyntheticLambda28(this);
+    private final OnBackPressedCallback callback = new AnonymousClass1(false);
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0() {
+        if (this.taskStack.empty()) {
+            return;
+        }
+        IBlueprintCanvas iBlueprintCanvas = this.canvas;
+        if (iBlueprintCanvas instanceof BlueprintCanvasView) {
+            ((BlueprintCanvasView) iBlueprintCanvas).markSelfSaveTriggered();
+        }
+        this.taskStack.peek().saveAsync();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void scheduleAutoSave() {
+        this.autoSaveHandler.removeCallbacks(this.autoSaveRunnable);
+        this.autoSaveHandler.postDelayed(this.autoSaveRunnable, 1200L);
+    }
 
     public static boolean tryPushStack(Task task) {
-        Fragment fragment = MainActivity.getCurrentFragment();
-        if (fragment instanceof BlueprintView blueprintView) {
-            blueprintView.pushStack(task);
-            return true;
+        Fragment currentFragment = MainActivity.getCurrentFragment();
+        if (!(currentFragment instanceof BlueprintView)) {
+            return false;
         }
-        return false;
+        ((BlueprintView) currentFragment).pushStack(task);
+        return true;
     }
 
     public static boolean tryFocusAction(Task task, Action action) {
-        if (task == null || action == null) return false;
-
-        Fragment fragment = MainActivity.getCurrentFragment();
-        if (fragment instanceof BlueprintView blueprintView) {
-            if (!task.equals(blueprintView.taskStack.peek())) {
-                blueprintView.pushStack(task);
-                blueprintView.binding.getRoot().postDelayed(() -> blueprintView.binding.cardLayout.focusCard(action.getId()), 100);
-            } else {
-                blueprintView.binding.cardLayout.focusCard(action.getId());
+        if (task != null && action != null) {
+            Fragment currentFragment = MainActivity.getCurrentFragment();
+            if (currentFragment instanceof BlueprintView) {
+                BlueprintView blueprintView = (BlueprintView) currentFragment;
+                if (blueprintView.canvas != null) {
+                    if (!task.equals(blueprintView.taskStack.peek())) {
+                        blueprintView.pushStack(task);
+                        blueprintView.binding.getRoot().postDelayed(new BlueprintView$$ExternalSyntheticLambda0(blueprintView, action), 100L);
+                    } else {
+                        blueprintView.canvas.focusCard(action.getId());
+                    }
+                    try {
+                        ((ActivityManager) blueprintView.requireActivity().getSystemService("activity")).moveTaskToFront(blueprintView.requireActivity().getTaskId(), 0);
+                        return true;
+                    } catch (Exception e) {
+                        AppLog.e(e);
+                        return true;
+                    }
+                }
             }
-
-            ActivityManager manager = (ActivityManager) blueprintView.requireActivity().getSystemService(Context.ACTIVITY_SERVICE);
-            try {
-                manager.moveTaskToFront(blueprintView.requireActivity().getTaskId(), 0);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-
-            return true;
         }
         return false;
     }
 
     public static void tryRefreshPinView() {
-        Fragment fragment = MainActivity.getCurrentFragment();
-        if (fragment instanceof BlueprintView blueprintView) {
-            blueprintView.binding.cardLayout.refreshPinView();
+        IBlueprintCanvas iBlueprintCanvas;
+        Fragment currentFragment = MainActivity.getCurrentFragment();
+        if (!(currentFragment instanceof BlueprintView) || (iBlueprintCanvas = ((BlueprintView) currentFragment).canvas) == null) {
+            return;
         }
+        iBlueprintCanvas.refreshPinView();
     }
 
-    public static void tryShowFloatingToolBar(boolean show) {
-        Fragment fragment = MainActivity.getCurrentFragment();
-        if (fragment instanceof BlueprintView blueprintView) {
-            blueprintView.binding.floatingToolBar.setVisibility(show ? View.VISIBLE : View.GONE);
-            blueprintView.binding.baseToolBar.setVisibility(show ? View.GONE : View.VISIBLE);
-
-            if (show) {
-                List<Action> selectedActions = blueprintView.binding.cardLayout.getSelectedActions();
-                boolean locked = false;
-                for (Action selectedAction : selectedActions) {
-                    if (selectedAction.isLocked()) {
-                        locked = true;
-                        break;
+    public static void tryShowFloatingToolBar(boolean z) {
+        Fragment currentFragment = MainActivity.getCurrentFragment();
+        if (currentFragment instanceof BlueprintView) {
+            BlueprintView blueprintView = (BlueprintView) currentFragment;
+            if (blueprintView.canvas != null) {
+                boolean z2 = false;
+                blueprintView.binding.floatingToolBar.setVisibility(z ? 0 : 8);
+                blueprintView.binding.baseToolBar.setVisibility(z ? 8 : 0);
+                if (z) {
+                    Iterator<Action> it = blueprintView.canvas.getSelectedActions().iterator();
+                    while (it.hasNext()) {
+                        if (it.next().isLocked()) {
+                            z2 = true;
+                            break;
+                        }
                     }
+                    blueprintView.binding.lockButton.setIconResource(z2 ? R.drawable.icon_lock : R.drawable.icon_lock_open);
+                    blueprintView.binding.lockButton.setChecked(z2);
                 }
-                blueprintView.binding.lockButton.setIconResource(locked ? R.drawable.icon_lock : R.drawable.icon_lock_open);
-                blueprintView.binding.lockButton.setChecked(locked);
             }
         }
     }
 
-    private final OnBackPressedCallback callback = new OnBackPressedCallback(false) {
-        @Override
-        public void handleOnBackPressed() {
-            popStack();
+    /* JADX INFO: renamed from: top.bogey.touch_tool.ui.blueprint.BlueprintView$1, reason: invalid class name */
+    class AnonymousClass1 extends OnBackPressedCallback {
+        AnonymousClass1(boolean z) {
+            super(z);
         }
-    };
 
-    @Override
-    public void onConfigurationChanged(@NonNull Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
+        @Override // androidx.activity.OnBackPressedCallback
+        public void handleOnBackPressed() {
+            BlueprintView.this.popStack();
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment, android.content.ComponentCallbacks
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
         refreshUI();
     }
 
     private void refreshUI() {
         if (DisplayUtil.isPortrait(requireContext())) {
-            DisplayUtil.setViewMargin(binding.floatingToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 48));
-            DisplayUtil.setViewMargin(binding.baseToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 48));
-            DisplayUtil.setViewMargin(binding.cachedPinBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 30));
+            DisplayUtil.setViewMargin(this.binding.floatingToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 48.0f));
+            DisplayUtil.setViewMargin(this.binding.baseToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 48.0f));
+            DisplayUtil.setViewMargin(this.binding.cachedPinBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 30.0f));
         } else {
-            DisplayUtil.setViewMargin(binding.floatingToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 24));
-            DisplayUtil.setViewMargin(binding.baseToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 24));
-            DisplayUtil.setViewMargin(binding.cachedPinBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 6));
+            DisplayUtil.setViewMargin(this.binding.floatingToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 24.0f));
+            DisplayUtil.setViewMargin(this.binding.baseToolBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 24.0f));
+            DisplayUtil.setViewMargin(this.binding.cachedPinBar, 0, 0, 0, (int) DisplayUtil.dp2px(requireContext(), 6.0f));
         }
     }
 
-    @Override
-    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        super.onViewCreated(view, savedInstanceState);
+    @Override // androidx.fragment.app.Fragment
+    public void onViewCreated(View view, Bundle bundle) {
+        super.onViewCreated(view, bundle);
         setHideActivityBackground(false);
-        binding.getRoot().post(() -> binding.cardLayout.initCacheBoxArea(binding.baseToolBar, binding.cachedPinBox));
+        this.binding.getRoot().post(new BlueprintView$$ExternalSyntheticLambda39(this));
     }
 
-    @Nullable
-    @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        Bundle arguments = getArguments();
-        if (arguments == null) throw new IllegalArgumentException();
-        BlueprintViewArgs args = BlueprintViewArgs.fromBundle(arguments);
-        Task task = TaskSaver.getInstance().getTask(args.getTaskId());
-        if (task == null) throw new IllegalArgumentException();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onViewCreated$2() {
+        IBlueprintCanvas iBlueprintCanvas = this.canvas;
+        if (iBlueprintCanvas != null) {
+            iBlueprintCanvas.initCacheBoxArea(this.binding.baseToolBar, this.binding.cachedPinBox);
+        }
+    }
 
+    @Override // androidx.fragment.app.Fragment
+    public View onCreateView(LayoutInflater layoutInflater, ViewGroup viewGroup, Bundle bundle) {
+        Bundle arguments = getArguments();
+        if (arguments == null) {
+            throw new IllegalArgumentException();
+        }
+        Task task = TaskSaver.getInstance().getTask(BlueprintViewArgs.fromBundle(arguments).getTaskId());
+        if (task == null) {
+            throw new IllegalArgumentException();
+        }
         Window window = requireActivity().getWindow();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
         } else {
-            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(1600);
         }
-
-        binding = ViewBlueprintBinding.inflate(inflater, container, false);
-
-        float offset = DisplayUtil.dp2px(requireContext(), 8);
+        this.binding = ViewBlueprintBinding.inflate(layoutInflater, viewGroup, false);
+        BlueprintCanvasView blueprintCanvasView = new BlueprintCanvasView(requireContext());
+        blueprintCanvasView.setDirtyMutationListener(new Runnable() { // from class: top.bogey.touch_tool.ui.blueprint.BlueprintView$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                BlueprintView.this.scheduleAutoSave();
+            }
+        });
+        this.canvas = blueprintCanvasView;
+        this.binding.canvasContainer.removeAllViews();
+        this.binding.canvasContainer.addView(this.canvas.asView(), new ViewGroup.LayoutParams(-1, -1));
+        if (this.canvas.supportsEnhancedFeatures()) {
+            this.binding.undoButton.setVisibility(0);
+            this.binding.redoButton.setVisibility(0);
+            this.binding.fitButton.setVisibility(0);
+            this.binding.undoButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda13(this));
+            this.binding.redoButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda19(this));
+            this.binding.fitButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda20(this));
+            this.canvas.setHistoryChangedListener(new BlueprintView$$ExternalSyntheticLambda21(this));
+        }
+        float fDp2px = DisplayUtil.dp2px(requireContext(), 8.0f);
         float statusBarHeight = DisplayUtil.getStatusBarHeight(requireContext());
-        DisplayUtil.setViewMargin(binding.backBox, (int) offset, (int) (offset + statusBarHeight), 0, 0);
-        DisplayUtil.setViewMargin(binding.saveBox, 0, (int) (offset + statusBarHeight), (int) offset, 0);
-        DisplayUtil.setViewMargin(binding.searchBox, 0, (int) (offset + statusBarHeight), 0, 0);
-        DisplayUtil.setViewMargin(binding.searchOptionBox, 0, (int) (offset * 6 + statusBarHeight), 0, 0);
-
-        binding.backButton.setOnClickListener(v -> {
-            if (taskStack.size() > 1) {
-                popStack();
-            } else {
-                requireActivity().getOnBackPressedDispatcher().onBackPressed();
-            }
-        });
-
-        binding.saveButton.setOnClickListener(v -> {
-            Task currTask = taskStack.peek();
-            currTask.save();
-        });
-
-        binding.searchButton.addOnCheckedChangeListener((buttonView, isChecked) -> {
-            binding.searchBox.setVisibility(isChecked ? View.VISIBLE : View.GONE);
-            binding.searchOptionBox.setVisibility(isChecked ? View.VISIBLE : View.GONE);
-            binding.searchEdit.setText("");
-        });
-
-        List<Action> searchActions = new ArrayList<>();
-        AtomicInteger index = new AtomicInteger();
-        binding.searchEdit.addTextChangedListener(new TextChangedListener() {
-            @Override
-            public void afterTextChanged(Editable s) {
-                searchActions.clear();
-                binding.resultCount.setText("");
-            }
-        });
-
-        binding.nextButton.setOnClickListener(v -> {
-            if (searchActions.isEmpty()) {
-                searchActions.addAll(searchActions());
-                binding.resultCount.setText(getString(R.string.search_card_count, 0, 0));
-                if (searchActions.isEmpty()) return;
-
-                index.set(0);
-                Task currTask = taskStack.peek();
-                tryFocusAction(currTask, searchActions.get(index.get()));
-                binding.resultCount.setText(getString(R.string.search_card_count, index.get() + 1, searchActions.size()));
-            } else {
-                index.getAndIncrement();
-                if (index.get() >= searchActions.size()) {
-                    index.set(0);
-                }
-                tryFocusAction(taskStack.peek(), searchActions.get(index.get()));
-                binding.resultCount.setText(getString(R.string.search_card_count, index.get() + 1, searchActions.size()));
-            }
-        });
-
-        binding.preButton.setOnClickListener(v -> {
-            if (searchActions.isEmpty()) {
-                searchActions.addAll(searchActions());
-                binding.resultCount.setText(getString(R.string.search_card_count, 0, 0));
-                if (searchActions.isEmpty()) return;
-
-                index.set(searchActions.size() - 1);
-                Task currTask = taskStack.peek();
-                tryFocusAction(currTask, searchActions.get(index.get()));
-                binding.resultCount.setText(getString(R.string.search_card_count, index.get() + 1, searchActions.size()));
-            } else {
-                index.getAndDecrement();
-                if (index.get() < 0) {
-                    index.set(searchActions.size() - 1);
-                }
-                tryFocusAction(taskStack.peek(), searchActions.get(index.get()));
-                binding.resultCount.setText(getString(R.string.search_card_count, index.get() + 1, searchActions.size()));
-            }
-        });
-
-        binding.pinyinCheck.addOnCheckedChangeListener((buttonView, isChecked) -> {
-            SettingSaver.BLUEPRINT_SEARCH_WITH_PINYIN.set(isChecked);
-            searchActions.clear();
-            binding.resultCount.setText("");
-        });
-        binding.pinyinCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_PINYIN.get());
-
-        binding.posCheck.addOnCheckedChangeListener((buttonView, isChecked) -> {
-            SettingSaver.BLUEPRINT_SEARCH_WITH_POSITION.set(isChecked);
-            searchActions.clear();
-            binding.resultCount.setText("");
-        });
-        binding.posCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_POSITION.get());
-
-        binding.caseCheck.addOnCheckedChangeListener((buttonView, isChecked) -> {
-            SettingSaver.BLUEPRINT_SEARCH_WITH_CASE.set(isChecked);
-            searchActions.clear();
-            binding.resultCount.setText("");
-        });
-        binding.caseCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_CASE.get());
-
-        binding.regCheck.addOnCheckedChangeListener((buttonView, isChecked) -> {
-            SettingSaver.BLUEPRINT_SEARCH_WITH_REGEX.set(isChecked);
-            searchActions.clear();
-            binding.resultCount.setText("");
-        });
-        binding.regCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_REGEX.get());
-
-        binding.moreButton.setOnClickListener(v -> {
-            PopupMenu popupMenu = new PopupMenu(requireContext(), binding.saveBox);
-            popupMenu.getMenuInflater().inflate(R.menu.menu_blueprint, popupMenu.getMenu());
-
-            MenuItem menuItem = popupMenu.getMenu().findItem(R.id.taskDetailLog);
-            menuItem.setChecked(task.hasFlag(Task.FLAG_DEBUG));
-            menuItem.setVisible(task.getParent() == null);
-
-            MenuItem badgeItem = popupMenu.getMenu().findItem(R.id.taskRunBadge);
-            badgeItem.setChecked(!task.hasFlag(Task.FLAG_HIDE_RUN_BADGE));
-
-            popupMenu.setOnMenuItemClickListener(item -> {
-                int itemId = item.getItemId();
-                if (itemId == R.id.taskRunningLog) {
-                    Task currTask = taskStack.peek();
-                    while (currTask.getParent() != null) currTask = currTask.getParent();
-                    new LogFloatView(requireContext(), currTask).show();
-                    return true;
-                } else if (itemId == R.id.taskDetailLog) {
-                    Task currTask = taskStack.peek();
-                    currTask.toggleFlag(Task.FLAG_DEBUG);
-                    currTask.save();
-                    item.setChecked(currTask.hasFlag(Task.FLAG_DEBUG));
-                    return true;
-                } else if (itemId == R.id.taskRunBadge) {
-                    Task currTask = taskStack.peek();
-                    currTask.toggleFlag(Task.FLAG_HIDE_RUN_BADGE);
-                    currTask.save();
-                    item.setChecked(!currTask.hasFlag(Task.FLAG_HIDE_RUN_BADGE));
-                    binding.cardLayout.refreshRunBadges();
-                    return true;
-                } else if (itemId == R.id.taskRunStats) {
-                    Task currTask = taskStack.peek();
-                    RunResultSaver.TaskStats stats = RunResultSaver.getInstance().getStats(currTask.getId());
-                    StringBuilder sb = new StringBuilder();
-                    sb.append("运行次数：").append(stats.runCount);
-                    sb.append("\n上次运行：").append(stats.lastRunTime == null ? "无" : stats.lastRunTime);
-                    sb.append("\n\n动作执行：").append(stats.executed).append(" 次");
-                    sb.append("\n　成功：").append(stats.success);
-                    sb.append("　未达成：").append(stats.unachieved);
-                    sb.append("　异常：").append(stats.error);
-                    if (!stats.actionAgg.isEmpty()) {
-                        sb.append("\n\n耗时最长的动作：");
-                        stats.actionAgg.entrySet().stream()
-                                .sorted((a, b) -> Long.compare(b.getValue()[2], a.getValue()[2]))
-                                .limit(3)
-                                .forEach(e -> {
-                                    long[] agg = e.getValue();
-                                    String title = stats.actionTitles.getOrDefault(e.getKey(), "未知动作");
-                                    sb.append("\n　").append(title)
-                                      .append("　最慢 ").append(RunResultSaver.formatDurationText(agg[2]))
-                                      .append("（").append(agg[0]).append("次）");
-                                });
-                    } else {
-                        sb.append("\n\n本会话还没有动作执行记录");
-                    }
-                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                            .setTitle(R.string.task_run_stats)
-                            .setMessage(sb.toString())
-                            .setPositiveButton(R.string.cancel, null)
-                            .show();
-                    return true;
-                } else if (itemId == R.id.taskCapture) {
-                    Bitmap bitmap = binding.cardLayout.takeTaskCapture();
-                    ShapeableImageView imageView = new ShapeableImageView(requireContext());
-                    imageView.setImageBitmap(bitmap);
-
-                    new MaterialAlertDialogBuilder(requireContext())
-                            .setTitle(R.string.task_capture)
-                            .setView(imageView)
-                            .setPositiveButton(R.string.save, (dialog, which) -> {
-                                dialog.dismiss();
-                                AppUtil.writePictureImage(requireContext(), bitmap);
-                            })
-                            .setNegativeButton(R.string.share_to_action, (dialog, which) -> {
-                                dialog.dismiss();
-                                AppUtil.shareImage(requireContext(), bitmap);
-                            })
-                            .setNeutralButton(R.string.cancel, (dialog, which) -> dialog.dismiss())
-                            .show();
-
-                    Size size = DisplayUtil.getScreenSize(requireContext());
-                    DisplayUtil.setViewWidth(imageView, ViewGroup.LayoutParams.MATCH_PARENT);
-                    DisplayUtil.setViewHeight(imageView, size.getHeight() / 2);
-                    return true;
-                }
-                return false;
-            });
-            popupMenu.show();
-        });
-
-        binding.addButton.setOnClickListener(v -> new SelectActionDialog(requireContext(), taskStack.peek(), action -> {
-            ActionCard card = binding.cardLayout.addCard(action);
-            if (card == null) return;
-            binding.cardLayout.initCardPos(card);
-        }).show());
-
-        binding.variableWatcherButton.setOnClickListener(v ->
-                new VariableWatcherFloatView(requireContext(), taskStack.peek()).show());
-
-        binding.sortButton.setOnClickListener(v -> {
-            if (!binding.cardLayout.isLoaded()) return;
-            ThreadUtil.execute(() -> {
-                Task currTask = taskStack.peek();
-                List<Action> startActions = currTask.getActions(StartAction.class);
-                List<Action> actions = currTask.getActions(CustomStartAction.class);
-                startActions.addAll(actions);
-                CardLayoutHelper.ActionArea actionArea = new CardLayoutHelper.ActionArea(binding.cardLayout, startActions);
-                actionArea.arrange(new PointF(), 0);
-                actionArea.compact();
-                currTask.save();
-                binding.cardLayout.post(() -> binding.cardLayout.updateCardsPos());
-            });
-        });
-
-        binding.editButton.setOnClickListener(v -> {
-            boolean editable = !binding.editButton.isChecked();
-            SettingSaver.BLUEPRINT_EDITABLE.set(editable);
-            binding.cardLayout.setEditable(editable);
-        });
-        binding.editButton.setChecked(!SettingSaver.BLUEPRINT_EDITABLE.get());
-        binding.cardLayout.setEditable(SettingSaver.BLUEPRINT_EDITABLE.get());
-
-        binding.pasteButton.setOnClickListener(v -> {
-            binding.cardLayout.cleanSelectedCards();
-            boolean first = true;
-            int offsetX = 0, offsetY = 0;
-            copyActions.sort(Comparator.comparingInt(o -> o.getPos().y));
-
-            for (Action copyAction : copyActions) {
-                ActionCard card = binding.cardLayout.addCard(copyAction);
-                if (card == null) continue;
-                if (first) {
-                    first = false;
-                    int x = copyAction.getPos().x;
-                    int y = copyAction.getPos().y;
-                    binding.cardLayout.initCardPos(card);
-                    offsetX = card.getAction().getPos().x - x;
-                    offsetY = card.getAction().getPos().y - y;
-                } else {
-                    Point pos = copyAction.getPos();
-                    copyAction.setPos(pos.x + offsetX, pos.y + offsetY);
-                    binding.cardLayout.updateCardPos(card);
-                }
-                binding.cardLayout.addSelectedCard(copyAction);
-            }
-            copyActions.clear();
-            binding.pasteButton.setVisibility(View.GONE);
-        });
-        binding.pasteButton.setVisibility(copyActions.isEmpty() ? View.GONE : View.VISIBLE);
-
-        binding.pasteButton.setOnLongClickListener(v -> {
-            copyActions.clear();
-            binding.pasteButton.setVisibility(View.GONE);
-            return true;
-        });
-
-        binding.exchangeButton.setOnClickListener(v -> AppUtil.showEditDialog(getContext(), R.string.task_exchange_to_custom, "", result -> {
-            if (result.isEmpty()) return;
-
-            Task currTask = taskStack.peek();
-            Task innerTask = new Task();
-            List<Action> selectedActionsCopy = binding.cardLayout.getSelectedActionsCopy();
-            int offsetX = Integer.MAX_VALUE, offsetY = Integer.MAX_VALUE;
-            for (Action action : selectedActionsCopy) {
-                Point pos = action.getPos();
-                offsetX = Math.min(offsetX, pos.x);
-                offsetY = Math.min(offsetY, pos.y);
-            }
-            for (Action action : selectedActionsCopy) {
-                action.getPos().offset(-offsetX, -offsetY);
-                // 避免与已有的action重叠
-                action.getPos().offset(20, 0);
-            }
-            selectedActionsCopy.forEach(innerTask::addAction);
-
-            innerTask.addAction(new CustomStartAction());
-            innerTask.addAction(new CustomEndAction());
-            innerTask.setTitle(result);
-            currTask.addTask(innerTask);
-            currTask.save();
-            pushStack(innerTask);
-        }));
-
-        binding.lockButton.setOnClickListener(v -> {
-            boolean locked = binding.lockButton.isChecked();
-            binding.lockButton.setIconResource(locked ? R.drawable.icon_lock : R.drawable.icon_lock_open);
-            binding.lockButton.setChecked(locked);
-            List<Action> selectedActions = binding.cardLayout.getSelectedActions();
-            selectedActions.forEach(action -> {
-                action.setLocked(locked);
-                ActionCard card = binding.cardLayout.getActionCard(action);
-                if (card != null) card.refreshCardLockState();
-            });
-        });
-
-        binding.comboSaveButton.setOnClickListener(v -> saveCombo());
-
-        binding.comboButton.setOnClickListener(v -> new ComboLibraryDialog(getContext(), this::insertCombo).show());
-
-        binding.copyButton.setOnClickListener(v -> {
-            List<Action> selectedActions = binding.cardLayout.getSelectedActionsCopy();
-            binding.cardLayout.cleanSelectedCards();
-            selectedActions.forEach(action -> {
-                binding.cardLayout.addCard(action);
-                binding.cardLayout.addSelectedCard(action);
-            });
-        });
-
-        binding.copyButton.setOnLongClickListener(v -> {
-            copyActions.clear();
-            copyActions.addAll(binding.cardLayout.getSelectedActionsCopy());
-            binding.pasteButton.setVisibility(copyActions.isEmpty() ? View.GONE : View.VISIBLE);
-            binding.cardLayout.cleanSelectedCards();
-            return true;
-        });
-
-        binding.deleteButton.setOnClickListener(v -> {
-            if (needDelete) {
-                for (ActionCard card : new HashSet<>(binding.cardLayout.selectedCards)) {
-                    binding.cardLayout.removeCard(card);
-                }
-                binding.cardLayout.selectedCards.clear();
-                binding.floatingToolBar.setVisibility(View.GONE);
-            } else {
-                binding.deleteButton.setChecked(true);
-                needDelete = true;
-                binding.deleteButton.postDelayed(() -> {
-                    binding.deleteButton.setChecked(false);
-                    needDelete = false;
-                }, 1500);
-            }
-        });
-
-        binding.cachedPinBox.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-            @Override
-            public void onChildViewAdded(View parent, View child) {
-                binding.cachedPinBar.setVisibility(View.VISIBLE);
-            }
-
-            @Override
-            public void onChildViewRemoved(View parent, View child) {
-                binding.cachedPinBar.setVisibility(binding.cachedPinBox.getChildCount() == 0 ? View.GONE : View.VISIBLE);
-            }
-        });
-
+        int i = (int) fDp2px;
+        int i2 = (int) (fDp2px + statusBarHeight);
+        DisplayUtil.setViewMargin(this.binding.backBox, i, i2, 0, 0);
+        DisplayUtil.setViewMargin(this.binding.saveBox, 0, i2, i, 0);
+        DisplayUtil.setViewMargin(this.binding.searchBox, 0, i2, 0, 0);
+        DisplayUtil.setViewMargin(this.binding.searchOptionBox, 0, (int) ((fDp2px * 6.0f) + statusBarHeight), 0, 0);
+        this.binding.backButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda23(this));
+        this.binding.saveButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda24(this));
+        this.binding.searchButton.addOnCheckedChangeListener(new BlueprintView$$ExternalSyntheticLambda25(this));
+        ArrayList arrayList = new ArrayList();
+        AtomicInteger atomicInteger = new AtomicInteger();
+        this.binding.searchEdit.addTextChangedListener(new AnonymousClass2(arrayList));
+        this.binding.nextButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda26(this, arrayList, atomicInteger));
+        this.binding.preButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda27(this, arrayList, atomicInteger));
+        this.binding.pinyinCheck.addOnCheckedChangeListener(new BlueprintView$$ExternalSyntheticLambda2(this, arrayList));
+        this.binding.pinyinCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_PINYIN.get().booleanValue());
+        this.binding.posCheck.addOnCheckedChangeListener(new BlueprintView$$ExternalSyntheticLambda3(this, arrayList));
+        this.binding.posCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_POSITION.get().booleanValue());
+        this.binding.caseCheck.addOnCheckedChangeListener(new BlueprintView$$ExternalSyntheticLambda4(this, arrayList));
+        this.binding.caseCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_CASE.get().booleanValue());
+        this.binding.regCheck.addOnCheckedChangeListener(new BlueprintView$$ExternalSyntheticLambda5(this, arrayList));
+        this.binding.regCheck.setChecked(SettingSaver.BLUEPRINT_SEARCH_WITH_REGEX.get().booleanValue());
+        this.binding.moreButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda6(this, task));
+        this.binding.addButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda7(this));
+        this.binding.sortButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda8(this));
+        this.binding.editButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda9(this));
+        this.binding.editButton.setChecked(!SettingSaver.BLUEPRINT_EDITABLE.get().booleanValue());
+        this.canvas.setEditable(SettingSaver.BLUEPRINT_EDITABLE.get().booleanValue());
+        this.binding.pasteButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda10(this));
+        this.binding.pasteButton.setVisibility(copyActions.isEmpty() ? 8 : 0);
+        this.binding.pasteButton.setOnLongClickListener(new BlueprintView$$ExternalSyntheticLambda12(this));
+        this.binding.exchangeButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda14(this));
+        this.binding.lockButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda15(this));
+        this.binding.copyButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda16(this));
+        this.binding.copyButton.setOnLongClickListener(new BlueprintView$$ExternalSyntheticLambda17(this));
+        this.binding.deleteButton.setOnClickListener(new BlueprintView$$ExternalSyntheticLambda18(this));
+        this.binding.cachedPinBox.setOnHierarchyChangeListener(new AnonymousClass3());
         refreshUI();
-
         pushStack(task);
-        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), callback);
-
-        return binding.getRoot();
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), this.callback);
+        return this.binding.getRoot();
     }
 
-    // 把选中卡片存为组合（连同内部连线与用到的变量定义）
-    private void saveCombo() {
-        List<Action> selectedActions = binding.cardLayout.getSelectedActions();
-        if (selectedActions.isEmpty()) {
-            Toast.makeText(getContext(), R.string.combo_select_empty, Toast.LENGTH_SHORT).show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$3(View view) {
+        this.canvas.undo();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$4(View view) {
+        this.canvas.redo();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$5(View view) {
+        this.canvas.fitToScreen();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$6() {
+        boolean zCanUndo = this.canvas.canUndo();
+        boolean zCanRedo = this.canvas.canRedo();
+        this.binding.undoButton.setEnabled(zCanUndo);
+        this.binding.undoButton.setAlpha(zCanUndo ? 1.0f : 0.38f);
+        this.binding.redoButton.setEnabled(zCanRedo);
+        this.binding.redoButton.setAlpha(zCanRedo ? 1.0f : 0.38f);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$7(View view) {
+        if (this.taskStack.size() > 1) {
+            popStack();
+        } else {
+            requireActivity().getOnBackPressedDispatcher().onBackPressed();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$8(View view) {
+        this.autoSaveHandler.removeCallbacks(this.autoSaveRunnable);
+        IBlueprintCanvas iBlueprintCanvas = this.canvas;
+        if (iBlueprintCanvas instanceof BlueprintCanvasView) {
+            ((BlueprintCanvasView) iBlueprintCanvas).markSelfSaveTriggered();
+        }
+        this.taskStack.peek().saveAsync();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$9(MaterialButton materialButton, boolean z) {
+        this.binding.searchBox.setVisibility(z ? 0 : 8);
+        this.binding.searchOptionBox.setVisibility(z ? 0 : 8);
+        this.binding.searchEdit.setText("");
+    }
+
+    /* JADX INFO: renamed from: top.bogey.touch_tool.ui.blueprint.BlueprintView$2, reason: invalid class name */
+    class AnonymousClass2 extends TextChangedListener {
+        final /* synthetic */ List val$searchActions;
+
+        AnonymousClass2(List list) {
+            this.val$searchActions = list;
+        }
+
+        @Override // top.bogey.touch_tool.utils.listener.TextChangedListener, android.text.TextWatcher
+        public void afterTextChanged(Editable editable) {
+            this.val$searchActions.clear();
+            BlueprintView.this.binding.resultCount.setText("");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$10(List list, AtomicInteger atomicInteger, View view) {
+        if (list.isEmpty()) {
+            list.addAll(searchActions());
+            this.binding.resultCount.setText(getString(R.string.search_card_count, 0, 0));
+            if (list.isEmpty()) {
+                return;
+            }
+            atomicInteger.set(0);
+            tryFocusAction(this.taskStack.peek(), (Action) list.get(atomicInteger.get()));
+            this.binding.resultCount.setText(getString(R.string.search_card_count, Integer.valueOf(atomicInteger.get() + 1), Integer.valueOf(list.size())));
             return;
         }
-        // 深拷贝（保留内部连线），再做 JSON 展示
-        List<Action> copied = ComboSaver.copyActionsWithLinks(selectedActions);
-        if (copied.isEmpty()) return;
+        atomicInteger.getAndIncrement();
+        if (atomicInteger.get() >= list.size()) {
+            atomicInteger.set(0);
+        }
+        tryFocusAction(this.taskStack.peek(), (Action) list.get(atomicInteger.get()));
+        this.binding.resultCount.setText(getString(R.string.search_card_count, Integer.valueOf(atomicInteger.get() + 1), Integer.valueOf(list.size())));
+    }
 
-        DialogComboSaveBinding saveBinding = DialogComboSaveBinding.inflate(getLayoutInflater());
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext())
-                .setTitle(R.string.combo_library)
-                .setView(saveBinding.getRoot())
-                .setPositiveButton(R.string.enter, (dialog, which) -> {
-                    String title = saveBinding.titleEdit.getText() == null ? "" : saveBinding.titleEdit.getText().toString().trim();
-                    if (title.isEmpty()) title = "未命名组合";
-                    String desc = saveBinding.descEdit.getText() == null ? "" : saveBinding.descEdit.getText().toString().trim();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$11(List list, AtomicInteger atomicInteger, View view) {
+        if (list.isEmpty()) {
+            list.addAll(searchActions());
+            this.binding.resultCount.setText(getString(R.string.search_card_count, 0, 0));
+            if (list.isEmpty()) {
+                return;
+            }
+            atomicInteger.set(list.size() - 1);
+            tryFocusAction(this.taskStack.peek(), (Action) list.get(atomicInteger.get()));
+            this.binding.resultCount.setText(getString(R.string.search_card_count, Integer.valueOf(atomicInteger.get() + 1), Integer.valueOf(list.size())));
+            return;
+        }
+        atomicInteger.getAndDecrement();
+        if (atomicInteger.get() < 0) {
+            atomicInteger.set(list.size() - 1);
+        }
+        tryFocusAction(this.taskStack.peek(), (Action) list.get(atomicInteger.get()));
+        this.binding.resultCount.setText(getString(R.string.search_card_count, Integer.valueOf(atomicInteger.get() + 1), Integer.valueOf(list.size())));
+    }
 
-                    ActionCombo combo = new ActionCombo();
-                    combo.setTitle(title);
-                    combo.setDesc(desc);
-                    combo.setBuiltin(false);
-                    combo.getActions().addAll(copied);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$12(List list, MaterialButton materialButton, boolean z) {
+        SettingSaver.BLUEPRINT_SEARCH_WITH_PINYIN.set(Boolean.valueOf(z));
+        list.clear();
+        this.binding.resultCount.setText("");
+    }
 
-                    // 收集用到的变量定义（从原始选中卡片的变量引用）
-                    Task currTask = taskStack.peek();
-                    List<String> varIds = new ArrayList<>();
-                    ComboSaver.collectVarIds(selectedActions, varIds);
-                    for (String varId : varIds) {
-                        Variable variable = currTask.upFindVariable(varId);
-                        if (variable == null) continue;
-                        boolean exists = combo.getVariables().stream().anyMatch(v -> v.getId().equals(variable.getId()));
-                        if (!exists) combo.getVariables().add(variable.copy());
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$13(List list, MaterialButton materialButton, boolean z) {
+        SettingSaver.BLUEPRINT_SEARCH_WITH_POSITION.set(Boolean.valueOf(z));
+        list.clear();
+        this.binding.resultCount.setText("");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$14(List list, MaterialButton materialButton, boolean z) {
+        SettingSaver.BLUEPRINT_SEARCH_WITH_CASE.set(Boolean.valueOf(z));
+        list.clear();
+        this.binding.resultCount.setText("");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$15(List list, MaterialButton materialButton, boolean z) {
+        SettingSaver.BLUEPRINT_SEARCH_WITH_REGEX.set(Boolean.valueOf(z));
+        list.clear();
+        this.binding.resultCount.setText("");
+    }
+
+    /**
+     * 调试用：把当前任务的卡片复制到 150 张，用来做压测。
+     * 会直接改当前任务，所以先弹确认框。
+     */
+    private void runStressTest() {
+        Task task = this.canvas.getTask();
+        if (task == null) return;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle("压测")
+                .setMessage("会在当前任务里复制卡片到 150 张（会修改当前任务，建议先在副本上做）。继续？")
+                .setPositiveButton("开始", (dialog, which) -> {
+                    List<Action> base = new ArrayList<>(task.getActions());
+                    if (base.isEmpty()) return;
+                    long startNs = System.nanoTime();
+                    int index = 0;
+                    while (task.getActions().size() < 150 && index < 1000) {
+                        Action source = base.get(index % base.size());
+                        Action copy = source.newCopy();
+                        copy.setPos((index % 12) * 16, (index / 12) * 9);
+                        task.addAction(copy);
+                        index++;
                     }
-
-                    ComboSaver.getInstance().addCombo(combo);
-                    Toast.makeText(getContext(), getContext().getString(R.string.combo_save_success, title), Toast.LENGTH_SHORT).show();
+                    task.saveAsync();
+                    this.canvas.setTask(task);
+                    top.bogey.touch_tool.utils.DevDiag.log("stress", "cards=" + task.getActions().size()
+                            + " genMs=" + String.format(java.util.Locale.US, "%.1f", (System.nanoTime() - startNs) / 1000000.0d));
+                    android.widget.Toast.makeText(requireContext(), "压测任务：" + task.getActions().size() + " 张卡", android.widget.Toast.LENGTH_SHORT).show();
                 })
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton("取消", null)
                 .show();
     }
 
-    // 把组合插入当前任务：变量同名复用、缺的新建，动作里的变量引用全部改写到目标任务
-    private void insertCombo(ActionCombo combo) {
-        if (!binding.cardLayout.isLoaded()) return;
-        ThreadUtil.execute(() -> {
-            Task currTask = taskStack.peek();
-
-            // 变量映射：目标任务有同名变量就复用，否则新建
-            Map<String, String> varIdMap = new HashMap<>();
-            List<String> created = new ArrayList<>();
-            for (Variable variable : combo.getVariables()) {
-                Variable exist = null;
-                for (Variable v : currTask.getVariables()) {
-                    if (v.getTitle().equals(variable.getTitle())) {
-                        exist = v;
-                        break;
-                    }
-                }
-                if (exist != null) {
-                    varIdMap.put(variable.getId(), exist.getId());
-                } else {
-                    Variable copy = variable.newCopy();
-                    if (currTask.addVariable(copy)) {
-                        varIdMap.put(variable.getId(), copy.getId());
-                        created.add(copy.getTitle());
-                    }
-                }
-            }
-
-            // 拷贝动作（重建内部连线）并重写变量引用
-            List<Action> sourceActions = new ArrayList<>();
-            for (Action action : combo.getActions()) {
-                Action replaced = ComboSaver.replaceVarIds(action, varIdMap);
-                sourceActions.add(replaced);
-            }
-            List<Action> actions = ComboSaver.copyActionsWithLinks(sourceActions);
-
-            // 归一化相对位置，并按保存时的上下顺序排列
-            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE;
-            for (Action action : actions) {
-                Point pos = action.getPos();
-                minX = Math.min(minX, pos.x);
-                minY = Math.min(minY, pos.y);
-            }
-            int offsetFinalX = minX, offsetFinalY = minY;
-            actions.sort(Comparator.comparingInt((Action a) -> a.getPos().y).thenComparingInt(a -> a.getPos().x));
-
-            AppUtil.runOnUiThread(() -> {
-                binding.cardLayout.cleanSelectedCards();
-                // 紧凑垂直排列：不保留源画布上过大的间距，卡与卡之间留 3 格，避免插入后卡片散落画布各处
-                final int gap = 3;
-                int nextGridY = Integer.MIN_VALUE;
-                int baseX = 0;
-                for (Action action : actions) {
-                    action.getPos().offset(-offsetFinalX, -offsetFinalY);
-                    ActionCard card = binding.cardLayout.addCard(action);
-                    if (card == null) continue;
-                    if (nextGridY == Integer.MIN_VALUE) {
-                        binding.cardLayout.initCardPos(card);
-                        baseX = action.getPos().x;
-                        nextGridY = action.getPos().y;
-                    } else {
-                        action.setPos(baseX, nextGridY);
-                        binding.cardLayout.updateCardPos(card);
-                    }
-                    card.measure(0, 0);
-                    int gridH = (int) Math.ceil(card.getMeasuredHeight() / binding.cardLayout.getGridSize());
-                    nextGridY += gridH + gap;
-                    binding.cardLayout.addSelectedCard(action);
-                }
-                String extra = created.isEmpty() ? "" : "，新建变量：" + String.join("、", created);
-                Toast.makeText(getContext(), getContext().getString(R.string.combo_insert_success, combo.getTitle(), extra), Toast.LENGTH_LONG).show();
-                currTask.save();
-            });
-        });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$21(Task task, View view) {
+        PopupMenu popupMenu = new PopupMenu(requireContext(), this.binding.saveBox);
+        popupMenu.getMenuInflater().inflate(R.menu.menu_blueprint, popupMenu.getMenu());
+        MenuItem menuItemFindItem = popupMenu.getMenu().findItem(R.id.taskDetailLog);
+        menuItemFindItem.setChecked(task.hasFlag(1));
+        menuItemFindItem.setVisible(task.getParent() == null);
+        MenuItem menuItemFindItem2 = popupMenu.getMenu().findItem(R.id.taskFailScreenshot);
+        if (menuItemFindItem2 != null) {
+            menuItemFindItem2.setChecked(SettingSaver.TASK_LOG_FAIL_SCREENSHOT.get().booleanValue());
+        }
+        MenuItem menuItemFindItem3 = popupMenu.getMenu().findItem(R.id.taskMinimap);
+        if (menuItemFindItem3 != null) {
+            menuItemFindItem3.setVisible(this.canvas.supportsEnhancedFeatures());
+            menuItemFindItem3.setChecked(this.canvas.isMinimapVisible());
+        }
+        MenuItem menuItemFindItem4 = popupMenu.getMenu().findItem(R.id.taskTileCache);
+        if (menuItemFindItem4 != null) {
+            // 恢复瓦片缓存开关：与缩略图一致，仅在不支持增强特性的设备上隐藏
+            menuItemFindItem4.setVisible(this.canvas.supportsEnhancedFeatures());
+            menuItemFindItem4.setChecked(this.canvas.isTileCacheEnabled());
+        }
+        MenuItem menuItemRunBadge = popupMenu.getMenu().findItem(R.id.taskRunBadge);
+        if (menuItemRunBadge != null) {
+            menuItemRunBadge.setChecked(SettingSaver.BLUEPRINT_RUN_BADGE.get());
+        }
+        MenuItem menuItemFindItem5 = popupMenu.getMenu().findItem(R.id.taskStressTest);
+        if (menuItemFindItem5 != null) {
+            menuItemFindItem5.setVisible(top.bogey.touch_tool.utils.DevDiag.enabled());
+        }
+        MenuItem menuItemFlingGain = popupMenu.getMenu().findItem(R.id.taskFlingGain);
+        if (menuItemFlingGain != null) {
+            menuItemFlingGain.setTitle(flingGainMenuTitle());
+        }
+        popupMenu.setOnMenuItemClickListener(new BlueprintView$$ExternalSyntheticLambda34(this));
+        popupMenu.show();
     }
 
-    @Override
-    public void onDestroyView() {
-        super.onDestroyView();
-        setHideActivityBackground(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get());
+    private String flingGainName(int gain) {
+        if (gain <= 0) return "极轻";
+        if (gain == 1) return "轻柔";
+        if (gain == 2) return "标准";
+        return "原生";
+    }
 
-        while (!taskStack.empty()) {
-            taskStack.pop().save();
+    private String flingGainMenuTitle() {
+        return "惯性灵敏度：" + flingGainName(SettingSaver.BLUEPRINT_FLING_GAIN.get());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$onCreateView$20(MenuItem menuItem) {
+        int itemId = menuItem.getItemId();
+        if (itemId == R.id.taskRunningLog) {
+            Task taskPeek = this.taskStack.peek();
+            while (taskPeek.getParent() != null) {
+                taskPeek = taskPeek.getParent();
+            }
+            LogFloatView.openSmart(requireContext(), taskPeek, -1);
+            return true;
+        }
+        if (itemId == R.id.taskDetailLog) {
+            Task taskPeek2 = this.taskStack.peek();
+            taskPeek2.toggleFlag(1);
+            taskPeek2.saveAsync();
+            menuItem.setChecked(taskPeek2.hasFlag(1));
+            return true;
+        }
+        if (itemId == R.id.taskFailScreenshot) {
+            boolean z = !SettingSaver.TASK_LOG_FAIL_SCREENSHOT.get().booleanValue();
+            SettingSaver.TASK_LOG_FAIL_SCREENSHOT.set(Boolean.valueOf(z));
+            menuItem.setChecked(z);
+            return true;
+        }
+        if (itemId == R.id.taskCapture) {
+            this.canvas.takeTaskCaptureAsync(new BlueprintView$$ExternalSyntheticLambda30(this));
+            return true;
+        }
+        if (itemId == R.id.taskMinimap) {
+            boolean z2 = !this.canvas.isMinimapVisible();
+            SettingSaver.BLUEPRINT_SHOW_MINIMAP.set(Boolean.valueOf(z2));
+            this.canvas.setMinimapVisible(z2);
+            menuItem.setChecked(z2);
+            return true;
+        }
+        if (itemId == R.id.taskRunBadge) {
+            boolean checked = !SettingSaver.BLUEPRINT_RUN_BADGE.get();
+            SettingSaver.BLUEPRINT_RUN_BADGE.set(checked);
+            menuItem.setChecked(checked);
+            this.canvas.refreshPinView();
+            return true;
+        }
+        if (itemId == R.id.taskStressTest) {
+            runStressTest();
+            return true;
+        }
+        if (itemId != R.id.taskTileCache) {
+            if (itemId == R.id.taskFlingGain) {
+                // 惯性灵敏度四档循环：极轻(0.3x) → 轻柔(0.5x) → 标准(0.7x) → 原生(1.0x)
+                int next = (SettingSaver.BLUEPRINT_FLING_GAIN.get() + 1) % 4;
+                SettingSaver.BLUEPRINT_FLING_GAIN.set(Integer.valueOf(next));
+                menuItem.setTitle(flingGainMenuTitle());
+                android.widget.Toast.makeText(requireContext(), "惯性灵敏度：" + flingGainName(next), android.widget.Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            return false;
+        }
+        boolean z3 = !this.canvas.isTileCacheEnabled();
+        SettingSaver.BLUEPRINT_TILE_CACHE.set(Boolean.valueOf(z3));
+        this.canvas.setTileCacheEnabled(z3);
+        menuItem.setChecked(z3);
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$19(Bitmap bitmap) {
+        if (bitmap == null || getContext() == null) {
+            return;
+        }
+        ShapeableImageView shapeableImageView = new ShapeableImageView(requireContext());
+        shapeableImageView.setImageBitmap(bitmap);
+        new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.task_capture).setView((View) shapeableImageView).setPositiveButton(R.string.save, (DialogInterface.OnClickListener) new BlueprintView$$ExternalSyntheticLambda11(this, bitmap)).setNegativeButton(R.string.share_to_action, (DialogInterface.OnClickListener) new BlueprintView$$ExternalSyntheticLambda22(this, bitmap)).setNeutralButton(R.string.cancel, (DialogInterface.OnClickListener) new BlueprintView$$ExternalSyntheticLambda33()).show();
+        Size screenSize = DisplayUtil.getScreenSize(requireContext());
+        DisplayUtil.setViewWidth(shapeableImageView, -1);
+        DisplayUtil.setViewHeight(shapeableImageView, screenSize.getHeight() / 2);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$16(Bitmap bitmap, DialogInterface dialogInterface, int i) {
+        dialogInterface.dismiss();
+        AppUtil.writePictureImage(requireContext(), bitmap);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$17(Bitmap bitmap, DialogInterface dialogInterface, int i) {
+        dialogInterface.dismiss();
+        AppUtil.shareImage(requireContext(), bitmap);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$23(View view) {
+        new SelectActionDialog(requireContext(), this.taskStack.peek(), new BlueprintView$$ExternalSyntheticLambda40(this)).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$22(Action action) {
+        if (this.canvas.addNewAction(action)) {
+            this.canvas.initActionPos(action);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$26(View view) {
+        IBlueprintCanvas iBlueprintCanvas;
+        if (this.arranging || (iBlueprintCanvas = this.canvas) == null || !iBlueprintCanvas.getLoaded() || this.taskStack.empty()) {
+            return;
+        }
+        this.arranging = true;
+        ThreadUtil.execute(new BlueprintView$$ExternalSyntheticLambda38(this, this.taskStack.peek(), this.canvas.createCardSizeProvider(), this.canvas.asView(), this.canvas.captureActionPositions()));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /**
+     * 新画布的「整理布局」：交给 CardTreeArranger，行为与旧版 ActionArea 一致。
+     * 只整理从开始动作能连线走到的卡片，未连线的卡片位置不动。
+     */
+    private boolean arrangeGridOnCanvas(IBlueprintCanvas canvas, Task task) {
+        if (canvas == null || task == null) return false;
+        CardLayoutHelper.CardSizeProvider provider = canvas.createCardSizeProvider();
+        if (provider == null || provider.getGridSize() <= 0.0f) return false;
+        try {
+            new CardTreeArranger(task, provider).arrange();
+            return true;
+        } catch (Throwable throwable) {
+            AppLog.e(throwable);
+            return false;
+        }
+    }
+
+    public /* synthetic */ void lambda$onCreateView$25(Task task, CardLayoutHelper.CardSizeProvider cardSizeProvider, View view, Map map) {
+        BlueprintView$$ExternalSyntheticLambda29 blueprintView$$ExternalSyntheticLambda29;
+        try {
+            if (!(this.canvas instanceof CardLayoutView)) {
+                // 新画布：按卡片实际尺寸重新排成网格
+                boolean ok = arrangeGridOnCanvas(this.canvas, task);
+                view.post(new BlueprintView$$ExternalSyntheticLambda29(this, ok, task, map));
+                return;
+            }
+            List<Action> actions = task.getActions(StartAction.class);
+            actions.addAll(task.getActions(CustomStartAction.class));
+            CardLayoutHelper.ActionArea actionArea = new CardLayoutHelper.ActionArea((CardLayoutView) this.canvas, actions);
+            actionArea.arrange(new PointF(), 0.0f);
+            actionArea.compact();
+            blueprintView$$ExternalSyntheticLambda29 = new BlueprintView$$ExternalSyntheticLambda29(this, true, task, map);
+        } catch (Throwable th) {
+            try {
+                AppLog.e(th);
+                blueprintView$$ExternalSyntheticLambda29 = new BlueprintView$$ExternalSyntheticLambda29(this, false, task, map);
+            } catch (Throwable th2) {
+                view.post(new BlueprintView$$ExternalSyntheticLambda29(this, false, task, map));
+                throw th2;
+            }
+        }
+        view.post(blueprintView$$ExternalSyntheticLambda29);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$24(boolean z, Task task, Map map) {
+        this.arranging = false;
+        if (!z || getContext() == null || this.canvas == null || this.taskStack.empty() || this.taskStack.peek() != task) {
+            return;
+        }
+        this.canvas.onActionsArranged(map);
+        this.autoSaveHandler.removeCallbacks(this.autoSaveRunnable);
+        IBlueprintCanvas iBlueprintCanvas = this.canvas;
+        if (iBlueprintCanvas instanceof BlueprintCanvasView) {
+            ((BlueprintCanvasView) iBlueprintCanvas).markSelfSaveTriggered();
+        }
+        task.saveAsync();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$27(View view) {
+        boolean z = !this.binding.editButton.isChecked();
+        SettingSaver.BLUEPRINT_EDITABLE.set(Boolean.valueOf(z));
+        this.canvas.setEditable(z);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$29(View view) {
+        this.canvas.cleanSelectedCards();
+        List<Action> list = copyActions;
+        list.sort(Comparator.comparingInt(new BlueprintView$$ExternalSyntheticLambda32()));
+        boolean z = true;
+        int i = 0;
+        int i2 = 0;
+        for (Action action : list) {
+            if (this.canvas.addNewAction(action)) {
+                if (z) {
+                    int i3 = action.getPos().x;
+                    int i4 = action.getPos().y;
+                    this.canvas.initActionPos(action);
+                    int i5 = action.getPos().x - i3;
+                    i2 = action.getPos().y - i4;
+                    i = i5;
+                    z = false;
+                } else {
+                    Point pos = action.getPos();
+                    action.setPos(pos.x + i, pos.y + i2);
+                }
+                this.canvas.addSelectedCard(action);
+            }
+        }
+        this.canvas.onActionsArranged();
+        copyActions.clear();
+        this.binding.pasteButton.setVisibility(8);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$onCreateView$30(View view) {
+        copyActions.clear();
+        this.binding.pasteButton.setVisibility(8);
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$32(View view) {
+        AppUtil.showEditDialog(getContext(), R.string.task_exchange_to_custom, "", new BlueprintView$$ExternalSyntheticLambda37(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$31(String str) {
+        if (str.isEmpty()) {
+            return;
+        }
+        Task taskPeek = this.taskStack.peek();
+        Task task = new Task();
+        List<Action> selectedActionsCopy = this.canvas.getSelectedActionsCopy();
+        Iterator<Action> it = selectedActionsCopy.iterator();
+        int iMin = Integer.MAX_VALUE;
+        int iMin2 = Integer.MAX_VALUE;
+        while (it.hasNext()) {
+            Point pos = it.next().getPos();
+            iMin = Math.min(iMin, pos.x);
+            iMin2 = Math.min(iMin2, pos.y);
+        }
+        for (Action action : selectedActionsCopy) {
+            action.getPos().offset(-iMin, -iMin2);
+            action.getPos().offset(20, 0);
+        }
+        Objects.requireNonNull(task);
+        selectedActionsCopy.forEach(new BlueprintView$$ExternalSyntheticLambda36(task));
+        task.addAction(new CustomStartAction());
+        task.addAction(new CustomEndAction());
+        task.setTitle(str);
+        taskPeek.addTask(task);
+        taskPeek.saveAsync();
+        pushStack(task);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$33(View view) {
+        boolean zIsChecked = this.binding.lockButton.isChecked();
+        this.binding.lockButton.setIconResource(zIsChecked ? R.drawable.icon_lock : R.drawable.icon_lock_open);
+        this.binding.lockButton.setChecked(zIsChecked);
+        this.canvas.setSelectedCardsLocked(zIsChecked);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$35(View view) {
+        List<Action> selectedActionsCopy = this.canvas.getSelectedActionsCopy();
+        this.canvas.cleanSelectedCards();
+        selectedActionsCopy.forEach(new BlueprintView$$ExternalSyntheticLambda35(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$34(Action action) {
+        this.canvas.addNewAction(action);
+        this.canvas.addSelectedCard(action);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$onCreateView$36(View view) {
+        List<Action> list = copyActions;
+        list.clear();
+        list.addAll(this.canvas.getSelectedActionsCopy());
+        this.binding.pasteButton.setVisibility(list.isEmpty() ? 8 : 0);
+        this.canvas.cleanSelectedCards();
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$38(View view) {
+        if (this.needDelete) {
+            this.canvas.removeSelectedCards();
+            this.binding.floatingToolBar.setVisibility(8);
+            this.needDelete = false;
+            this.binding.deleteButton.setChecked(false);
+            return;
+        }
+        this.binding.deleteButton.setChecked(true);
+        this.needDelete = true;
+        this.binding.deleteButton.postDelayed(new BlueprintView$$ExternalSyntheticLambda31(this), BlueprintGestureMachine.DELETE_CONFIRM_MS);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreateView$37() {
+        this.binding.deleteButton.setChecked(false);
+        this.needDelete = false;
+    }
+
+    /* JADX INFO: renamed from: top.bogey.touch_tool.ui.blueprint.BlueprintView$3, reason: invalid class name */
+    class AnonymousClass3 implements ViewGroup.OnHierarchyChangeListener {
+        AnonymousClass3() {
         }
 
+        @Override // android.view.ViewGroup.OnHierarchyChangeListener
+        public void onChildViewAdded(View view, View view2) {
+            BlueprintView.this.binding.cachedPinBar.setVisibility(0);
+        }
+
+        @Override // android.view.ViewGroup.OnHierarchyChangeListener
+        public void onChildViewRemoved(View view, View view2) {
+            BlueprintView.this.binding.cachedPinBar.setVisibility(BlueprintView.this.binding.cachedPinBox.getChildCount() == 0 ? 8 : 0);
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onResume() {
+        super.onResume();
+        // 运行结束回到编辑页时兜底刷新角标（实时通知可能错过）
+        if (this.canvas != null) {
+            this.canvas.refreshPinView();
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onDestroyView() {
+        this.arranging = false;
+        DisplayContextScope.activeEditingTaskTarget = null;
+        super.onDestroyView();
+        this.autoSaveHandler.removeCallbacks(this.autoSaveRunnable);
+        setHideActivityBackground(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get().booleanValue());
+        while (!this.taskStack.empty()) {
+            this.taskStack.pop().saveAsync();
+        }
+        IBlueprintCanvas iBlueprintCanvas = this.canvas;
+        if (iBlueprintCanvas != null) {
+            iBlueprintCanvas.destroyCanvas();
+            this.canvas = null;
+        }
         Window window = requireActivity().getWindow();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(true);
         } else {
-            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            window.getDecorView().setSystemUiVisibility(0);
         }
     }
 
     public void pushStack(Task task) {
-        if (task == null) return;
-
-        if (!taskStack.empty()) taskStack.peek().save();
-
-        taskStack.remove(task);
-        taskStack.push(task);
-
+        if (task == null) {
+            return;
+        }
+        this.autoSaveHandler.removeCallbacks(this.autoSaveRunnable);
+        if (!this.taskStack.empty()) {
+            this.taskStack.peek().saveAsync();
+        }
+        this.taskStack.remove(task);
+        this.taskStack.push(task);
         setTask(task);
     }
 
     public void popStack() {
-        if (taskStack.empty()) return;
-        Task task = taskStack.pop();
-        task.save();
-
-        if (!taskStack.empty()) {
-            task = taskStack.peek();
-            setTask(task);
+        if (this.taskStack.empty()) {
+            return;
         }
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        // 运行结束回到编辑页时兜底刷新角标（实时通知可能错过）
-        binding.cardLayout.refreshRunBadges();
+        this.autoSaveHandler.removeCallbacks(this.autoSaveRunnable);
+        this.taskStack.pop().saveAsync();
+        if (this.taskStack.empty()) {
+            return;
+        }
+        setTask(this.taskStack.peek());
     }
 
     public void setTask(Task task) {
-        binding.cardLayout.setTask(task);
-        binding.title.setText(task.getTitle());
-        callback.setEnabled(taskStack.size() > 1);
+        DisplayContextScope.activeEditingTaskTarget = task.getExecutionTarget();
+        IBlueprintCanvas iBlueprintCanvas = this.canvas;
+        if (iBlueprintCanvas != null) {
+            iBlueprintCanvas.setTask(task);
+        }
+        this.binding.title.setText(task.getTitle());
+        this.callback.setEnabled(this.taskStack.size() > 1);
     }
 
+    /* JADX WARN: Code duplicated, block: B:28:0x00a5  */
     private List<Action> searchActions() {
-        List<Action> searchActions = new ArrayList<>();
-        Editable text = binding.searchEdit.getText();
-        if (text == null || text.length() == 0) return searchActions;
-        String searchString = text.toString();
-
-        boolean pinyin = binding.pinyinCheck.isChecked();
-        boolean matchPos = binding.posCheck.isChecked();
-        boolean matchCase = binding.caseCheck.isChecked();
-        boolean regex = binding.regCheck.isChecked();
-
-        if (!matchCase) searchString = searchString.toLowerCase();
-        Pattern pattern = null;
-        if (regex) pattern = AppUtil.getPattern(searchString);
-
-        Task currTask = taskStack.peek();
-        for (Action action : currTask.getActions()) {
-            boolean matched = false;
-            if (matchPos) {
-                Point pos = action.getPos();
-                String posString = pos.x + "," + pos.y;
-                if (regex) {
-                    if (pattern != null && pattern.matcher(posString).find()) {
-                        searchActions.add(action);
-                        matched = true;
+        boolean z;
+        ArrayList arrayList = new ArrayList();
+        Editable text = this.binding.searchEdit.getText();
+        if (text != null && text.length() != 0) {
+            String string = text.toString();
+            boolean zIsChecked = this.binding.pinyinCheck.isChecked();
+            boolean zIsChecked2 = this.binding.posCheck.isChecked();
+            boolean zIsChecked3 = this.binding.caseCheck.isChecked();
+            boolean zIsChecked4 = this.binding.regCheck.isChecked();
+            if (!zIsChecked3) {
+                string = string.toLowerCase();
+            }
+            Pattern pattern = zIsChecked4 ? AppUtil.getPattern(string) : null;
+            for (Action action : this.taskStack.peek().getActions()) {
+                if (zIsChecked2) {
+                    Point pos = action.getPos();
+                    String str = pos.x + "," + pos.y;
+                    if (zIsChecked4) {
+                        if (pattern == null || !pattern.matcher(str).find()) {
+                            z = false;
+                        } else {
+                            arrayList.add(action);
+                            z = true;
+                        }
+                    } else if (str.contains(string)) {
+                        arrayList.add(action);
+                        z = true;
+                    } else {
+                        z = false;
                     }
                 } else {
-                    if (posString.contains(searchString)) {
-                        searchActions.add(action);
-                        matched = true;
+                    z = false;
+                }
+                if (!z) {
+                    String fullDescription = action.getFullDescription();
+                    if (!zIsChecked3) {
+                        fullDescription = fullDescription.toLowerCase();
+                    }
+                    if (zIsChecked4) {
+                        if (pattern != null && pattern.matcher(fullDescription).find()) {
+                            arrayList.add(action);
+                            z = true;
+                        }
+                    } else if (fullDescription.contains(string)) {
+                        arrayList.add(action);
+                        z = true;
                     }
                 }
-            }
-            if (!matched) {
-                String actionString = action.getFullDescription();
-                if (!matchCase) {
-                    actionString = actionString.toLowerCase();
+                if (!z && zIsChecked && AppUtil.isPinyinContains(action.getFullDescription(), string)) {
+                    arrayList.add(action);
+                    z = true;
                 }
-                if (regex) {
-                    if (pattern != null && pattern.matcher(actionString).find()) {
-                        searchActions.add(action);
-                        matched = true;
+                if (!z) {
+                    for (Pin pin : action.getPins()) {
+                        if (pin != null && pin.hasNetName()) {
+                            String netName = pin.getNetName();
+                            String lowerCase = zIsChecked3 ? netName : netName.toLowerCase();
+                            if (!zIsChecked4 ? !(lowerCase.contains(string) || (zIsChecked && AppUtil.isPinyinContains(netName, string))) : !(pattern != null && pattern.matcher(lowerCase).find())) {
+                                arrayList.add(action);
+                                break;
+                            }
+                        }
                     }
-                } else {
-                    if (actionString.contains(searchString)) {
-                        searchActions.add(action);
-                        matched = true;
-                    }
-                }
-            }
-
-            if (!matched && pinyin) {
-                if (AppUtil.isPinyinContains(action.getFullDescription(), searchString)) {
-                    searchActions.add(action);
                 }
             }
         }
-        return searchActions;
+        return arrayList;
     }
 
-    private void setHideActivityBackground(boolean hide) {
+    private void setHideActivityBackground(boolean z) {
+        List<ActivityManager.AppTask> appTasks;
         int taskId = requireActivity().getTaskId();
-        ActivityManager manager = (ActivityManager) requireActivity().getSystemService(Context.ACTIVITY_SERVICE);
-        if (manager != null) {
-            List<ActivityManager.AppTask> taskList = manager.getAppTasks();
-            if (taskList != null) {
-                for (ActivityManager.AppTask task : taskList) {
-                    ActivityManager.RecentTaskInfo taskInfo = task.getTaskInfo();
-                    if (taskInfo == null) continue;
-                    if (taskInfo.id == taskId) task.setExcludeFromRecents(hide);
-                }
+        ActivityManager activityManager = (ActivityManager) requireActivity().getSystemService("activity");
+        if (activityManager == null || (appTasks = activityManager.getAppTasks()) == null) {
+            return;
+        }
+        for (ActivityManager.AppTask appTask : appTasks) {
+            ActivityManager.RecentTaskInfo taskInfo = appTask.getTaskInfo();
+            if (taskInfo != null && taskInfo.id == taskId) {
+                appTask.setExcludeFromRecents(z);
             }
         }
     }

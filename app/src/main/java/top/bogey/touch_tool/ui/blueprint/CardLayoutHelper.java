@@ -18,6 +18,16 @@ import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.ui.blueprint.card.ActionCard;
 
 public class CardLayoutHelper {
+
+    public interface CardSizeProvider {
+        float getCardHeight(Action action);
+
+        float getCardWidth(Action action);
+
+        float getGridSize();
+
+        Task getTask();
+    }
     public static final int CORNER_GRID_COUNT = 2;
 
     public static Path calculateLinkPath(float gridSize, PointF start, PointF end, boolean vertical) {

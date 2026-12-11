@@ -20,6 +20,7 @@ import top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinNumber;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinAutoPinString;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinString;
 import top.bogey.touch_tool.bean.pin.special_pin.NotLinkAblePin;
+import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.service.TaskRunnable;
 
 public class MathExpressionAction extends CalculateAction implements DynamicPinsAction {
@@ -82,5 +83,10 @@ public class MathExpressionAction extends CalculateAction implements DynamicPins
             if (pin == resultPin) start = true;
         }
         return pins;
+    }
+
+    // 新画布编辑器在公式编辑完成后调用重建动态针脚；
+    // X 版表达式是固定针脚（NotLinkAblePin），无需重建，保留兼容空实现
+    public void resetDynamicPins(Task task) {
     }
 }

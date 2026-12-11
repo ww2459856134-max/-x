@@ -72,6 +72,14 @@ public class SettingSaver {
     /// 定位权限
     public final static SettingSave<Boolean> PERMISSION_LOCATION = new SettingSave<>("PERMISSION_LOCATION", false);
 
+    /// 蓝图编辑器：画布引擎开关与显示/性能选项
+    public final static SettingSave<Boolean> BLUEPRINT_CANVAS_ENGINE = new SettingSave<>("BLUEPRINT_CANVAS_ENGINE", true);
+    public final static SettingSave<Boolean> BLUEPRINT_SHOW_MINIMAP = new SettingSave<>("BLUEPRINT_SHOW_MINIMAP", true);
+    public final static SettingSave<Boolean> BLUEPRINT_TILE_CACHE = new SettingSave<>("BLUEPRINT_TILE_CACHE", true);
+    public final static SettingSave<Integer> BLUEPRINT_FLING_GAIN = new SettingSave<>("BLUEPRINT_FLING_GAIN", 1);
+    public final static SettingSave<Boolean> BLUEPRINT_RUN_BADGE = new SettingSave<>("BLUEPRINT_RUN_BADGE", true);
+    public final static SettingSave<Float> BLUEPRINT_LAST_SCALE = new SettingSave<>("BLUEPRINT_LAST_SCALE", 1.0f);
+
     /// 任务设置
     /// 自动备份
     public final static SettingSave<Integer> TASK_AUTO_BACKUP = new SettingSave<>("AUTO_BACKUP", 0);
@@ -84,6 +92,7 @@ public class SettingSaver {
     public final static SettingSave<Boolean> TASK_RUNNING_TIPS = new SettingSave<>("TASK_RUNNING_TIPS", true);
     /// 是否记录任务详细日志
     public final static SettingSave<Boolean> TASK_DETAIL_LOG = new SettingSave<>("TASK_DETAIL_LOG", true);
+    public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
     /// 是否每次重置任务运行日志
     public final static SettingSave<Boolean> TASK_RESET_DETAIL_LOG = new SettingSave<>("TASK_RESET_DETAIL_LOG", false);
     /// 是否启用音量键关闭任务

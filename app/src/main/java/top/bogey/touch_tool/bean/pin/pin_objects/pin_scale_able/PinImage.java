@@ -160,4 +160,31 @@ public class PinImage extends PinScaleAble<String> {
             return jsonObject;
         }
     }
+
+    public synchronized Bitmap getCachedImage() {
+        Bitmap bitmap = this.image;
+        if (bitmap == null || bitmap.isRecycled()) return null;
+        return bitmap;
+    }
+
+    public synchronized boolean hasImageData() {
+        Bitmap bitmap = this.image;
+        String value = getValue();
+        return (bitmap != null && !bitmap.isRecycled()) || (value != null && !value.isEmpty());
+    }
+
+    public synchronized String getRawBase64ForThumbnail() {
+        return getValue();
+    }
+
+    public synchronized void replaceImageKeepingScale(Bitmap bitmap) {
+        setImage(bitmap);
+    }
+
+    public int getContentVersion() {
+        String value = getValue();
+        int hash = value == null ? 0 : value.hashCode();
+        Bitmap bitmap = this.image;
+        return hash * 31 + (bitmap == null ? 0 : System.identityHashCode(bitmap));
+    }
 }

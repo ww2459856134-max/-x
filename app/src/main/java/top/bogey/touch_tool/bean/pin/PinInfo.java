@@ -355,4 +355,9 @@ public class PinInfo {
                 ", clazz=" + clazz +
                 '}';
     }
+
+    // 新画布主题调色用：返回针脚颜色（旧实现无参版本别名）
+    public int getColor(android.content.Context context) {
+        return getColor();
+    }
 }

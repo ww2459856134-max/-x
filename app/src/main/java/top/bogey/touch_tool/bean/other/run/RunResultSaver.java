@@ -210,4 +210,12 @@ public class RunResultSaver {
         ActionRunResult result = results.get(actionId);
         return result == null ? null : result.outputs;
     }
+
+    public java.util.Set<String> actionIds() {
+        return new java.util.HashSet<>(results.keySet());
+    }
+
+    public int size() {
+        return results.size();
+    }
 }

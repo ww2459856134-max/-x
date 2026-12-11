@@ -32,6 +32,10 @@ public class PinIconExecute extends PinStringExecute {
         image = GsonUtil.getAsString(jsonObject, "image", null);
     }
 
+    public synchronized Bitmap getCachedImage() {
+        return getImage();
+    }
+
     public Bitmap getImage() {
         if (bitmap == null || bitmap.isRecycled()) {
             if (image == null || image.isEmpty()) return null;
