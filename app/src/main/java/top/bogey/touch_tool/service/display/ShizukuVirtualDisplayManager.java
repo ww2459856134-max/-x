@@ -1045,13 +1045,15 @@ public class ShizukuVirtualDisplayManager {
     }
 
     public static String diagnoseInjection() {
+        String channelError = probeChannel();
+        if (channelError != null) return "【Shizuku 通道不通】" + channelError;
         ISuperUser superUser = SuperUser.getInstance();
-        if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
-            String result = shizuku.diagnoseInjection();
-            log("注入诊断:\n" + result);
-            return result;
+        String result = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) superUser).diagnoseInjection();
+        if (result == null || result.trim().isEmpty()) {
+            result = "服务端未返回内容（用户服务进程可能是旧版本残留）——请在 Shizuku App 里停止并重新启动服务后重试";
         }
-        return "当前不是 Shizuku 通道";
+        log("注入诊断:\n" + result);
+        return result;
     }
 
     public static boolean cleanupStale() {
