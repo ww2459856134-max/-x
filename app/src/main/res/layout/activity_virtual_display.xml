@@ -193,6 +193,15 @@
                         android:textSize="13sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchAutoLaunchDual"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="8dp"
+                        android:checked="false"
+                        android:text="启动器走双开版（QQ 等不被主屏顶掉）"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchKeepAwake"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

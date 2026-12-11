@@ -131,6 +131,20 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 toast("建屏后将自动打开 " + top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_PKG.get());
             }
         });
+        // 副屏启动器走双开版：QQ 等 singleTask 应用本体一被主屏打开就整栈顶走，
+        // 双开版运行在独立用户空间，主屏开本体不影响副屏双开版
+        com.google.android.material.materialswitch.MaterialSwitch dualSwitch = findViewById(R.id.switchAutoLaunchDual);
+        dualSwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_DUAL.get());
+        dualSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_DUAL.set(isChecked);
+            if (isChecked) {
+                if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH.get()) {
+                    autoSwitch.setChecked(true);
+                }
+                toast("已切换为双开版启动：请先在系统设置 → 应用双开里开启该应用，主屏开本体不会顶掉副屏双开版");
+            }
+        });
+
         findViewById(R.id.btnAutoLaunchApp).setOnClickListener(v -> pickAutoLaunchApp());
         updateAutoLaunchLabel();
 
@@ -473,15 +487,27 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 + "请点击对应副屏的「识别到此屏」重新指定，否则任务点击会失败");
     }
 
-    /** 副屏启动器：开关打开且选了应用时，建屏完成后自动把应用拉到副屏。 */    private void maybeAutoLaunch(int displayId) {
+    /** 副屏启动器：开关打开且选了应用时，建屏完成后自动把应用拉到副屏（可选双开版通道）。 */    private void maybeAutoLaunch(int displayId) {
         if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH.get()) return;
         String pkg = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_PKG.get();
         if (pkg.isEmpty()) return;
+        boolean dual = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_DUAL.get();
         // 等副屏桌面就绪再拉应用，太早启动会被系统丢回主屏
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
-                ShizukuVirtualDisplayManager.async(this, (error, err) ->
-                        toast(err == null ? "已自动在副屏 #" + displayId + " 打开 " + pkg : "自动启动失败：" + err),
-                        () -> ShizukuVirtualDisplayManager.launchAppReliable(displayId, pkg)), 1500L);
+        ShizukuVirtualDisplayManager.Callback<String> onDone = (value, err) -> {
+            if (err == null) {
+                toast("已自动在副屏 #" + displayId + " 打开 " + pkg + (dual ? "（双开版）" : ""));
+            } else {
+                String tip = dual && err.contains("双开") ? err + "\n请先在系统设置 → 应用双开里开启该应用" : err;
+                toast("自动启动失败：" + tip);
+            }
+        };
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (dual) {
+                ShizukuVirtualDisplayManager.async(this, onDone, () -> ShizukuVirtualDisplayManager.launchDualApp(displayId, pkg));
+            } else {
+                ShizukuVirtualDisplayManager.async(this, onDone, () -> ShizukuVirtualDisplayManager.launchAppReliable(displayId, pkg));
+            }
+        }, 1500L);
     }
 
     private void closeAll() {
@@ -695,7 +721,22 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         dialog.show();
     }
 
+    /** 副屏拉起应用：启动器双开开关打开时统一走双开版通道（QQ 等 singleTask 才能真正共存）。 */
     private void launch(int displayId, String packageName) {
+        boolean dual = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_DUAL.get();
+        if (dual && displayId >= 0) {
+            ShizukuVirtualDisplayManager.async(this, (result, err) -> {
+                if (err == null && (result == null || result.isEmpty())) {
+                    toast("已在副屏 #" + displayId + " 启动双开版");
+                    refresh();
+                } else {
+                    String reason = err != null ? err : result;
+                    toast("双开版启动失败：" + reason + (reason != null && reason.contains("双开用户")
+                            ? "\n可关闭「启动器走双开版」改用本体启动" : ""));
+                }
+            }, () -> ShizukuVirtualDisplayManager.launchDualApp(displayId, packageName));
+            return;
+        }
         if (displayId < 0) {
             ShizukuVirtualDisplayManager.async(this, (error, err) -> {
                 if (err != null) {
