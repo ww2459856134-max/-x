@@ -300,4 +300,10 @@ public enum ActionType {
 
     // 硬件
 
+    // 虚拟屏
+    VD_CREATE,
+    VD_CLOSE,
+    VD_LAUNCH_APP,
+    VD_SET_TARGET,
+    VD_GET_ALL,
 }

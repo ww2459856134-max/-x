@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content">
+
+    <!-- 完整窗口：贴图参考样式——纯白大圆角卡片、右上角蓝色叠卡+关闭、无标题文字 -->
+    <LinearLayout
+        android:id="@+id/contentBox"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@drawable/bg_float_window">
+
+        <LinearLayout
+            android:id="@+id/titleBar"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <!-- 返回/主页：低存在感小圆图标按钮，藏在左上角 -->
+            <FrameLayout
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_float_handle">
+                <ImageView
+                    android:id="@+id/btnFBack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_float_back"
+                    android:contentDescription="返回" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_float_handle">
+                <ImageView
+                    android:id="@+id/btnFHome"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_float_home"
+                    android:contentDescription="主页" />
+            </FrameLayout>
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <!-- 右上角：蓝色叠卡（收起成球）+ 关闭，同贴图参考样式 -->
+            <ImageView
+                android:id="@+id/btnMin"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:padding="4dp"
+                android:src="@drawable/ic_float_stack"
+                android:contentDescription="收起" />
+
+            <ImageView
+                android:id="@+id/btnFClose"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="4dp"
+                android:padding="4dp"
+                android:src="@drawable/ic_float_close"
+                android:contentDescription="关闭悬浮窗" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <TextureView
+                android:id="@+id/textureFloat"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- 右下角缩放弧：挂在窗口画面外的右下角（根容器右/下留白外延区），不遮挡画面 -->
+            <ImageView
+                android:id="@+id/btnResize"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="end|bottom"
+                android:padding="2dp"
+                android:src="@drawable/ic_float_arc"
+                android:contentDescription="调整大小" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 最小球模式：白色圆角小卡片，显示帧数 -->
+    <TextView
+        android:id="@+id/floatBall"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:visibility="gone"
+        android:background="@drawable/bg_float_ball"
+        android:gravity="center"
+        android:textSize="10sp"
+        android:textColor="#333333"
+        android:text="副屏" />
+</FrameLayout>

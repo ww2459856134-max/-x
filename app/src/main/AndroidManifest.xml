@@ -319,6 +319,38 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    
+        <service
+            android:name=".service.display.VirtualScreenService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse" />
+
+        <receiver
+            android:name=".ui.display.VirtualDisplayActionReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.display.VirtualMirrorGlActivity"
+            android:exported="false"
+            android:label="虚拟屏直出" />
+
+        <activity
+            android:name=".ui.display.VirtualMirrorActivity"
+            android:exported="false"
+            android:label="虚拟屏预览" />
+
+        <activity
+            android:name=".ui.display.VirtualDisplayActivity"
+            android:exported="false"
+            android:label="虚拟副屏" />
+
+        <activity
+            android:name=".ui.display.VirtualHomeActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="top.bogey.touch_tool.vdhome"
+            android:label="副屏桌面" />
+
     </application>
 
 </manifest>

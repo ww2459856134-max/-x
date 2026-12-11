@@ -306,6 +306,14 @@ public class ActionMap {
                     ActionType.MAP_VALUES
             ));
 
+            case VIRTUAL_DISPLAY -> list.addAll(Arrays.asList(
+                    ActionType.VD_CREATE,
+                    ActionType.VD_CLOSE,
+                    ActionType.VD_LAUNCH_APP,
+                    ActionType.VD_SET_TARGET,
+                    ActionType.VD_GET_ALL
+            ));
+
             case API -> list.addAll(Arrays.asList(
                     ActionType.HTTP_REQUEST,
                     ActionType.JSON_GET_VALUE,
@@ -358,7 +366,7 @@ public class ActionMap {
     }
 
     public enum ActionGroupType {
-        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
+        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
 
         public String getName() {
             String[] strings = MainApplication.getInstance().getResources().getStringArray(R.array.action_group);

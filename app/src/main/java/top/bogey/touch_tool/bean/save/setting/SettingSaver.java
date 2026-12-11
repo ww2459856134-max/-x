@@ -93,6 +93,14 @@ public class SettingSaver {
     /// 是否记录任务详细日志
     public final static SettingSave<Boolean> TASK_DETAIL_LOG = new SettingSave<>("TASK_DETAIL_LOG", true);
     public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
+
+    /// 虚拟屏设置
+    public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);
+    public final static SettingSave<Boolean> VD_PUBLIC = new SettingSave<>("VD_PUBLIC", false);
+    public final static SettingSave<Boolean> VD_AUTO_LAUNCH = new SettingSave<>("VD_AUTO_LAUNCH", false);
+    public final static SettingSave<String> VD_AUTO_LAUNCH_PKG = new SettingSave<>("VD_AUTO_LAUNCH_PKG", "");
+    public final static SettingSave<Boolean> VD_KEEP_AWAKE = new SettingSave<>("VD_KEEP_AWAKE", true);
+    public final static SettingSave<Boolean> VD_PREVIEW_HQ = new SettingSave<>("VD_PREVIEW_HQ", true);
     /// 是否每次重置任务运行日志
     public final static SettingSave<Boolean> TASK_RESET_DETAIL_LOG = new SettingSave<>("TASK_RESET_DETAIL_LOG", false);
     /// 是否启用音量键关闭任务

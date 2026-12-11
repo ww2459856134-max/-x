@@ -144,3 +144,10 @@ dependencies {
     // 纯 JVM 单测：存档兼容性、变量插值、分享码往返等不需要 Android 运行时的逻辑
     testImplementation("junit:junit:4.13.2")
 }
+
+// InputEvent.setDisplayId 反射是副屏触摸注入的核心手段（Shizuku 服务进程内运行，MIUI 真机未受限；lint 按 targetSdk 36 误报 BlockedPrivateApi）
+android {
+    lint {
+        disable += "BlockedPrivateApi"
+    }
+}
