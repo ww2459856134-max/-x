@@ -28,7 +28,7 @@ configure<ApplicationExtension> {
     buildToolsVersion = common.versions.buildToolsVersion.get()
 
     defaultConfig {
-        applicationId = "top.bogey.touch_tool"
+        applicationId = "top.bogey.touch_tool.x"
         minSdk = common.versions.minSdk.get().toInt()
         targetSdk = common.versions.targetSdk.get().toInt()
         // 版本号自动化：
