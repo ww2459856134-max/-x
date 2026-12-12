@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_quality"
+        android:title="预览画质"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_float"
+        android:title="转为悬浮窗"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_close"
+        android:title="关闭副屏"
+        app:showAsAction="never" />
+
+</menu>

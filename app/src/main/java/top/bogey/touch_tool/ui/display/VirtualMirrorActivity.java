@@ -108,6 +108,28 @@ public class VirtualMirrorActivity extends AppCompatActivity {
 
         com.google.android.material.appbar.MaterialToolbar toolBar = findViewById(R.id.toolBar);
         toolBar.setNavigationOnClickListener(v -> finish());
+        // 低频/破坏性操作收进右上角 ⋮ 菜单：画质、悬浮窗、关闭副屏
+        toolBar.inflateMenu(R.menu.menu_virtual_mirror);
+        toolBar.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_quality) {
+                // AQ3：预览画质档位切换（高清=120fps 帧率上限 / 流畅=30fps 省电更稳）
+                boolean toHq = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get();
+                top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.set(toHq);
+                setupPreviewBuffer();
+                Toast.makeText(this, toHq ? "预览画质：高清（120fps）" : "预览画质：流畅（30fps 更省电）", Toast.LENGTH_SHORT).show();
+            } else if (id == R.id.action_float) {
+                // 悬浮窗模式：把画面缩成可拖动小窗（Service 会等本页退场后接管直渲 Surface）
+                int fid = attachedDisplayId;
+                if (fid > 0 && top.bogey.touch_tool.service.display.VirtualFloatController.show(fid)) finish();
+            } else if (id == R.id.action_close) {
+                if (attachedDisplayId > 0) {
+                    new Thread(() -> ShizukuVirtualDisplayManager.closeDisplay(attachedDisplayId), "vd-stop").start();
+                }
+                mainHandler.postDelayed(this::finish, 300L);
+            }
+            return true;
+        });
 
         imageView = findViewById(R.id.imgScreen);
         frameView = findViewById(R.id.imgFrame);
@@ -139,25 +161,6 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
             imeVisible = insets.isVisible(android.view.WindowInsets.Type.ime());
             return v.onApplyWindowInsets(insets);
-        });
-        // AQ3：预览画质档位切换（高清=120fps 帧率上限 / 流畅=30fps 省电更稳）
-        findViewById(R.id.btnQuality).setOnClickListener(v -> {
-            boolean toHq = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get();
-            top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.set(toHq);
-            setupPreviewBuffer();
-            Toast.makeText(this, toHq ? "预览画质：高清（120fps）" : "预览画质：流畅（30fps 更省电）", Toast.LENGTH_SHORT).show();
-        });
-        // 悬浮窗模式：把画面缩成可拖动小窗（Service 会等本页退场后接管直渲 Surface）
-        findViewById(R.id.btnFloat).setOnClickListener(v -> {
-            int id = attachedDisplayId;
-            if (id <= 0) return;
-            if (top.bogey.touch_tool.service.display.VirtualFloatController.show(id)) finish();
-        });
-        findViewById(R.id.btnClose).setOnClickListener(v -> {
-            if (attachedDisplayId > 0) {
-                new Thread(() -> ShizukuVirtualDisplayManager.closeDisplay(attachedDisplayId), "vd-stop").start();
-            }
-            mainHandler.postDelayed(this::finish, 300L);
         });
 
         startSession();
