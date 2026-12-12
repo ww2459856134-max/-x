@@ -379,8 +379,7 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         }
         statusView.setText("display #" + attachedDisplayId + "　" + displayWidth + "×" + displayHeight
                 + " rot" + rot
-                + "　" + (directRender ? "直渲 " : "") + fps + " fps"
-                + (imeDiag.isEmpty() ? "" : "　" + imeDiag));
+                + "　" + (directRender ? "直渲 " : "") + fps + " fps");
     }
 
     /** IME 诊断变化时立即刷新状态栏（300ms 节流，秒级心跳兜底）。 */
