@@ -35,6 +35,10 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_crash_diag"
+        android:title="崩溃诊断"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_close_all"
         android:title="关闭全部副屏"
         app:showAsAction="never" />

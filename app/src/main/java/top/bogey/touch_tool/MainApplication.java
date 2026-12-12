@@ -48,6 +48,12 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
 
         handler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(this);
+        // 进程启动标记：运行日志里两条「进程启动」之间发生了什么，一目了然
+        try {
+            top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.logImportant(
+                    "—— 进程启动 ——");
+        } catch (Throwable ignored) {
+        }
 
         PackageManager packageManager = getPackageManager();
         try {
@@ -88,6 +94,12 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
          }
 
          String fullError = version + "\n" + errorInfo;
+         // 崩溃堆栈同步进运行日志：进程死了文件日志还在，掉线排查时能直接看到崩溃原因
+         try {
+             top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.logImportant(
+                     "进程崩溃[" + version + "]：" + fullError.replace("\n", " | ").substring(0, Math.min(500, fullError.length())));
+         } catch (Throwable ignored) {
+         }
          String[] lines = fullError.split("\n");
          if (lines.length > 100) {
              StringBuilder limitedError = new StringBuilder();

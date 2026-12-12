@@ -371,7 +371,7 @@ public class ShizukuVirtualDisplayManager {
     private static final List<String> RECENT_LOGS = new ArrayList<>();
 
     /** 重要事件日志：绕过限流写入文件 + 记入内存环形缓冲。 */
-    private static void logImportant(String line) {
+    public static void logImportant(String line) {
         synchronized (RECENT_LOGS) {
             RECENT_LOGS.add(new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
                     .format(new java.util.Date()) + " " + line);
@@ -379,6 +379,25 @@ public class ShizukuVirtualDisplayManager {
         }
         lastLogMs = 0L; // 重置限流，保证本条一定落盘
         log(line);
+    }
+
+    /**
+     * 崩溃诊断：读系统 dropbox 记录箱，判定进程死亡原因。
+     * Java 崩溃（data_app_crash）、ANR、低内存杀进程（lmkd/lowmemorykiller）都会留档；
+     * 若这里查不到本应用记录而副屏又没了，基本可断定是 ROM 静默清理后台。
+     */
+    public static String buildCrashReport() {
+        if (!ensureShizuku(null)) return "Shizuku 未连接，无法读取系统崩溃记录";
+        StringBuilder sb = new StringBuilder();
+        sb.append("== dropbox 最近事件 ==\n");
+        String list = run("dumpsys dropbox | tail -50");
+        if (list != null && !list.trim().isEmpty()) sb.append(list.trim()).append('\n');
+        else sb.append("（无记录）\n");
+        sb.append("\n== 本应用相关崩溃/ANR/杀进程记录 ==\n");
+        String detail = run("dumpsys dropbox --print | grep -a -B 3 -A 30 -m 3 \"top\\.bogey\\.touch_tool\" | head -150");
+        if (detail != null && !detail.trim().isEmpty()) sb.append(detail.trim()).append('\n');
+        else sb.append("（无本应用记录：进程不是被崩溃/ANR 杀掉的）\n");
+        return sb.toString();
     }
 
     /** 快照简述：供日志展示（含尺寸与待拉回应用，确认快照是否正确）。 */

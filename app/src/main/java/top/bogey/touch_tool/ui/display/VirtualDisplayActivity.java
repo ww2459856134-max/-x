@@ -68,6 +68,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 }, ShizukuVirtualDisplayManager::diagnoseInjection);
             } else if (id == R.id.action_view_log) {
                 showRunLog();
+            } else if (id == R.id.action_crash_diag) {
+                showCrashDiag();
             } else if (id == R.id.action_close_all) {
                 closeAll();
             }
@@ -520,6 +522,34 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** 崩溃诊断：读系统 dropbox，判定进程是崩溃/ANR/低内存被杀，还是别的。 */
+    private void showCrashDiag() {
+        toast("正在读取系统崩溃记录…");
+        ShizukuVirtualDisplayManager.async(this, (text, error) -> {
+            if (error != null) {
+                toast("诊断失败：" + error);
+                return;
+            }
+            android.widget.TextView view = new android.widget.TextView(this);
+            view.setText(text);
+            view.setTextIsSelectable(true);
+            view.setTextSize(11);
+            view.setPadding(48, 32, 48, 32);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(view);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("崩溃诊断")
+                    .setView(scroll)
+                    .setPositiveButton("复制", (d, w) -> {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("crash-diag", text));
+                        toast("已复制");
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show();
+        }, ShizukuVirtualDisplayManager::buildCrashReport);
     }
 
     private void closeOne(int displayId) {        ShizukuVirtualDisplayManager.async(this, (value, error) -> {
