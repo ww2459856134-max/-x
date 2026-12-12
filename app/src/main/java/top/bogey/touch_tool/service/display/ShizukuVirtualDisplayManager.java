@@ -423,6 +423,8 @@ public class ShizukuVirtualDisplayManager {
     private static final Object SNAPSHOT_LOCK = new Object();
     /** 最近一次自动恢复时间：30 秒内不重复触发，防服务抖动时连环建屏。 */
     private static volatile long lastRecoverMs = 0L;
+    /** 各 displayId 连续判死计数：巡逻场景连续两轮判死才恢复，防 dumpsys 偶发误判循环重建。 */
+    private static final Map<Integer, Integer> deadStreak = new LinkedHashMap<>();
 
     private static List<Snapshot> loadSnapshots() {
         List<Snapshot> list = new ArrayList<>();
@@ -518,6 +520,11 @@ public class ShizukuVirtualDisplayManager {
         }
     }
 
+    /** 是否存在守护快照（供保活服务判断是否需要留守巡逻）。 */
+    public static boolean hasSnapshot() {
+        return !loadSnapshots().isEmpty();
+    }
+
     /**
      * 守护恢复入口：在无障碍服务每次连上时调用（进程被杀后 sticky 服务重启必经之路）。
      * 判定为「意外丢失」才恢复：会话表为空（或全部已停止）且快照非空。
@@ -525,30 +532,18 @@ public class ShizukuVirtualDisplayManager {
      */
     public static void recoverIfNeeded(String reason) {
         List<Session> sessions = listSessions();
-        // 逐屏检测 display 是否真的还在系统里：进程没死但 Shizuku 掉线时
-        // session 内存条目还在（isRunning=true），系统侧 display 却已死亡——只认 dumpsys
-        boolean anyAlive = false;
-        List<Session> dead = new ArrayList<>();
-        for (Session s : sessions) {
-            boolean alive = s.mirror != null && s.mirror.isRunning() && displayExists(s.displayId);
-            if (alive) anyAlive = true;
-            else dead.add(s);
-        }
-        // 清理已死的会话条目（不动快照），守护恢复只针对「没有一块屏活着」
-        for (Session s : dead) closeDisplay(s.displayId);
-        if (anyAlive) return; // 至少一块屏真活着，无需恢复
-
         List<Snapshot> snaps = loadSnapshots();
-        if (snaps.isEmpty()) return; // 没有守护快照（用户没有要恢复的屏，或手动关过）
-
+        if (sessions.isEmpty() && snaps.isEmpty()) return; // 没屏也没快照，无事可做
         if (System.currentTimeMillis() - lastRecoverMs < 30_000L) return; // 防抖
         lastRecoverMs = System.currentTimeMillis();
 
+        final List<Session> current = new ArrayList<>(sessions);
         final List<Snapshot> snapshotList = new ArrayList<>(snaps);
         final String trigger = reason;
         new Thread(() -> {
             try {
-                // Shizuku 可能也在重启中：最多重试 5 次（每次间隔 5 秒）
+                // Shizuku 可能未就绪/重启中：先等它连上（重试 5 次，间隔 5 秒）。
+                // 存活性判定与清理全部放在就绪之后——未就绪时绝不碰会话表，防止误清活屏
                 boolean shizukuOk = false;
                 for (int i = 0; i < 5 && !shizukuOk; i++) {
                     shizukuOk = ensureShizuku(null);
@@ -565,10 +560,48 @@ public class ShizukuVirtualDisplayManager {
                     toastMain("副屏守护恢复失败：Shizuku 未连接");
                     return;
                 }
-                // 清理旧进程留下的孤儿虚拟屏（同配置的 shell 虚拟屏），避免任务留在旧屏上拉不回来
-                removeOrphanDisplays(snapshotList);
-                List<Integer> recovered = new ArrayList<>();
+
+                // Shizuku 就绪后逐屏判定：session 活着还不够，display 必须真在系统里。
+                // 巡逻场景要求连续两轮判死才清理（防 dumpsys 偶发误判引发循环重建）；
+                // 进程重启场景会话表本来就是空的，不受此限制，恢复即时
+                List<Session> dead = new ArrayList<>();
+                boolean anyAlive = false;
+                for (Session s : current) {
+                    boolean alive = s.mirror != null && s.mirror.isRunning() && displayExists(s.displayId);
+                    if (alive) {
+                        deadStreak.remove(s.displayId);
+                        anyAlive = true;
+                    } else {
+                        int streak = deadStreak.merge(s.displayId, 1, Integer::sum);
+                        if (streak >= 2) {
+                            deadStreak.remove(s.displayId);
+                            dead.add(s);
+                        } else {
+                            anyAlive = true; // 存疑：本轮先按活着处理，下轮巡逻再确认
+                        }
+                    }
+                }
+                for (Session s : dead) closeDisplay(s.displayId); // 清死会话，不动快照
+
+                // 需要重建的快照 = 没被存活屏覆盖的配置（部分存活时只补缺，不重复建屏）
+                List<Snapshot> toRecover = new ArrayList<>();
                 for (Snapshot snap : snapshotList) {
+                    boolean covered = false;
+                    for (Session s : current) {
+                        if (dead.contains(s)) continue;
+                        if (s.width == snap.w && s.height == snap.h && s.dpi == snap.dpi) {
+                            covered = true;
+                            break;
+                        }
+                    }
+                    if (!covered) toRecover.add(snap);
+                }
+                if (toRecover.isEmpty()) return; // 所有屏都活着，无需恢复
+
+                // 清理旧进程留下的孤儿虚拟屏（同配置的 shell 虚拟屏），避免任务留在旧屏上拉不回来
+                removeOrphanDisplays(toRecover);
+                List<Integer> recovered = new ArrayList<>();
+                for (Snapshot snap : toRecover) {
                     try {
                         int id = createDisplay(snap.w + "x" + snap.h + "/" + snap.dpi);
                         recovered.add(id);
@@ -602,13 +635,17 @@ public class ShizukuVirtualDisplayManager {
         }, "vd-recover").start();
     }
 
-    /** 检查系统里该 displayId 是否还存在（dumpsys 精确匹配，避免 427 误匹配 4270）。 */
+    /**
+     * 检查系统里该 displayId 是否还存在（dumpsys 精确匹配，避免 427 误匹配 4270）。
+     * 命令执行失败（Shizuku 未就绪等）时保守判活——绝不能因查询失败把活屏误清。
+     */
     private static boolean displayExists(int displayId) {
         try {
             String dump = run("dumpsys window displays | grep -E \"mDisplayId=" + displayId + "([^0-9]|$)\"");
-            return dump != null && !dump.trim().isEmpty();
+            if (dump == null) return true; // 执行失败：保守判活
+            return !dump.trim().isEmpty();
         } catch (Throwable ignored) {
-            return true; // 查询失败时保守按存在，避免误恢复
+            return true; // 查询异常：保守判活
         }
     }
 

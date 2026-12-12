@@ -37,10 +37,16 @@ public class VirtualScreenService extends Service {
     /** 熄屏瞬间的各屏帧数基线，亮屏时对比得出"熄屏期间收到多少帧"——F1 有效性验证 */
     private final java.util.Map<Integer, Long> screenOffFrames = new java.util.LinkedHashMap<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    /** 常驻通知每 30 秒刷新一次，把每屏累计帧数亮出来（亮屏时肉眼可查挂机状态） */
+    /** 常驻通知每 30 秒刷新一次，把每屏累计帧数亮出来（亮屏时肉眼可查挂机状态）；
+     *  同时是副屏守护巡逻：周期检测屏是否被系统悄悄杀掉，死了按快照自动恢复 */
     private final Runnable frameTicker = new Runnable() {
         @Override
         public void run() {
+            // 巡逻放最前：先判定是否需要恢复，再刷新通知（恢复中会话数会变）
+            try {
+                ShizukuVirtualDisplayManager.recoverIfNeeded("30秒巡逻");
+            } catch (Throwable ignored) {
+            }
             updateNotification();
             mainHandler.postDelayed(this, 30000L);
         }
@@ -129,6 +135,12 @@ public class VirtualScreenService extends Service {
     private void updateNotification() {
         List<ShizukuVirtualDisplayManager.Session> sessions = ShizukuVirtualDisplayManager.listSessions();
         if (sessions.isEmpty()) {
+            // 快照还在时不能退：守护模式可能马上要按快照重建，服务退出巡逻就停了
+            if (ShizukuVirtualDisplayManager.hasSnapshot()) {
+                NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification(0));
+                return;
+            }
             stopSelf();
             return;
         }
