@@ -236,9 +236,6 @@ public class MirrorDisplaySession {
      * 用外部 Surface 建屏（例如 TextureView 的 SurfaceTexture）。
      * 画面由系统直接渲染到这块 Surface，不经过 Bitmap 拷贝，帧率高得多。
      */
-    /** 最近一次 start 失败的真实原因（onError 回调被吞时也能取到）。 */
-    public volatile String lastStartError = "";
-
     public void startWithSurface(int width, int height, int dpi, Surface surface) {
         stop();
         this.width = width;
@@ -337,14 +334,12 @@ public class MirrorDisplaySession {
         this.dpi = dpi;
         this.listener = frameListener;
         if (!ShizukuVirtualDisplayManager.ensureShizuku(null)) {
-            lastStartError = "Shizuku 未授权（请先在 Shizuku App 启动服务并授予本应用权限）";
-            if (listener != null) listener.onError(lastStartError);
+            if (listener != null) listener.onError("Shizuku 未授权");
             return;
         }
         ISuperUser superUser = SuperUser.getInstance();
         if (!(superUser instanceof ShizukuSuperUser)) {
-            lastStartError = "当前不是 Shizuku 通道（超级用户类型=" + (superUser == null ? "null" : superUser.getClass().getSimpleName()) + "）";
-            if (listener != null) listener.onError(lastStartError);
+            if (listener != null) listener.onError("当前不是 Shizuku 通道");
             return;
         }
         try {

@@ -289,20 +289,16 @@ public class ShizukuVirtualDisplayManager {
     /** 建一块真实虚拟屏，返回 displayId。耗时较长，需在后台线程调用。 */
     public static int createDisplay(String preset) throws Exception {
         if (listSessions().size() >= 3) throw new Exception("最多同时开 3 块副屏");
-        if (!(SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser))
-            throw new Exception("超级用户通道不是 Shizuku（虚拟屏仅支持 Shizuku），请在设置里切换");
         int[] size = parsePreset(preset);
         MirrorDisplaySession mirror = new MirrorDisplaySession();
         mirror.start(size[0], size[1], size[2], null);
         int displayId = mirror.getDisplayId();
         if (displayId <= 0) {
             mirror.stop();
-            String reason = mirror.lastStartError == null ? "" : mirror.lastStartError;
-            if (reason.isEmpty()) {
-                ISuperUser superUser = SuperUser.getInstance();
-                if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
-                    reason = shizuku.getLastVirtualDisplayError();
-                }
+            String reason = "";
+            ISuperUser superUser = SuperUser.getInstance();
+            if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
+                reason = shizuku.getLastVirtualDisplayError();
             }
             throw new Exception("建屏失败 displayId=" + displayId + (reason == null || reason.isEmpty() ? "" : "：" + reason));
         }
@@ -1029,31 +1025,14 @@ public class ShizukuVirtualDisplayManager {
         }
     }
 
-    /** 真实探测 Shizuku 通道：返回 null 表示可用，否则返回可读错误。 */
-    public static String probeChannel() {
-        if (!ensureShizuku(null)) {
-            return "Shizuku 未授权或未连接：请确认 Shizuku App 显示『运行中』，并允许本应用的授权弹窗；更新应用后需重启 Shizuku 服务";
-        }
-        ISuperUser su = SuperUser.getInstance();
-        if (!(su instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser)) {
-            return "超级用户通道不是 Shizuku：" + (su == null ? "null" : su.getClass().getSimpleName());
-        }
-        if (!((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) su).isValid()) {
-            return "Shizuku 用户服务未连接（binder 为空）";
-        }
-        return null;
-    }
-
     public static String diagnoseInjection() {
-        String channelError = probeChannel();
-        if (channelError != null) return "【Shizuku 通道不通】" + channelError;
         ISuperUser superUser = SuperUser.getInstance();
-        String result = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) superUser).diagnoseInjection();
-        if (result == null || result.trim().isEmpty()) {
-            result = "服务端未返回内容（用户服务进程可能是旧版本残留）——请在 Shizuku App 里停止并重新启动服务后重试";
+        if (superUser instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
+            String result = shizuku.diagnoseInjection();
+            log("注入诊断:\n" + result);
+            return result;
         }
-        log("注入诊断:\n" + result);
-        return result;
+        return "当前不是 Shizuku 通道";
     }
 
     public static boolean cleanupStale() {
@@ -1107,114 +1086,5 @@ public class ShizukuVirtualDisplayManager {
             if (line.contains("/")) return line;
         }
         return null;
-    }
-
-    /**
-     * 应用共存检测：
-     * 1) dumpsys package 解析 launcher Activity 的 launchMode——standard 可主副屏裸共存；
-     *    singleTask/singleInstance 会被整体搬到主屏，需走双开。
-     * 2) pm list users 探测系统双开用户（MIUI 999 / 通用 10、11 等），存在则给出双开拉起方案。
-     * 需在后台线程调用。
-     */
-    public static String checkCoexistence(android.content.Context context, String pkg) {
-        ISuperUser su = SuperUser.getInstance();
-        if (su == null || !su.isValid()) return "Shizuku 未连接，无法检测";
-        try {
-            // dumpsys package 全量输出有几 MB，会撑爆 binder 缓冲（DeadObjectException）——服务端先 grep 过滤
-            CmdResult dump = su.runCommand("dumpsys package " + pkg + " 2>/dev/null | grep -m20 -E 'launchMode=|SingleTask|SingleInstance' ");
-            String text = dump == null ? "" : (dump.getOutput() == null ? "" : dump.getOutput());
-
-            // 找 launcher activity 的 launchMode
-            String launchMode = null;
-            String activity = null;
-            java.util.regex.Matcher am = java.util.regex.Pattern.compile(
-                    "Activity Resolver Table[\\s\\S]*?(?m)^\\s*([\\w.]+)/(?:\\w+\\.)?\\w+.*?$").matcher(text);
-            java.util.regex.Matcher lm = java.util.regex.Pattern.compile(
-                    "(?m)^\\s*launchMode=(\\d)\\b").matcher(text);
-            if (lm.find()) {
-                launchMode = lm.group(1);
-            }
-            // 优先取 manifest 里声明的 launchMode=（整数 0..3），0=standard 1=singleTop 2=singleTask 3=singleInstance
-            String verdict;
-            if (launchMode == null) {
-                verdict = "未在包信息里找到 launchMode，按常见情况（singleTask）处理：主屏打开会顶走副屏实例";
-                launchMode = "2";
-            } else switch (launchMode) {
-                case "0", "1" -> verdict = "✅ 可裸共存：主屏和副屏可以同时各开一个实例";
-                case "2" -> verdict = "❌ 不可裸共存（singleTask）：主屏一打开，副屏实例会被整体搬到主屏";
-                case "3" -> verdict = "❌ 不可裸共存（singleInstance）：全局仅一个实例";
-                default -> verdict = "未知启动模式";
-            }
-
-            StringBuilder sb = new StringBuilder();
-            sb.append("应用：").append(pkg).append('\n');
-            sb.append("启动模式：").append(launchMode).append('\n');
-            sb.append("结论：").append(verdict).append("\n\n");
-
-            if ("0".equals(launchMode) || "1".equals(launchMode)) {
-                sb.append("用法：先【往虚拟屏启动应用】到副屏，再正常从主屏打开即可，两边独立运行。");
-                return sb.toString();
-            }
-
-            // 探测系统双开用户
-            CmdResult users = su.runCommand("pm list users 2>/dev/null | head -30");
-            String usersText = users == null ? "" : (users.getOutput() == null ? "" : users.getOutput());
-            java.util.regex.Matcher um = java.util.regex.Pattern.compile("\\{(?i)id:(\\d+)").matcher(usersText);
-            java.util.List<String> ids = new java.util.ArrayList<>();
-            while (um.find()) {
-                if (!"0".equals(um.group(1))) ids.add(um.group(1));
-            }
-            if (ids.isEmpty()) {
-                sb.append("未检测到系统双开用户。\n建议：系统设置 → 应用设置 → 应用双开，开启该应用；\n开启后回到本页重新检测，即可一键把双开版拉到副屏。");
-            } else {
-                sb.append("检测到系统双开用户：").append(ids).append("\n");
-                sb.append("方案：开启系统『应用双开』后，双开版运行在独立用户空间，与主屏本体完全共存。\n");
-                sb.append("可在虚拟屏页『选择自动启动的应用』后建屏自动拉起，或用任务卡【往虚拟屏启动应用】。");
-            }
-            return sb.toString();
-        } catch (Throwable throwable) {
-            String msg = String.valueOf(throwable);
-            if (msg.contains("DeadObject") || msg.contains("binder")) {
-                return "检测异常：" + msg + "\n\nbinder 通信中断——请在 Shizuku App 里停止并重新启动服务后重试";
-            }
-            return "检测异常：" + msg;
-        }
-    }
-
-    /**
-     * 把系统双开版（独立用户空间）的指定应用拉到副屏：
-     * 1) pm list users 找双开用户 id（非 0 的第一个）
-     * 2) cmd package resolve-activity --user <id> 解析双开版的启动 Activity
-     * 3) am start --user <id> --display <displayId> 启动
-     * 返回 null 表示成功，否则返回错误文本。
-     */
-    public static String launchDualApp(int displayId, String pkg) {
-        ISuperUser su = SuperUser.getInstance();
-        if (su == null || !su.isValid()) return "Shizuku 未连接";
-        try {
-            CmdResult users = su.runCommand("pm list users 2>/dev/null | head -30");
-            String usersText = users == null || users.getOutput() == null ? "" : users.getOutput();
-            java.util.regex.Matcher um = java.util.regex.Pattern.compile("\\{(?i)id:(\\d+)").matcher(usersText);
-            String dualUser = null;
-            while (um.find()) {
-                if (!"0".equals(um.group(1))) { dualUser = um.group(1); break; }
-            }
-            if (dualUser == null) return "系统里没有双开用户：请先在系统设置 → 应用双开里开启该应用";
-
-            CmdResult resolve = su.runCommand("cmd package resolve-activity --brief --user " + dualUser + " " + pkg + " 2>/dev/null | tail -1");
-            String activity = resolve == null || resolve.getOutput() == null ? "" : resolve.getOutput().trim();
-            if (activity.isEmpty() || activity.contains("No activity") || activity.contains("Error")) {
-                return "双开空间里没有安装该应用（用户 " + dualUser + "）——系统双开开启后需在双开版里完成一次初始化";
-            }
-            CmdResult start = su.runCommand("am start --user " + dualUser + " --display " + displayId + " -n " + activity);
-            String startOut = start == null || start.getOutput() == null ? "" : start.getOutput();
-            if (startOut.contains("Error") || startOut.contains("Exception")) {
-                return "启动失败：" + startOut.trim();
-            }
-            log("双开版已拉起 user=" + dualUser + " display=" + displayId + " " + activity);
-            return null;
-        } catch (Throwable throwable) {
-            return "启动异常：" + throwable;
-        }
     }
 }

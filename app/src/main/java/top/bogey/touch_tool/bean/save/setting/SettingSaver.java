@@ -99,8 +99,6 @@ public class SettingSaver {
     public final static SettingSave<Boolean> VD_PUBLIC = new SettingSave<>("VD_PUBLIC", false);
     public final static SettingSave<Boolean> VD_AUTO_LAUNCH = new SettingSave<>("VD_AUTO_LAUNCH", false);
     public final static SettingSave<String> VD_AUTO_LAUNCH_PKG = new SettingSave<>("VD_AUTO_LAUNCH_PKG", "");
-    /// 副屏启动器走双开版：singleTask 应用（QQ/微信等）本体被主屏打开会整栈顶走，双开版独立用户空间才能真正共存
-    public final static SettingSave<Boolean> VD_AUTO_LAUNCH_DUAL = new SettingSave<>("VD_AUTO_LAUNCH_DUAL", false);
     public final static SettingSave<Boolean> VD_KEEP_AWAKE = new SettingSave<>("VD_KEEP_AWAKE", true);
     public final static SettingSave<Boolean> VD_PREVIEW_HQ = new SettingSave<>("VD_PREVIEW_HQ", true);
     /// 是否每次重置任务运行日志
