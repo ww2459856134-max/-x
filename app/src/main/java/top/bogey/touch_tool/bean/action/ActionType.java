@@ -306,4 +306,7 @@ public enum ActionType {
     VD_LAUNCH_APP,
     VD_SET_TARGET,
     VD_GET_ALL,
+
+    // 手柄
+    GAMEPAD_TOGGLE,
 }

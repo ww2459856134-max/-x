@@ -101,6 +101,8 @@ public class SettingSaver {
     public final static SettingSave<String> VD_AUTO_LAUNCH_PKG = new SettingSave<>("VD_AUTO_LAUNCH_PKG", "");
     public final static SettingSave<Boolean> VD_KEEP_AWAKE = new SettingSave<>("VD_KEEP_AWAKE", true);
     public final static SettingSave<Boolean> VD_PREVIEW_HQ = new SettingSave<>("VD_PREVIEW_HQ", true);
+    /// 虚拟手柄记住的宿主设备 MAC
+    public final static SettingSave<String> CONTROLLER_TARGET_MAC = new SettingSave<>("CONTROLLER_TARGET_MAC", "");
     /// 是否每次重置任务运行日志
     public final static SettingSave<Boolean> TASK_RESET_DETAIL_LOG = new SettingSave<>("TASK_RESET_DETAIL_LOG", false);
     /// 是否启用音量键关闭任务

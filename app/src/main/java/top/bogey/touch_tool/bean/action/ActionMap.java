@@ -314,6 +314,10 @@ public class ActionMap {
                     ActionType.VD_GET_ALL
             ));
 
+            case CONTROLLER -> list.addAll(Arrays.asList(
+                    ActionType.GAMEPAD_TOGGLE
+            ));
+
             case API -> list.addAll(Arrays.asList(
                     ActionType.HTTP_REQUEST,
                     ActionType.JSON_GET_VALUE,
@@ -366,7 +370,7 @@ public class ActionMap {
     }
 
     public enum ActionGroupType {
-        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
+        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, CONTROLLER, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
 
         public String getName() {
             String[] strings = MainApplication.getInstance().getResources().getStringArray(R.array.action_group);

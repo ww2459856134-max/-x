@@ -1551,4 +1551,11 @@
     <string name="vd_pin_fail">未达成</string>
     <string name="vd_pin_display_id_0">虚拟屏编号（0=主屏）</string>
     <string name="virtual_display_tool">虚拟屏</string>
+    <string name="gamepad_toggle_action">手柄开关</string>
+    <string name="gamepad_toggle_action_desc">启动/关闭悬浮虚拟手柄，手机变成宿主的蓝牙手柄</string>
+    <string name="gamepad_toggle_action_help">【功能】启动悬浮手柄面板（左摇杆 + A/B/X/Y + L1/R1 + Start/Select），本机通过蓝牙 HID 注册为标准游戏手柄，宿主（电脑/平板/电视）配对后摇杆和按键直接生效。再次执行（或打开"关闭"针脚）关闭手柄。\n【针脚】\n· 入"关闭"：true 时停止手柄面板\n· 出"执行"：启动/关闭成功\n· 出"未达成"：缺蓝牙权限或启动失败\n【用法】先在工具页打开"虚拟手柄"选择宿主设备（会记住），之后任务里用手柄开关启动即可。首次使用需在电脑端蓝牙配对本机。\n【避坑】需要 Android 9+；蓝牙必须开启；摇杆同时输出模拟轴量与十字帽方向。需要蓝牙连接权限。</string>
+    <string name="gamepad_pin_stop">关闭</string>
+    <string name="gamepad_tool">虚拟手柄</string>
+    <string name="gamepad_pick_host">选择蓝牙宿主设备（电脑/平板）</string>
+    <string name="gamepad_no_bonded">没有已配对的蓝牙设备。\n\n请先在电脑（或平板）的蓝牙设置里搜索并配对本机，配对成功后这里就能看到它。</string>
 </resources>
