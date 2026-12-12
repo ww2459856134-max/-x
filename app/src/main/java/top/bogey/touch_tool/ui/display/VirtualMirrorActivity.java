@@ -118,6 +118,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 showFpsDialog();
             } else if (id == R.id.action_lifetime) {
                 showLifetimeDialog();
+            } else if (id == R.id.action_guard) {
+                showGuardDialog();
             } else if (id == R.id.action_quality) {
                 // AQ3：预览画质档位切换（高清=120fps 帧率上限 / 流畅=30fps 省电更稳）
                 boolean toHq = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get();
@@ -251,6 +253,29 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                     Toast.makeText(this, session.autoCloseMin > 0
                             ? "副屏 #" + attachedDisplayId + " " + lifetimeLabel(session.autoCloseMin) + "后自动关闭"
                             : "副屏 #" + attachedDisplayId + " 已设为不自动关闭", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 回驻守护开关：副屏应用被主屏抢占后，检测到它不在任何前台时自动 move-task 原样搬回（状态不丢）。 */
+    private void showGuardDialog() {
+        ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
+                ? ShizukuVirtualDisplayManager.getSession(attachedDisplayId) : null;
+        if (session == null) {
+            Toast.makeText(this, "副屏不存在或已关闭", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = {"关闭（默认）", "开启：被主屏抢占后自动搬回副屏"};
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("副屏 #" + attachedDisplayId + " 回驻守护\n当前：" + (session.residentGuard ? "已开启" : "关闭"))
+                .setSingleChoiceItems(items, session.residentGuard ? 1 : 0, (dialog, which) -> {
+                    dialog.dismiss();
+                    session.residentGuard = which == 1;
+                    ShizukuVirtualDisplayManager.ensureResidentGuard();
+                    Toast.makeText(this, session.residentGuard
+                            ? "已开启：应用被主屏抢占且不在前台时，自动搬回副屏（应用状态不丢）"
+                            : "已关闭回驻守护", Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton("取消", null)
                 .show();

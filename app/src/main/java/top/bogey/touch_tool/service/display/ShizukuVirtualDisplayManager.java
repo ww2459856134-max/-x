@@ -150,6 +150,111 @@ public class ShizukuVirtualDisplayManager {
         for (Session session : listSessions()) scheduleAutoClose(session.displayId);
     }
 
+    // ===== 回驻守护：主屏抢占后自动把应用搬回副屏 =====
+
+    private static volatile Thread guardThread;
+
+    /** 确保回驻守护轮询线程在跑；没有守护中的副屏时线程自退出。 */
+    public static void ensureResidentGuard() {
+        if (guardThread != null && guardThread.isAlive()) return;
+        Thread thread = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(3000L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                java.util.List<Session> guarded = new ArrayList<>();
+                for (Session session : listSessions()) {
+                    if (session.residentGuard) guarded.add(session);
+                }
+                if (guarded.isEmpty()) {
+                    guardThread = null;
+                    return;
+                }
+                for (Session session : guarded) {
+                    tickResidentGuard(session);
+                }
+            }
+        }, "vd-resident-guard");
+        thread.setDaemon(true);
+        guardThread = thread;
+        thread.start();
+    }
+
+    /**
+     * 单次守护检查：应用还占据任何屏前台（含主屏，用户可能正用着）→ 不动；
+     * 应用不在任何前台且仍有存活任务 → am move-task 原样搬回副屏（界面/进度全保留）；
+     * 应用已被杀（无任务）→ 不自动重启，留给用户/任务决定。
+     */
+    private static void tickResidentGuard(Session session) {
+        String pkg = session.packageName;
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            String dump = run("dumpsys window displays | grep -E \"Display: mDisplayId=|mCurrentFocus=\"");
+            if (dump == null || dump.isEmpty()) return;
+            int current = -1;
+            boolean focusedAnywhere = false;
+            for (String line : dump.split("\n")) {
+                String text = line.trim();
+                if (text.startsWith("Display: mDisplayId=")) {
+                    try {
+                        current = Integer.parseInt(text.substring("Display: mDisplayId=".length()).split(" ")[0]);
+                    } catch (NumberFormatException e) {
+                        current = -1;
+                    }
+                } else if (text.startsWith("mCurrentFocus=") && text.contains("/")) {
+                    int slash = text.indexOf('/');
+                    int space = text.lastIndexOf(' ', slash);
+                    if (space >= 0 && text.substring(space + 1, slash).equals(pkg)) {
+                        focusedAnywhere = true;
+                        break;
+                    }
+                }
+            }
+            if (focusedAnywhere) return;
+            String error = moveTaskBack(session.displayId, pkg);
+            if (error != null && !"no-task".equals(error)) {
+                log("回驻守护搬回失败 副屏#" + session.displayId + " " + pkg + "：" + error);
+            }
+        } catch (Throwable throwable) {
+            log("回驻守护检查异常：" + throwable);
+        }
+    }
+
+    /**
+     * 把指定应用的存活任务原样搬回副屏（am move-task，应用状态/界面/进度全保留）。
+     * 返回 null 成功；"no-task" 表示应用没有存活任务（已被杀）；其他为错误描述。
+     */
+    public static String moveTaskBack(int displayId, String packageName) {
+        Session session = getSession(displayId);
+        if (session == null || displayId <= 0) return "display 无效";
+        String pkg = packageName == null || packageName.isEmpty() ? session.packageName : packageName;
+        if (pkg == null || pkg.isEmpty()) return "无应用记录";
+        try {
+            String dump = run("dumpsys activity activities");
+            if (dump == null || dump.isEmpty()) return "dumpsys 无输出";
+            java.util.regex.Pattern pattern =
+                    java.util.regex.Pattern.compile("(?:TaskRecord|Task)\\{[^}]*#(\\d+)[^}]*\\}");
+            String taskId = null;
+            for (String line : dump.split("\n")) {
+                if (!line.contains(pkg)) continue;
+                java.util.regex.Matcher matcher = pattern.matcher(line);
+                if (matcher.find()) {
+                    taskId = matcher.group(1);
+                    break;
+                }
+            }
+            if (taskId == null) return "no-task";
+            String result = run("am move-task " + taskId + " " + displayId);
+            log("回驻守护：task #" + taskId + " (" + pkg + ") → 副屏 #" + displayId
+                    + (result == null || result.isEmpty() ? "" : " 输出：" + result.trim()));
+            return null;
+        } catch (Throwable throwable) {
+            return String.valueOf(throwable);
+        }
+    }
+
     public interface Callback<T> {
         void onResult(T value, String error);
     }
@@ -169,6 +274,8 @@ public class ShizukuVirtualDisplayManager {
         public String component;
         /** 副屏停留时长（分钟，0 = 不关闭），预览页 ⋮ 菜单按屏单独设置。 */
         public volatile int autoCloseMin = 0;
+        /** 回驻守护：应用被主屏抢占后，检测到它不在任何前台时自动 move-task 搬回本副屏。 */
+        public volatile boolean residentGuard = false;
 
         Session(int displayId, MirrorDisplaySession mirror) {
             this.displayId = displayId;

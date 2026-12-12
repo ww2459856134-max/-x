@@ -18,6 +18,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_guard"
+        android:title="回驻守护（被主屏抢占自动搬回）"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_quality"
         android:title="预览画质"
         app:showAsAction="never" />
