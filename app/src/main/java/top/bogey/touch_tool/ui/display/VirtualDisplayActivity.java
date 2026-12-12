@@ -231,7 +231,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
 
             MaterialButton launch = item.findViewById(R.id.btnLaunch);
             launch.setOnClickListener(v -> pickApp(session.displayId));
-            item.findViewById(R.id.btnPreview).setOnClickListener(v -> openPreview(session.displayId));
+            item.findViewById(R.id.thumbBox).setOnClickListener(v -> openPreview(session.displayId));
             item.findViewById(R.id.btnRestart).setOnClickListener(v -> restartOne(session.displayId));
             // AQ1：热调分辨率（换新尺寸 Surface 热替换，不重建屏）
             item.findViewById(R.id.btnQuality).setOnClickListener(v -> showResizeDialog(session));

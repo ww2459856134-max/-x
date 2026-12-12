@@ -21,9 +21,12 @@
             android:orientation="horizontal">
 
             <FrameLayout
+                android:id="@+id/thumbBox"
                 android:layout_width="84dp"
                 android:layout_height="56dp"
-                android:background="@drawable/bg_vd_preview">
+                android:background="@drawable/bg_vd_preview"
+                android:clickable="true"
+                android:focusable="true">
 
                 <ImageView
                     android:id="@+id/imgThumb"
@@ -143,21 +146,6 @@
                 android:paddingHorizontal="2dp"
                 android:textSize="12sp"
                 android:text="启动应用" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPreview"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:text="预览" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRestart"
