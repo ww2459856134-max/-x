@@ -373,7 +373,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             // 本路径异步上屏，必须拷贝一份软件位图持有，原件交给池回收
             Bitmap kept;
             try {
-                kept = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                // 硬件位图禁止 Bitmap.copy（RenderThread 异步回读 vs 源回收竞态，实测 SIGABRT）
+                kept = MirrorDisplaySession.safeCopy(bitmap);
             } catch (Throwable t) {
                 kept = null;
             }

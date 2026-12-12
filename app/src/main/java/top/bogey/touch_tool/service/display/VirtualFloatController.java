@@ -415,8 +415,8 @@ public class VirtualFloatController {
                 }
                 return;
             }
-            // 降级：老系统硬件 Canvas 不可用，回退软件拷贝路径
-            android.graphics.Bitmap soft = frame.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+            // 降级：老系统硬件 Canvas 不可用，回退软件拷贝路径（硬件位图禁用 Bitmap.copy，同崩溃竞态）
+            android.graphics.Bitmap soft = MirrorDisplaySession.safeCopy(frame);
             if (soft == null) return;
             try {
                 if (texture == null || !texture.isAvailable() || soft.isRecycled()) return;

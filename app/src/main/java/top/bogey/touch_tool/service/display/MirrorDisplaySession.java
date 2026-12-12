@@ -143,24 +143,24 @@ public class MirrorDisplaySession {
     }
 
     private Bitmap copySnapshot(Bitmap src) {
+        return safeCopy(src);
+    }
+
+    /**
+     * 硬件位图拷贝（静态复用）。SDK36 无 PixelCopy.Bitmap 源 API，仍走 Bitmap.copy——
+     * 该调用同步等 RenderThread 回读完成后才返回（AOSP nativeCopy→HWUI Readback），
+     * 因此调用方必须保证「拷完才回收」且同线程串行：拷贝与回收绝不能跨线程并发，
+     * 否则 RenderThread 回读中源位图 SkImage 被销毁 → SIGABRT 'Pure virtual function
+     * called'（dropbox 实录，copyHWBitmapInto 栈）。
+     */
+    public static Bitmap safeCopy(Bitmap src) {
+        if (src == null || src.isRecycled()) return null;
         try {
-            if (src == null || src.isRecycled()) return null;
             return src.copy(Bitmap.Config.ARGB_8888, false);
         } catch (Throwable ignored) {
             return null;
         }
     }
-
-    /** P3：截图缓存拷贝的专用低优先级线程——12MB 全屏拷贝挪出收帧线程，
-     *  滑动高峰期不再插在帧处理中间拉长单帧耗时。硬件位图在 image.close() 后
-     *  仍持原生缓冲引用，线程池里拷贝安全；池化软件帧最坏拷出撕裂的一帧，无碍。 */
-    private static final java.util.concurrent.ExecutorService CACHE_POOL =
-            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "vd-cache");
-                t.setPriority(Thread.MIN_PRIORITY);
-                t.setDaemon(true);
-                return t;
-            });
 
     /**
      * 统一帧分发：主监听收原件（可 recycle），aux 监听收独立软件拷贝；
@@ -172,23 +172,18 @@ public class MirrorDisplaySession {
         if (bitmap == null || bitmap.isRecycled()) return;
         FrameListener current = listener;
         boolean anyConsumer = current != null || !auxListeners.isEmpty();
-        boolean cacheQueued = false;
+        // 缓存快照（10fps 节流）：必须在帧线程上同步拷贝、同步回收。
+        // 崩溃实录：此前拷贝放 CACHE_POOL 后台线程，硬件帧的拷贝（RenderThread 回读）
+        // 与回收跨线程并发，RenderThread 回读中源位图 SkImage 被回收销毁 →
+        // SIGABRT 'Pure virtual function called'（copyHWBitmapInto 栈），进程连坐全灭
+        //（无障碍掉线/Shizuku 断连/副屏清空全是进程死亡的连带后果）。
+        // 收帧线程内「拷贝完成→立刻回收」严格串行，无任何并发窗口；
+        // 10fps 节流下单次拷贝 ~10ms，不影响帧流，也不占 ImageReader 缓冲池
         if (anyConsumer || target) {
             if (now - lastCacheTs >= 100L) {
                 lastCacheTs = now;
-                cacheQueued = true;
-                Bitmap frameRef = bitmap;
-                CACHE_POOL.execute(() -> {
-                    try {
-                        Bitmap snap = copySnapshot(frameRef);
-                        if (snap != null) lastFrameCache = snap;
-                    } finally {
-                        // F2：拷贝完当场回收原件——拷贝与回收同任务串行执行，零竞态。
-                        // 缓冲必须及时归还：ImageReader 队列被占满会让虚拟屏合成器
-                        // 拿不到 buffer，整屏画面冻结（抖音高帧率场景实测）
-                        if (frameRef != null && !frameRef.isRecycled()) frameRef.recycle();
-                    }
-                });
+                Bitmap snap = copySnapshot(bitmap);
+                if (snap != null) lastFrameCache = snap;
             }
         }
         if (anyConsumer) {
@@ -196,13 +191,13 @@ public class MirrorDisplaySession {
                 current.onFrame(bitmap, now);
             } catch (Throwable ignored) {
             }
-            if (!auxListeners.isEmpty()) {
-                // 辅助监听（管理页缩略图）独立限速 15fps 且拷贝降采样到 ≤480px：
-                // 主帧率放开 120fps 后 aux 若跟随，每块屏就是 120次/秒的 12MB 全分辨率软拷贝，
-                // 应用切换动画（GPU 最忙时刻）会被挤掉帧——缩略图根本不需要全分辨率
+            if (!auxListeners.isEmpty() && lastFrameCache != null && !lastFrameCache.isRecycled()) {
+                // 辅助监听（管理页缩略图）独立限速 15fps，降采样从软件缓存帧取源——
+                // createScaledBitmap 对硬件源是延后 GPU 采样源位图，源被当场回收
+                // 就是又一个 native 崩溃点，软件源则纯 CPU 缩放零风险
                 if (now - lastAuxTs >= 66L) {
                     lastAuxTs = now;
-                    Bitmap scaled = scaledSnapshot(bitmap, 480);
+                    Bitmap scaled = scaledSnapshot(lastFrameCache, 480);
                     if (scaled != null) {
                         for (FrameListener aux : auxListeners.values()) {
                             try {
@@ -214,24 +209,28 @@ public class MirrorDisplaySession {
                 }
             }
         }
-        // F1+F2 帧位图统一回收：监听的直绘是同步完成的，本方法返回后无人再持有原件；
-        // 无缓存拷贝任务的帧直接在收帧线程当场回收（缓冲即刻归还队列）；有拷贝任务的
-        // 帧由上面的拷贝任务拷完回收。绝不能把回收排进 CACHE_POOL 队尾——60fps 下
-        // 每秒 60 个回收任务会和 12MB 拷贝任务抢单线程池，回收延迟数秒，缓冲被占光，
-        // 虚拟屏整屏冻结（F1 版实测回归）
-        if (!cacheQueued && !bitmap.isRecycled()) bitmap.recycle();
+        // 帧位图统一回收：本方法内所有工作（监听直绘、缓存拷贝）均在本线程同步完成后
+        // 才执行回收；缓冲即刻归还队列。绝不能把回收交给别的线程排队执行——60fps 下
+        // 回收延迟会占满 ImageReader 缓冲池，虚拟屏整屏冻结（F1 版实测回归）
+        if (!bitmap.isRecycled()) bitmap.recycle();
     }
 
-    /** 降采样快照：最长边 ≤ maxSide，省拷贝带宽；失败返回 null。 */
+    /** 降采样快照：最长边 ≤ maxSide，省拷贝带宽；失败返回 null。
+     *  硬件源必须先经 safeCopy 落成软件位图再缩放——createScaledBitmap 对硬件源
+     *  是延后 GPU 采样源位图，源被当场回收就是又一个 native 崩溃点。 */
     private Bitmap scaledSnapshot(Bitmap src, int maxSide) {
         try {
             if (src == null || src.isRecycled()) return null;
             int w = src.getWidth(), h = src.getHeight();
             int longSide = Math.max(w, h);
-            if (longSide <= maxSide) return copySnapshot(src);
+            Bitmap soft = safeCopy(src);
+            if (soft == null) return null;
+            if (longSide <= maxSide) return soft;
             float ratio = maxSide / (float) longSide;
-            return Bitmap.createScaledBitmap(src,
+            Bitmap scaled = Bitmap.createScaledBitmap(soft,
                     Math.max(1, (int) (w * ratio)), Math.max(1, (int) (h * ratio)), true);
+            if (scaled != soft) soft.recycle();
+            return scaled;
         } catch (Throwable ignored) {
             return null;
         }
