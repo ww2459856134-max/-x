@@ -694,4 +694,8 @@
         <item>全部满足（且）</item>
         <item>任一满足（或）</item>
     </string-array>
+    <string-array name="vd_preset_mode">
+        <item>自定义</item>
+        <item>本机</item>
+    </string-array>
 </resources>

@@ -1546,6 +1546,7 @@
     <string name="vd_get_all_action">获取虚拟屏列表</string>
     <string name="vd_get_all_action_desc">输出当前运行中的虚拟屏文本列表</string>
     <string name="vd_pin_preset">分辨率配置（宽x高/DPI）</string>
+    <string name="vd_pin_preset_mode">分辨率模式</string>
     <string name="vd_pin_launch_app">启动应用</string>
     <string name="vd_pin_display_id">虚拟屏编号</string>
     <string name="vd_pin_list">虚拟屏列表</string>

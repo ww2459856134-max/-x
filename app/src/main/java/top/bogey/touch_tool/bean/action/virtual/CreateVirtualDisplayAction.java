@@ -11,7 +11,9 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinSubType;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_application.PinApplication;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinInteger;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleSelect;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinString;
+import top.bogey.touch_tool.bean.pin.special_pin.NotLinkAblePin;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.service.TaskRunnable;
 import top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager;
@@ -23,6 +25,8 @@ import top.bogey.touch_tool.service.super_user.SuperUser;
  */
 public class CreateVirtualDisplayAction extends ExecuteAction {
     private final transient Pin presetPin = new Pin(new PinString("1080x1920/320"), R.string.vd_pin_preset);
+    /// 分辨率模式：自定义（手填配置） / 本机（自动取主屏 宽x高/DPI）
+    private final transient Pin presetModePin = new NotLinkAblePin(new PinSingleSelect(R.array.vd_preset_mode, 0), R.string.vd_pin_preset_mode);
     /// 可选：建屏成功后把指定应用拉到新屏上（留空则不启动）
     private final transient Pin launchAppPin = new Pin(new PinApplication(PinSubType.SINGLE_APP), R.string.vd_pin_launch_app);
     private final transient Pin displayIdPin = new Pin(new PinInteger(), R.string.vd_pin_display_id, true);
@@ -30,18 +34,26 @@ public class CreateVirtualDisplayAction extends ExecuteAction {
 
     public CreateVirtualDisplayAction() {
         super(ActionType.VD_CREATE);
-        addPins(presetPin, launchAppPin, displayIdPin, elsePin);
+        addPins(presetModePin, presetPin, launchAppPin, displayIdPin, elsePin);
     }
 
     public CreateVirtualDisplayAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(presetPin, launchAppPin, displayIdPin, elsePin);
+        reAddPins(presetModePin, presetPin, launchAppPin, displayIdPin, elsePin);
     }
 
     @Override
     public void execute(TaskRunnable runnable, Pin pin) {
-        PinString preset = getPinValue(runnable, presetPin);
-        String spec = preset.getValue() == null ? "" : preset.getValue().trim();
+        // 本机模式：直接取主屏真实分辨率与 DPI，最省心；自定义模式沿用手填配置
+        PinSingleSelect presetMode = getPinValue(runnable, presetModePin);
+        String spec = "";
+        if (presetMode != null && presetMode.getIndex() == 1) {
+            android.util.DisplayMetrics dm = top.bogey.touch_tool.MainApplication.getInstance().getResources().getDisplayMetrics();
+            spec = dm.widthPixels + "x" + dm.heightPixels + "/" + dm.densityDpi;
+        } else {
+            PinString preset = getPinValue(runnable, presetPin);
+            spec = preset.getValue() == null ? "" : preset.getValue().trim();
+        }
         if (spec.isEmpty()) spec = ShizukuVirtualDisplayManager.PRESET_PORTRAIT_1080;
 
         if (!SuperUser.getInstance().isValid()) {
