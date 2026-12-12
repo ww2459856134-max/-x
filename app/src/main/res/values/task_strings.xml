@@ -1551,13 +1551,6 @@
     <string name="vd_pin_fail">未达成</string>
     <string name="vd_pin_display_id_0">虚拟屏编号（0=主屏）</string>
     <string name="virtual_display_tool">虚拟屏</string>
-    <string name="gamepad_toggle_action">手柄开关</string>
-    <string name="gamepad_toggle_action_desc">启动/关闭悬浮虚拟手柄，手机变成宿主的蓝牙手柄</string>
-    <string name="gamepad_toggle_action_help">【功能】启动悬浮手柄面板（左摇杆 + A/B/X/Y + L1/R1 + Start/Select），本机通过蓝牙 HID 注册为标准游戏手柄，宿主（电脑/平板/电视）配对后摇杆和按键直接生效。再次执行（或打开"关闭"针脚）关闭手柄。\n【针脚】\n· 入"关闭"：true 时停止手柄面板\n· 出"执行"：启动/关闭成功\n· 出"未达成"：缺蓝牙权限或启动失败\n【用法】先在工具页打开"虚拟手柄"选择宿主设备（会记住），之后任务里用手柄开关启动即可。首次使用需在电脑端蓝牙配对本机。\n【避坑】需要 Android 9+；蓝牙必须开启；摇杆同时输出模拟轴量与十字帽方向。需要蓝牙连接权限。</string>
-    <string name="gamepad_pin_stop">关闭</string>
-    <string name="gamepad_tool">虚拟手柄</string>
-    <string name="gamepad_pick_host">选择蓝牙宿主设备（电脑/平板）</string>
-    <string name="gamepad_no_bonded">没有已配对的蓝牙设备。\n\n请先在电脑（或平板）的蓝牙设置里搜索并配对本机，配对成功后这里就能看到它。</string>
     <string name="joystick_action">摇杆控制</string>
     <string name="joystick_action_desc">按住游戏里的虚拟摇杆，推向指定方向并保持，然后松开</string>
     <string name="joystick_action_help">【功能】模拟对游戏内虚拟摇杆的推杆操作：按下摇杆中心 → 平滑推向目标方向 → 保持指定时长 → 松开。角色会持续朝该方向移动。\n【针脚】\n· 入"摇杆中心"：游戏里摇杆底座圆心（用点选择器在游戏画面上取）\n· 入"摇杆半径"：摇杆底座半径（px），推满即半径×力度\n· 入"方向角度"：0=上 90=右 180=下 270=左\n· 入"力度"：0~100，百分比控制推杆位移\n· 入"保持时长"：推向目标后按住的毫秒数\n· 入"滑动时长"：从中心推到目标点的时间，太短会被游戏判为瞬移（建议 100~300）\n【用法】王者荣耀/原神/吃鸡等：摇杆中心取点 → 角度 0 力度 100 时长 3000 = 向上跑 3 秒。目标屏跟随任务设置，副屏游戏同样可用。\n【避坑】摇杆中心和半径要按游戏实际 UI 取值；保持时长越长跑得越远；需要转向就连续接多张卡。</string>

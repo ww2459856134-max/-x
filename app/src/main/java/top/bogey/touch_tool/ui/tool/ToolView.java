@@ -33,7 +33,6 @@ public class ToolView extends Fragment {
     public static final String TOOL_RUNNING_LOG = "running_log";
     public static final String TOOL_MODEL_MANAGER = "model_manager";
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
-    public static final String TOOL_GAMEPAD = "gamepad";
 
     @Nullable
     @Override
@@ -48,7 +47,6 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_COLOR_PICKER, R.drawable.icon_palette, R.string.color_picker));
         items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_draw, R.string.running_log));
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
-        items.add(new ToolItem(TOOL_GAMEPAD, R.drawable.icon_widgets, R.string.gamepad_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
@@ -79,22 +77,7 @@ public class ToolView extends Fragment {
             case TOOL_COLOR_PICKER -> new ColorPickerPreview(context, null, new PinColor.ColorInfo(0, 0, 0)).show();
             case TOOL_RUNNING_LOG -> new LogFloatView(context).show();
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
-            case TOOL_GAMEPAD -> openGamepad(context);
         }
     }
 
-    /** 工具页打开虚拟手柄：确保蓝牙权限 → 若未运行则选宿主设备并启动；已运行则直接关闭 */
-    private static void openGamepad(Context context) {
-        android.app.Activity activity = MainApplication.getInstance().getActivity();
-        if (activity instanceof top.bogey.touch_tool.ui.BaseActivity base) {
-            if (top.bogey.touch_tool.service.controller.GamepadManager.isRunning()) {
-                top.bogey.touch_tool.service.controller.GamepadManager.stop();
-                return;
-            }
-            base.launcherBluetooth((result, data) -> {
-                if (result != android.app.Activity.RESULT_OK) return;
-                top.bogey.touch_tool.service.controller.GamepadManager.showDevicePicker(base);
-            });
-        }
-    }
 }

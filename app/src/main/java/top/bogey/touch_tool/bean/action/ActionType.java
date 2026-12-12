@@ -308,7 +308,6 @@ public enum ActionType {
     VD_GET_ALL,
 
     // 手柄
-    GAMEPAD_TOGGLE,
     JOYSTICK_CONTROL,
     JOYSTICK_HOLD,
     JOYSTICK_RELEASE,
