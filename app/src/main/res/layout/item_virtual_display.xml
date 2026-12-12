@@ -22,8 +22,8 @@
 
             <FrameLayout
                 android:id="@+id/thumbBox"
-                android:layout_width="112dp"
-                android:layout_height="70dp"
+                android:layout_width="48dp"
+                android:layout_height="106dp"
                 android:background="@drawable/bg_vd_preview"
                 android:clickable="true"
                 android:focusable="true">
