@@ -381,16 +381,42 @@ public class ShizukuVirtualDisplayManager {
         log(line);
     }
 
-    /** 管理页「运行日志」读取：最近 150 条重要事件。 */
+    /** 管理页「运行日志」读取：文件日志尾部（跨进程重启存活）+ 当前进程内存日志。 */
     public static String recentLogs() {
-        synchronized (RECENT_LOGS) {
-            return String.join("\n", RECENT_LOGS);
+        StringBuilder sb = new StringBuilder();
+        try {
+            java.io.File file = new java.io.File("/sdcard/Download/DSH-Go/vd-manager.log");
+            if (file.exists() && file.length() > 0) {
+                // 只读尾部 96KB，避免大文件拖慢对话框
+                byte[] buf = new byte[(int) Math.min(file.length(), 96 * 1024)];
+                java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r");
+                raf.seek(file.length() - buf.length);
+                raf.readFully(buf);
+                raf.close();
+                String content = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+                int nl = content.indexOf('\n');
+                if (nl >= 0) content = content.substring(nl + 1); // 去掉被截断的首行
+                sb.append(content.trim());
+            }
+        } catch (Throwable ignored) {
         }
+        synchronized (RECENT_LOGS) {
+            if (!RECENT_LOGS.isEmpty()) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append("—— 以下为当前进程 ——\n");
+                sb.append(String.join("\n", RECENT_LOGS));
+            }
+        }
+        return sb.toString().trim();
     }
 
     public static void clearRecentLogs() {
         synchronized (RECENT_LOGS) {
             RECENT_LOGS.clear();
+        }
+        try {
+            new java.io.File("/sdcard/Download/DSH-Go/vd-manager.log").delete();
+        } catch (Throwable ignored) {
         }
     }
 
