@@ -1558,4 +1558,13 @@
     <string name="gamepad_tool">虚拟手柄</string>
     <string name="gamepad_pick_host">选择蓝牙宿主设备（电脑/平板）</string>
     <string name="gamepad_no_bonded">没有已配对的蓝牙设备。\n\n请先在电脑（或平板）的蓝牙设置里搜索并配对本机，配对成功后这里就能看到它。</string>
+    <string name="joystick_action">摇杆控制</string>
+    <string name="joystick_action_desc">按住游戏里的虚拟摇杆，推向指定方向并保持，然后松开</string>
+    <string name="joystick_action_help">【功能】模拟对游戏内虚拟摇杆的推杆操作：按下摇杆中心 → 平滑推向目标方向 → 保持指定时长 → 松开。角色会持续朝该方向移动。\n【针脚】\n· 入"摇杆中心"：游戏里摇杆底座圆心（用点选择器在游戏画面上取）\n· 入"摇杆半径"：摇杆底座半径（px），推满即半径×力度\n· 入"方向角度"：0=上 90=右 180=下 270=左\n· 入"力度"：0~100，百分比控制推杆位移\n· 入"保持时长"：推向目标后按住的毫秒数\n· 入"滑动时长"：从中心推到目标点的时间，太短会被游戏判为瞬移（建议 100~300）\n【用法】王者荣耀/原神/吃鸡等：摇杆中心取点 → 角度 0 力度 100 时长 3000 = 向上跑 3 秒。目标屏跟随任务设置，副屏游戏同样可用。\n【避坑】摇杆中心和半径要按游戏实际 UI 取值；保持时长越长跑得越远；需要转向就连续接多张卡。</string>
+    <string name="joystick_pin_center">摇杆中心</string>
+    <string name="joystick_pin_radius">摇杆半径(px)</string>
+    <string name="joystick_pin_angle">方向角度</string>
+    <string name="joystick_pin_strength">力度(%)</string>
+    <string name="joystick_pin_time">保持时长(ms)</string>
+    <string name="joystick_pin_slide">滑动时长(ms)</string>
 </resources>

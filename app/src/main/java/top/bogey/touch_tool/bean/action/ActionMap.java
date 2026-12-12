@@ -315,7 +315,8 @@ public class ActionMap {
             ));
 
             case CONTROLLER -> list.addAll(Arrays.asList(
-                    ActionType.GAMEPAD_TOGGLE
+                    ActionType.GAMEPAD_TOGGLE,
+                    ActionType.JOYSTICK_CONTROL
             ));
 
             case API -> list.addAll(Arrays.asList(

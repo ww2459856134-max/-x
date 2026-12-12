@@ -309,4 +309,5 @@ public enum ActionType {
 
     // 手柄
     GAMEPAD_TOGGLE,
+    JOYSTICK_CONTROL,
 }
