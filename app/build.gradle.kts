@@ -77,7 +77,7 @@ configure<ApplicationExtension> {
 
         release {
             isMinifyEnabled = false
-            resValue("string", "app_name", "点击助手")
+            resValue("string", "app_name", "点击助手X")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (rootProject.file("tt-release.keystore").exists()) {
                 signingConfig = signingConfigs.getByName("localRelease")
