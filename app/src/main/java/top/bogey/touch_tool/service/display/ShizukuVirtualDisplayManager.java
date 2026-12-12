@@ -381,6 +381,18 @@ public class ShizukuVirtualDisplayManager {
         log(line);
     }
 
+    /** 快照简述：供日志展示（含尺寸与待拉回应用，确认快照是否正确）。 */
+    private static String snapshotBrief(List<Snapshot> snaps) {
+        StringBuilder sb = new StringBuilder();
+        for (Snapshot s : snaps) {
+            if (sb.length() > 0) sb.append("、");
+            sb.append(s.w).append("x").append(s.h).append("/").append(s.dpi);
+            if (s.pkg != null && !s.pkg.isEmpty()) sb.append("+").append(s.pkg);
+            else sb.append("(无应用)");
+        }
+        return sb.toString();
+    }
+
     /** 管理页「运行日志」读取：文件日志尾部（跨进程重启存活）+ 当前进程内存日志。 */
     public static String recentLogs() {
         StringBuilder sb = new StringBuilder();
@@ -587,9 +599,12 @@ public class ShizukuVirtualDisplayManager {
         List<Session> sessions = listSessions();
         List<Snapshot> snaps = loadSnapshots();
         if (sessions.isEmpty() && snaps.isEmpty()) return; // 没屏也没快照：静默返回（巡逻每30秒一次，不打日志）
-        logImportant("守护检查[" + reason + "]：会话 " + sessions.size() + " 块，快照 " + snaps.size() + " 条");
-        if (System.currentTimeMillis() - lastRecoverMs < 30_000L) return; // 防抖
+        if (System.currentTimeMillis() - lastRecoverMs < 30_000L) {
+            logImportant("守护检查[" + reason + "]：防抖跳过（30 秒内已触发过）");
+            return; // 防抖
+        }
         lastRecoverMs = System.currentTimeMillis();
+        logImportant("守护启动[" + reason + "]：会话 " + sessions.size() + " 块，快照 " + snapshotBrief(snaps));
 
         final List<Session> current = new ArrayList<>(sessions);
         final List<Snapshot> snapshotList = new ArrayList<>(snaps);
@@ -600,6 +615,7 @@ public class ShizukuVirtualDisplayManager {
                 // 存活性判定与清理全部放在就绪之后——未就绪时绝不碰会话表，防止误清活屏
                 boolean shizukuOk = false;
                 for (int i = 0; i < 5 && !shizukuOk; i++) {
+                    logImportant("守护等待 Shizuku 连接（第 " + (i + 1) + "/5 次）");
                     shizukuOk = ensureShizuku(null);
                     if (!shizukuOk && i < 4) {
                         try {
@@ -609,6 +625,7 @@ public class ShizukuVirtualDisplayManager {
                         }
                     }
                 }
+                logImportant("守护 Shizuku 连接" + (shizukuOk ? "就绪" : "失败"));
                 if (!shizukuOk) {
                     logImportant("副屏守护恢复中止：" + trigger + "，Shizuku 未授权（已重试 5 次）");
                     toastMain("副屏守护恢复失败：Shizuku 未连接");
