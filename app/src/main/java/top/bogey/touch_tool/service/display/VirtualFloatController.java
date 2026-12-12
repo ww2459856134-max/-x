@@ -19,6 +19,7 @@ import androidx.annotation.NonNull;
 
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
+import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 
 /**
@@ -111,16 +112,25 @@ public class VirtualFloatController {
         params.gravity = Gravity.TOP | Gravity.START;
         int screenW = service.getResources().getDisplayMetrics().widthPixels;
         int screenH = service.getResources().getDisplayMetrics().heightPixels;
-        overhang = Math.round(service.getResources().getDisplayMetrics().density * 24);
-        int w = Math.round(screenW * 0.42f);
+        float density = service.getResources().getDisplayMetrics().density;
+        overhang = Math.round(density * 24);
+        int w = Math.round(screenW * clampRatio(SettingSaver.VD_FLOAT_RATIO.get()));
         int h = Math.round(w * (float) session.height / Math.max(1, session.width));
         // 窗口总尺寸 = 画面 + 右/下外延（缩放弧挂在外面）；
         // 高度必须补上标题栏 36dp——否则 TextureView 高度被压缩，宽高比偏离副屏比例，
         // 触摸纵向映射整体偏移（表现为点击全部点错位置）
         params.width = w + overhang;
         params.height = h + overhang + titleBarPx();
-        params.x = screenW - w - overhang - 24;
-        params.y = Math.round(screenH * 0.18f);
+        // 位置：记住用户上次拖到哪里就用哪里；没记住过（首次）默认右下角，
+        // 距底部 88dp 避开手势条，距右 16dp
+        android.graphics.Point savedPos = SettingSaver.VD_FLOAT_POS.get();
+        if (savedPos != null && (savedPos.x != 0 || savedPos.y != 0)) {
+            params.x = savedPos.x;
+            params.y = savedPos.y;
+        } else {
+            params.x = screenW - w - overhang - Math.round(density * 16);
+            params.y = screenH - (h + overhang + titleBarPx()) - Math.round(density * 88);
+        }
 
         rootView = android.view.LayoutInflater.from(service).inflate(R.layout.float_virtual_display, null);
         applyOverhang(rootView);
@@ -207,7 +217,7 @@ public class VirtualFloatController {
         } else {
             applyOverhang(rootView);
             int screenW = service.getResources().getDisplayMetrics().widthPixels;
-            int w = Math.round(screenW * 0.42f);
+            int w = Math.round(screenW * clampRatio(SettingSaver.VD_FLOAT_RATIO.get()));
             // 同 buildWindow：高度补标题栏，保证 TextureView 宽高比 = 副屏比例
             params.width = w + overhang;
             params.height = Math.round(w * (float) session.height / Math.max(1, session.width)) + overhang + titleBarPx();
@@ -243,6 +253,10 @@ public class VirtualFloatController {
                 case MotionEvent.ACTION_UP -> {
                     float[] o = (float[]) v.getTag();
                     v.setTag(null);
+                    // 拖动结束：记住位置，下次打开悬浮窗还在原地
+                    if (o != null && o[4] == 1) {
+                        SettingSaver.VD_FLOAT_POS.set(new android.graphics.Point(params.x, params.y));
+                    }
                     if (o != null && o[4] == 0) {
                         long now = System.currentTimeMillis();
                         if (isTitleBar) {
@@ -303,6 +317,9 @@ public class VirtualFloatController {
                     return true;
                 }
                 case MotionEvent.ACTION_UP -> {
+                    // 缩放结束：记住宽度比例，下次打开保持大小
+                    float ratio = (params.width - overhang) / (float) Math.max(1, service.getResources().getDisplayMetrics().widthPixels);
+                    SettingSaver.VD_FLOAT_RATIO.set(clampRatio(ratio));
                     v.setTag(null);
                     return true;
                 }
@@ -311,6 +328,12 @@ public class VirtualFloatController {
                 }
             }
         });
+    }
+
+    /** 悬浮窗宽度占主屏宽的比例，限制在 20%–90% 之间，默认 52%。 */
+    private float clampRatio(Float ratio) {
+        if (ratio == null || ratio <= 0f) return 0.52f;
+        return Math.max(0.2f, Math.min(0.9f, ratio));
     }
 
     private void startStatusTick() {

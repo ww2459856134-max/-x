@@ -13,7 +13,7 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- 头部：缩略图 + 信息列。状态两行合并为一行，避免折行参差 -->
+        <!-- 头部：缩略图 + 信息列 + 目标屏徽章（识别到此屏 提到右上角，不占按钮行） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -53,6 +53,7 @@
                     android:id="@+id/txtTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:singleLine="true"
                     android:text="副屏 #2"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
@@ -103,9 +104,26 @@
 
             </LinearLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTarget"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:insetLeft="0dp"
+                android:insetRight="0dp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="32dp"
+                android:paddingHorizontal="12dp"
+                android:textSize="11sp"
+                android:text="识别到此屏" />
+
         </LinearLayout>
 
-        <!-- 第一行：主操作（含关闭，红色警示，与调节类分开） -->
+        <!-- 3×3 对称按钮阵：上行主操作 / 下行调节+关闭 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -156,26 +174,8 @@
                 android:textSize="12sp"
                 android:text="重启" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnClose"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:textColor="?attr/colorError"
-                app:strokeColor="?attr/colorOutlineVariant"
-                android:text="关闭" />
-
         </LinearLayout>
 
-        <!-- 第二行：调节类（清晰度/帧率/识别目标），三等分更宽松 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -212,7 +212,7 @@
                 android:text="帧率" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTarget"
+                android:id="@+id/btnClose"
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -224,7 +224,9 @@
                 android:minHeight="40dp"
                 android:paddingHorizontal="2dp"
                 android:textSize="12sp"
-                android:text="识别到此屏" />
+                android:textColor="?attr/colorError"
+                app:strokeColor="?attr/colorOutlineVariant"
+                android:text="关闭" />
 
         </LinearLayout>
 
