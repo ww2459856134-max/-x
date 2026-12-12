@@ -140,10 +140,6 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         });
         findViewById(R.id.btnAutoLaunchApp).setOnClickListener(v -> pickAutoLaunchApp());
         updateAutoLaunchLabel();
-        // 副屏停留时长：满设置时长自动关闭注销副屏（0 = 不关闭）
-        findViewById(R.id.btnAutoClose).setOnClickListener(v -> showAutoClosePicker());
-        updateAutoCloseLabel();
-        ShizukuVirtualDisplayManager.scheduleAllAutoClose();
         // 息屏挂机开关：熄屏时前台服务持有唤醒锁，保副屏合成与任务执行
         com.google.android.material.materialswitch.MaterialSwitch awakeSwitch = findViewById(R.id.switchKeepAwake);
         awakeSwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_KEEP_AWAKE.get());
@@ -525,42 +521,6 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         findViewById(R.id.btnAutoLaunchApp).setEnabled(true);
         ((android.widget.TextView) findViewById(R.id.btnAutoLaunchApp)).setText(
                 pkg.isEmpty() ? "选择自动启动的应用" : "自动启动：" + pkg + "（点击更换）");
-    }
-
-    /** 副屏停留时长可选值（分钟，0 = 不关闭）。 */
-    private static final int[] AUTO_CLOSE_OPTIONS = {0, 5, 15, 30, 60, 120, 240};
-
-    private String autoCloseLabel(int minutes) {
-        if (minutes <= 0) return "不关闭";
-        if (minutes < 60) return minutes + " 分钟后";
-        int h = minutes / 60, m = minutes % 60;
-        return m == 0 ? h + " 小时后" : h + " 小时 " + m + " 分钟后";
-    }
-
-    private void updateAutoCloseLabel() {
-        ((android.widget.TextView) findViewById(R.id.btnAutoClose)).setText(
-                "停留时长：" + autoCloseLabel(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_CLOSE_MIN.get()));
-    }
-
-    /** 副屏停留时长选择：保存设置并对现存副屏立即按新时长重新倒计时。 */
-    private void showAutoClosePicker() {
-        String[] items = new String[AUTO_CLOSE_OPTIONS.length];
-        for (int i = 0; i < AUTO_CLOSE_OPTIONS.length; i++) items[i] = autoCloseLabel(AUTO_CLOSE_OPTIONS[i]);
-        int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_CLOSE_MIN.get();
-        int checked = 0;
-        for (int i = 0; i < AUTO_CLOSE_OPTIONS.length; i++) if (AUTO_CLOSE_OPTIONS[i] == current) checked = i;
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("副屏停留时长（到期自动关闭）")
-                .setSingleChoiceItems(items, checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    int minutes = AUTO_CLOSE_OPTIONS[which];
-                    top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_CLOSE_MIN.set(minutes);
-                    updateAutoCloseLabel();
-                    ShizukuVirtualDisplayManager.scheduleAllAutoClose();
-                    toast(minutes > 0 ? "已设置：副屏 " + autoCloseLabel(minutes) + " 自动关闭" : "已设置：副屏不自动关闭");
-                })
-                .setNegativeButton("取消", null)
-                .show();
     }
 
     /** 通用应用选择器：带搜索过滤的应用列表，选中回调包名。 */

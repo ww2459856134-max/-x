@@ -115,10 +115,12 @@ public class ShizukuVirtualDisplayManager {
     /** 副屏自动关闭定时任务（键 displayId），随 closeDisplay 取消。 */
     private static final Map<Integer, Runnable> AUTO_CLOSE_TASKS = new LinkedHashMap<>();
 
-    /** 副屏停留时长：按设置分钟数倒计时自动关闭（0 = 不关闭）。 */
+    /** 副屏停留时长：按该屏自己的分钟数倒计时自动关闭（0 = 不关闭）。 */
     public static void scheduleAutoClose(int displayId) {
         cancelAutoClose(displayId);
-        int minutes = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_CLOSE_MIN.get();
+        Session session = getSession(displayId);
+        if (session == null) return;
+        int minutes = session.autoCloseMin;
         if (minutes <= 0) return;
         Runnable task = () -> {
             synchronized (AUTO_CLOSE_TASKS) {
@@ -165,6 +167,8 @@ public class ShizukuVirtualDisplayManager {
         public final MirrorDisplaySession mirror;
         public String packageName;
         public String component;
+        /** 副屏停留时长（分钟，0 = 不关闭），预览页 ⋮ 菜单按屏单独设置。 */
+        public volatile int autoCloseMin = 0;
 
         Session(int displayId, MirrorDisplaySession mirror) {
             this.displayId = displayId;

@@ -116,6 +116,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 showResizeDialog();
             } else if (id == R.id.action_fps) {
                 showFpsDialog();
+            } else if (id == R.id.action_lifetime) {
+                showLifetimeDialog();
             } else if (id == R.id.action_quality) {
                 // AQ3：预览画质档位切换（高清=120fps 帧率上限 / 流畅=30fps 省电更稳）
                 boolean toHq = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get();
@@ -218,9 +220,44 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** AQ4：副屏独立帧率——挂机屏 30 省电，操作屏 120 流畅。 */
-    private void showFpsDialog() {
+    /** 副屏停留时长可选值（分钟，0 = 不关闭）。 */
+    private static final int[] LIFETIME_OPTIONS = {0, 5, 15, 30, 60, 120, 240};
+
+    private String lifetimeLabel(int minutes) {
+        if (minutes <= 0) return "不关闭";
+        if (minutes < 60) return minutes + " 分钟";
+        int h = minutes / 60, m = minutes % 60;
+        return m == 0 ? h + " 小时" : h + " 小时 " + m + " 分钟";
+    }
+
+    /** 每块副屏单独设置停留时长：到期自动关闭注销本屏，改完立即重新倒计时。 */
+    private void showLifetimeDialog() {
         ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
+                ? ShizukuVirtualDisplayManager.getSession(attachedDisplayId) : null;
+        if (session == null) {
+            Toast.makeText(this, "副屏不存在或已关闭", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = new String[LIFETIME_OPTIONS.length];
+        for (int i = 0; i < LIFETIME_OPTIONS.length; i++) items[i] = lifetimeLabel(LIFETIME_OPTIONS[i]);
+        int checked = 0;
+        for (int i = 0; i < LIFETIME_OPTIONS.length; i++) if (LIFETIME_OPTIONS[i] == session.autoCloseMin) checked = i;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("副屏 #" + attachedDisplayId + " 停留时长（到期自动关闭）")
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    session.autoCloseMin = LIFETIME_OPTIONS[which];
+                    ShizukuVirtualDisplayManager.scheduleAutoClose(attachedDisplayId);
+                    Toast.makeText(this, session.autoCloseMin > 0
+                            ? "副屏 #" + attachedDisplayId + " " + lifetimeLabel(session.autoCloseMin) + "后自动关闭"
+                            : "副屏 #" + attachedDisplayId + " 已设为不自动关闭", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** AQ4：副屏独立帧率——挂机屏 30 省电，操作屏 120 流畅。 */
+    private void showFpsDialog() {        ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
                 ? ShizukuVirtualDisplayManager.getSession(attachedDisplayId) : null;
         if (session == null) {
             Toast.makeText(this, "副屏不存在或已关闭", Toast.LENGTH_SHORT).show();
