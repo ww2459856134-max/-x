@@ -126,7 +126,7 @@
 
         </LinearLayout>
 
-        <!-- 3×3 对称按钮阵：上行主操作 / 下行调节+关闭 -->
+        <!-- 单行三键：启动应用 / 重启 / 关闭（清晰度、帧率移入预览页右上角菜单） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -161,43 +161,6 @@
                 android:paddingHorizontal="2dp"
                 android:textSize="12sp"
                 android:text="重启" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnQuality"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:text="清晰度" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnFps"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:text="帧率" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnClose"

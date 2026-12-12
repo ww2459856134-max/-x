@@ -233,10 +233,6 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             launch.setOnClickListener(v -> pickApp(session.displayId));
             item.findViewById(R.id.thumbBox).setOnClickListener(v -> openPreview(session.displayId));
             item.findViewById(R.id.btnRestart).setOnClickListener(v -> restartOne(session.displayId));
-            // AQ1：热调分辨率（换新尺寸 Surface 热替换，不重建屏）
-            item.findViewById(R.id.btnQuality).setOnClickListener(v -> showResizeDialog(session));
-            // AQ4：副屏独立帧率
-            item.findViewById(R.id.btnFps).setOnClickListener(v -> showFpsDialog(session));
             // 切换任务目标屏：识别/点击/截图整体路由到该副屏；再点一次切回主屏
             MaterialButton target = item.findViewById(R.id.btnTarget);
             int currentTarget = top.bogey.touch_tool.bean.save.setting.SettingSaver.TARGET_DISPLAY_ID.get();
@@ -258,65 +254,6 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             });
             sessionBox.addView(item);
         }
-    }
-
-    /** AQ1：热调分辨率对话框——虚拟屏尺寸跟随 Surface，热替换不重建屏；DPI 无热改通道保持原值。 */
-    private void showResizeDialog(ShizukuVirtualDisplayManager.Session session) {
-        android.widget.EditText et = new android.widget.EditText(this);
-        et.setSingleLine(true);
-        et.setText(session.width + "x" + session.height);
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("调清晰度：副屏 #" + session.displayId)
-                .setMessage("输入新分辨率（宽x高），热切换不闪退。DPI 保持原值；正在预览的页面会断流，重进预览即可恢复。")
-                .setView(et)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("应用", (d, w) -> {
-                    String s = et.getText().toString().trim().toLowerCase();
-                    if (!s.matches("\\d+x\\d+")) {
-                        toast("格式不对：填 宽x高");
-                        return;
-                    }
-                    int nw = Integer.parseInt(s.split("x")[0]);
-                    int nh = Integer.parseInt(s.split("x")[1]);
-                    if (nw < 120 || nh < 120 || nw > 4096 || nh > 4096) {
-                        toast("数值超出范围（120~4096）");
-                        return;
-                    }
-                    ShizukuVirtualDisplayManager.async(this, (ok, error) -> {
-                        if (error != null || Boolean.FALSE.equals(ok)) {
-                            toast("热调失败：" + (error == null ? "未知错误" : error));
-                        } else {
-                            toast("已切换为 " + nw + "×" + nh + "（DPI " + session.dpi + " 不变）");
-                        }
-                        refresh();
-                    }, () -> {
-                        String err = session.mirror.resizeTo(nw, nh);
-                        if (err == null || err.isEmpty()) {
-                            // M1：热调成功后同步 Session 元数据，否则悬浮窗/预览页触摸映射仍用旧尺寸
-                            session.updateSize(nw, nh);
-                            return true;
-                        }
-                        throw new IllegalStateException(err);
-                    });
-                })
-                .show();
-    }
-
-    /** AQ4：副屏独立帧率——挂机屏 30 省电，操作屏 120 流畅，互不拖累。 */
-    private void showFpsDialog(ShizukuVirtualDisplayManager.Session session) {
-        String[] options = {"不限（120）", "90 fps", "60 fps", "30 fps", "15 fps（最省电）"};
-        int[] values = {0, 90, 60, 30, 15};
-        int checked = 0;
-        for (int i = 0; i < values.length; i++) if (values[i] == session.mirror.getFpsCap()) checked = i;
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("副屏 #" + session.displayId + " 帧率")
-                .setSingleChoiceItems(options, checked, (d, which) -> {
-                    session.mirror.setFpsCap(values[which]);
-                    toast("副屏 #" + session.displayId + " 帧率已设为 " + (values[which] == 0 ? "不限" : values[which] + " fps"));
-                    d.dismiss();
-                })
-                .setNegativeButton("取消", null)
-                .show();
     }
 
     /** 自定义分辨率：宽/高/密度 + 横竖屏方向，创建过自动记档，可单条删除。 */

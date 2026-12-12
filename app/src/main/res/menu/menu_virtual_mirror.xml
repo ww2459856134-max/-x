@@ -3,6 +3,16 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/action_resize"
+        android:title="副屏清晰度"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_fps"
+        android:title="副屏帧率"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_quality"
         android:title="预览画质"
         app:showAsAction="never" />

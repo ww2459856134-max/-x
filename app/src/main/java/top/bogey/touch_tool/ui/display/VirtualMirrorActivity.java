@@ -112,7 +112,11 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         toolBar.inflateMenu(R.menu.menu_virtual_mirror);
         toolBar.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
-            if (id == R.id.action_quality) {
+            if (id == R.id.action_resize) {
+                showResizeDialog();
+            } else if (id == R.id.action_fps) {
+                showFpsDialog();
+            } else if (id == R.id.action_quality) {
                 // AQ3：预览画质档位切换（高清=120fps 帧率上限 / 流畅=30fps 省电更稳）
                 boolean toHq = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get();
                 top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.set(toHq);
@@ -157,6 +161,84 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         });
 
         startSession();
+    }
+
+    /** AQ1：热调分辨率——虚拟屏尺寸跟随 Surface 热替换，不重建屏；DPI 保持原值。 */
+    private void showResizeDialog() {
+        ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
+                ? ShizukuVirtualDisplayManager.getSession(attachedDisplayId) : null;
+        if (session == null) {
+            Toast.makeText(this, "副屏不存在或已关闭", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setSingleLine(true);
+        et.setText(session.width + "x" + session.height);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("调清晰度：副屏 #" + session.displayId)
+                .setMessage("输入新分辨率（宽x高），热切换不闪退。DPI 保持原值；预览会短暂断流，稍候自动恢复。")
+                .setView(et)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("应用", (d, w) -> {
+                    String s = et.getText().toString().trim().toLowerCase();
+                    if (!s.matches("\\d+x\\d+")) {
+                        Toast.makeText(this, "格式不对：填 宽x高", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    int nw = Integer.parseInt(s.split("x")[0]);
+                    int nh = Integer.parseInt(s.split("x")[1]);
+                    if (nw < 120 || nh < 120 || nw > 4096 || nh > 4096) {
+                        Toast.makeText(this, "数值超出范围（120~4096）", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    ShizukuVirtualDisplayManager.async(this, (ok, error) -> {
+                        if (error != null || Boolean.FALSE.equals(ok)) {
+                            Toast.makeText(this, "热调失败：" + (error == null ? "未知错误" : error), Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this, "已切换为 " + nw + "×" + nh + "（DPI " + session.dpi + " 不变）", Toast.LENGTH_SHORT).show();
+                        }
+                    }, () -> {
+                        String err = session.mirror.resizeTo(nw, nh);
+                        if (err == null || err.isEmpty()) {
+                            // M1：热调成功后同步 Session 元数据，否则触摸映射仍用旧尺寸
+                            session.updateSize(nw, nh);
+                            mainHandler.post(() -> {
+                                displayWidth = nw;
+                                displayHeight = nh;
+                                if (previewTexture != null) previewTexture.setDefaultBufferSize(nw, nh);
+                                applyFitTransform(imageView.getWidth(), imageView.getHeight());
+                                setupPreviewBuffer();
+                                updateStatusText();
+                            });
+                            return true;
+                        }
+                        throw new IllegalStateException(err);
+                    });
+                })
+                .show();
+    }
+
+    /** AQ4：副屏独立帧率——挂机屏 30 省电，操作屏 120 流畅。 */
+    private void showFpsDialog() {
+        ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
+                ? ShizukuVirtualDisplayManager.getSession(attachedDisplayId) : null;
+        if (session == null) {
+            Toast.makeText(this, "副屏不存在或已关闭", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] options = {"不限（120）", "90 fps", "60 fps", "30 fps", "15 fps（最省电）"};
+        int[] values = {0, 90, 60, 30, 15};
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == session.mirror.getFpsCap()) checked = i;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("副屏 #" + session.displayId + " 帧率")
+                .setSingleChoiceItems(options, checked, (d, which) -> {
+                    session.mirror.setFpsCap(values[which]);
+                    Toast.makeText(this, "副屏 #" + session.displayId + " 帧率已设为 " + (values[which] == 0 ? "不限" : values[which] + " fps"), Toast.LENGTH_SHORT).show();
+                    d.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     /**
