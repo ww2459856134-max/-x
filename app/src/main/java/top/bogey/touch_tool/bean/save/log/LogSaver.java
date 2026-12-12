@@ -28,7 +28,7 @@ public class LogSaver {
     @SerializedName("saves")
     private final Map<String, LogSave> saves = new ConcurrentHashMap<>();
     @SerializedName("listeners")
-    private final Set<LogSaveListener> listeners = new HashSet<>();
+    private final Set<LogSaveListener> listeners = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
     public LogSave getLogSave(String key) {
         return saves.computeIfAbsent(key, k -> new LogSave(key, LOG_DIR));

@@ -36,7 +36,7 @@ public class VariableSaver {
     @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID("VARIABLE_DB", MMKV.SINGLE_PROCESS_MODE);
     @SerializedName("listeners")
-    private final Set<VariableSaveListener> listeners = new HashSet<>();
+    private final Set<VariableSaveListener> listeners = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
     private VariableSaver() {
         recycle();

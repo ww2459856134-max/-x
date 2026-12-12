@@ -62,7 +62,7 @@ public class TaskSaver {
     @SerializedName("mmkv")
     private final MMKV mmkv = MMKV.mmkvWithID("TASK_DB", MMKV.SINGLE_PROCESS_MODE);
     @SerializedName("listeners")
-    private final Set<TaskSaveListener> listeners = new HashSet<>();
+    private final Set<TaskSaveListener> listeners = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
     private TaskSaver() {
         recycle();
