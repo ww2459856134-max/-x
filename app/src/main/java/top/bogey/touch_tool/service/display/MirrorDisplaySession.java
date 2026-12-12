@@ -172,13 +172,22 @@ public class MirrorDisplaySession {
         if (bitmap == null || bitmap.isRecycled()) return;
         FrameListener current = listener;
         boolean anyConsumer = current != null || !auxListeners.isEmpty();
+        boolean cacheQueued = false;
         if (anyConsumer || target) {
             if (now - lastCacheTs >= 100L) {
                 lastCacheTs = now;
+                cacheQueued = true;
                 Bitmap frameRef = bitmap;
                 CACHE_POOL.execute(() -> {
-                    Bitmap snap = copySnapshot(frameRef);
-                    if (snap != null) lastFrameCache = snap;
+                    try {
+                        Bitmap snap = copySnapshot(frameRef);
+                        if (snap != null) lastFrameCache = snap;
+                    } finally {
+                        // F2：拷贝完当场回收原件——拷贝与回收同任务串行执行，零竞态。
+                        // 缓冲必须及时归还：ImageReader 队列被占满会让虚拟屏合成器
+                        // 拿不到 buffer，整屏画面冻结（抖音高帧率场景实测）
+                        if (frameRef != null && !frameRef.isRecycled()) frameRef.recycle();
+                    }
                 });
             }
         }
@@ -205,15 +214,12 @@ public class MirrorDisplaySession {
                 }
             }
         }
-        // F1 帧位图所有权收口：监听只管用（直绘是同步完成的），回收统一由本类负责——
-        // 回收任务排进单线程缓存池队尾，FIFO 保证一定排在缓存拷贝之后执行，零竞态。
-        // 此前监听（预览页/悬浮窗硬件直绘路径）画完从不 recycle，硬件位图的原生图形缓冲
-        // 全靠 GC 终结器兜底：抖音/视频类应用 60fps × 12MB/帧 的泄漏速度几分钟撑爆
-        // 图形内存 → 进程被杀白屏重启、所有副屏会话连带消失（静态应用如 QQ 帧少无感）
-        Bitmap owned = bitmap;
-        CACHE_POOL.execute(() -> {
-            if (owned != null && !owned.isRecycled()) owned.recycle();
-        });
+        // F1+F2 帧位图统一回收：监听的直绘是同步完成的，本方法返回后无人再持有原件；
+        // 无缓存拷贝任务的帧直接在收帧线程当场回收（缓冲即刻归还队列）；有拷贝任务的
+        // 帧由上面的拷贝任务拷完回收。绝不能把回收排进 CACHE_POOL 队尾——60fps 下
+        // 每秒 60 个回收任务会和 12MB 拷贝任务抢单线程池，回收延迟数秒，缓冲被占光，
+        // 虚拟屏整屏冻结（F1 版实测回归）
+        if (!cacheQueued && !bitmap.isRecycled()) bitmap.recycle();
     }
 
     /** 降采样快照：最长边 ≤ maxSide，省拷贝带宽；失败返回 null。 */
