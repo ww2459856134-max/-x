@@ -122,8 +122,6 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             });
             menu.show();
         });
-        findViewById(R.id.btnMirror).setOnClickListener(v ->
-                startActivity(new android.content.Intent(this, VirtualMirrorActivity.class)));
         com.google.android.material.materialswitch.MaterialSwitch publicSwitch = findViewById(R.id.switchPublic);
         publicSwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PUBLIC.get());
         publicSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
