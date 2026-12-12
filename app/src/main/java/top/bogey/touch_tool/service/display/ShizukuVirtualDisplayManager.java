@@ -383,20 +383,25 @@ public class ShizukuVirtualDisplayManager {
 
     /**
      * 崩溃诊断：读系统 dropbox 记录箱，判定进程死亡原因。
-     * Java 崩溃（data_app_crash）、ANR、低内存杀进程（lmkd/lowmemorykiller）都会留档；
-     * 若这里查不到本应用记录而副屏又没了，基本可断定是 ROM 静默清理后台。
+     * Native 崩溃（SIGSEGV 等）Java 处理器拦不住，只能从 dropbox 正文定位：
+     * 输出最后几条 data_app_native_crash 完整正文（含进程名/信号/回溯）。
      */
     public static String buildCrashReport() {
         if (!ensureShizuku(null)) return "Shizuku 未连接，无法读取系统崩溃记录";
         StringBuilder sb = new StringBuilder();
-        sb.append("== dropbox 最近事件 ==\n");
-        String list = run("dumpsys dropbox | tail -50");
-        if (list != null && !list.trim().isEmpty()) sb.append(list.trim()).append('\n');
-        else sb.append("（无记录）\n");
-        sb.append("\n== 本应用相关崩溃/ANR/杀进程记录 ==\n");
-        String detail = run("dumpsys dropbox --print | grep -a -B 3 -A 30 -m 3 \"top\\.bogey\\.touch_tool\" | head -150");
-        if (detail != null && !detail.trim().isEmpty()) sb.append(detail.trim()).append('\n');
-        else sb.append("（无本应用记录：进程不是被崩溃/ANR 杀掉的）\n");
+        sb.append("== Native 崩溃正文（最后 1~2 条，含进程名/信号/回溯） ==\n");
+        String nativeCrash = run("dumpsys dropbox --print data_app_native_crash | tail -180");
+        if (nativeCrash != null && !nativeCrash.trim().isEmpty()) {
+            sb.append(nativeCrash.trim());
+            sb.append("\n\n[判定] ").append(nativeCrash.contains("top.bogey")
+                    ? "崩溃进程包含本应用包名 → 本应用的 native 崩溃，需修代码"
+                    : "崩溃进程不含本应用包名 → 是其他应用崩了（注意甄别）");
+        } else {
+            sb.append("（无）");
+        }
+        sb.append("\n\n== Java 崩溃（最后 1 条） ==\n");
+        String javaCrash = run("dumpsys dropbox --print data_app_crash | tail -60");
+        sb.append(javaCrash == null || javaCrash.trim().isEmpty() ? "（无）" : javaCrash.trim());
         return sb.toString();
     }
 
