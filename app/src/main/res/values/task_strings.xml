@@ -1567,4 +1567,9 @@
     <string name="joystick_pin_strength">力度(%)</string>
     <string name="joystick_pin_time">保持时长(ms)</string>
     <string name="joystick_pin_slide">滑动时长(ms)</string>
+    <string name="joystick_hold_action">按住摇杆</string>
+    <string name="joystick_hold_action_desc">按下游戏虚拟摇杆推向指定方向后立即返回（不松手），可边移动边执行其他动作</string>
+    <string name="joystick_hold_action_help">【功能】非阻塞版摇杆控制：按下摇杆推向目标方向后立刻继续执行后续动作，手指保持按住不抬起。之后可以接攻击/技能/截图识别等动作，实现"边移动边操作"。\n【针脚】\n· 入"摇杆中心/半径/方向角度/力度/滑动时长"：含义同【摇杆控制】卡\n· 再次执行本卡 = 无缝改向（不必先松开）\n· 出"执行"：推杆成功\n· 出"未达成"：无障碍不可用或分发失败\n【用法】按住摇杆(角度90,保持不动) → 攻击卡 → 按住摇杆(改角度180) → …… → 松开摇杆。\n【避坑】任务结束会自动松开摇杆，不必担心卡死；但同屏只能有一个按住会话，别并行开两个任务抢摇杆。</string>
+    <string name="joystick_release_action">松开摇杆</string>
+    <string name="joystick_release_action_desc">松开被「按住摇杆」卡按住的摇杆</string>
 </resources>

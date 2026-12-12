@@ -491,6 +491,8 @@ public class ActionInfo {
     private final static ActionInfo VD_GET_ALL_INFO = new ActionInfo(ActionType.VD_GET_ALL, ListVirtualDisplaysAction.class, R.drawable.icon_data_array, R.string.vd_get_all_action, R.string.vd_get_all_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo GAMEPAD_TOGGLE_INFO = new ActionInfo(ActionType.GAMEPAD_TOGGLE, top.bogey.touch_tool.bean.action.controller.GamepadToggleAction.class, R.drawable.icon_widgets, R.string.gamepad_toggle_action, R.string.gamepad_toggle_action_desc, R.string.gamepad_toggle_action_help, NormalActionCard.class);
     private final static ActionInfo JOYSTICK_CONTROL_INFO = new ActionInfo(ActionType.JOYSTICK_CONTROL, top.bogey.touch_tool.bean.action.point.JoystickControlAction.class, R.drawable.icon_widgets, R.string.joystick_action, R.string.joystick_action_desc, R.string.joystick_action_help, NormalActionCard.class);
+    private final static ActionInfo JOYSTICK_HOLD_INFO = new ActionInfo(ActionType.JOYSTICK_HOLD, top.bogey.touch_tool.bean.action.point.JoystickHoldAction.class, R.drawable.icon_widgets, R.string.joystick_hold_action, R.string.joystick_hold_action_desc, R.string.joystick_hold_action_help, NormalActionCard.class);
+    private final static ActionInfo JOYSTICK_RELEASE_INFO = new ActionInfo(ActionType.JOYSTICK_RELEASE, top.bogey.touch_tool.bean.action.point.JoystickReleaseAction.class, R.drawable.icon_close, R.string.joystick_release_action, R.string.joystick_release_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo INSTALL_APK_INFO = new ActionInfo(ActionType.INSTALL_APK, InstallApkAction.class, R.drawable.icon_terminal, R.string.install_apk_action, R.string.install_apk_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo JSON_ARRAY_INFO = new ActionInfo(ActionType.JSON_ARRAY, JsonArrayAction.class, R.drawable.icon_data_array, R.string.json_array_action, R.string.json_array_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo JS_CODE_INFO = new ActionInfo(ActionType.JS_CODE, JsCodeAction.class, R.drawable.icon_gesture, R.string.js_code_action, R.string.js_code_action_desc, 0, NormalActionCard.class);
@@ -783,6 +785,8 @@ public class ActionInfo {
             case VD_GET_ALL -> VD_GET_ALL_INFO;
             case GAMEPAD_TOGGLE -> GAMEPAD_TOGGLE_INFO;
             case JOYSTICK_CONTROL -> JOYSTICK_CONTROL_INFO;
+            case JOYSTICK_HOLD -> JOYSTICK_HOLD_INFO;
+            case JOYSTICK_RELEASE -> JOYSTICK_RELEASE_INFO;
             case INSTALL_APK -> INSTALL_APK_INFO;
             case JSON_ARRAY -> JSON_ARRAY_INFO;
             case JS_CODE -> JS_CODE_INFO;
