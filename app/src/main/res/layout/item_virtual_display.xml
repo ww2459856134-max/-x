@@ -7,178 +7,188 @@
     android:layout_marginBottom="12dp"
     app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.ExtraLarge">
 
+    <!-- 左右结构：左侧缩略图通到卡片底部，右侧信息+按钮 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:orientation="horizontal"
         android:padding="14dp">
 
-        <!-- 头部：缩略图 + 信息列 + 目标屏徽章（识别到此屏 提到右上角，不占按钮行） -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <FrameLayout
+            android:id="@+id/thumbBox"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:minHeight="106dp"
+            android:background="@drawable/bg_vd_preview"
+            android:clickable="true"
+            android:focusable="true">
 
-            <FrameLayout
-                android:id="@+id/thumbBox"
-                android:layout_width="48dp"
-                android:layout_height="106dp"
-                android:background="@drawable/bg_vd_preview"
-                android:clickable="true"
-                android:focusable="true">
+            <ImageView
+                android:id="@+id/imgThumb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerInside" />
 
-                <ImageView
-                    android:id="@+id/imgThumb"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="centerInside" />
-
-                <com.google.android.material.textview.MaterialTextView
-                    android:id="@+id/txtNoPreview"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:text="无画面"
-                    android:textSize="10sp"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-            </FrameLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/txtNoPreview"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:layout_gravity="center"
+                android:text="无画面"
+                android:textSize="10sp"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
-                <com.google.android.material.textview.MaterialTextView
-                    android:id="@+id/txtTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:singleLine="true"
-                    android:text="副屏 #2"
-                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
+        </FrameLayout>
 
-                <com.google.android.material.textview.MaterialTextView
-                    android:id="@+id/txtProfile"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:singleLine="true"
-                    android:text="1080 × 1920"
-                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <!-- 信息行：标题/分辨率/状态 + 目标屏徽章 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <com.google.android.material.textview.MaterialTextView
-                        android:id="@+id/txtRunning"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/txtTitle"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="未运行应用"
-                        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                        android:textColor="?attr/colorPrimary" />
+                        android:singleLine="true"
+                        android:text="副屏 #2"
+                        android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
                     <com.google.android.material.textview.MaterialTextView
-                        android:layout_width="wrap_content"
+                        android:id="@+id/txtProfile"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:paddingHorizontal="4dp"
-                        android:text="·"
-                        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                        android:textColor="?attr/colorOutlineVariant" />
-
-                    <com.google.android.material.textview.MaterialTextView
-                        android:id="@+id/txtFrames"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="帧 0"
-                        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                        android:layout_marginTop="2dp"
+                        android:singleLine="true"
+                        android:text="1080 × 1920"
+                        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/txtRunning"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="未运行应用"
+                            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                            android:textColor="?attr/colorPrimary" />
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="4dp"
+                            android:text="·"
+                            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                            android:textColor="?attr/colorOutlineVariant" />
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/txtFrames"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="帧 0"
+                            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTarget"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp"
+                    android:maxLines="1"
+                    android:minWidth="0dp"
+                    android:minHeight="32dp"
+                    android:paddingHorizontal="12dp"
+                    android:textSize="11sp"
+                    android:text="识别到此屏" />
+
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTarget"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
+            <!-- 按钮行：只在右侧区域内（缩略图右侧），不到卡片左缘 -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:insetLeft="0dp"
-                android:insetRight="0dp"
-                android:maxLines="1"
-                android:minWidth="0dp"
-                android:minHeight="32dp"
-                android:paddingHorizontal="12dp"
-                android:textSize="11sp"
-                android:text="识别到此屏" />
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
 
-        </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLaunch"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="1"
+                    android:minHeight="40dp"
+                    android:paddingHorizontal="2dp"
+                    android:textSize="12sp"
+                    android:text="启动应用" />
 
-        <!-- 单行三键：启动应用 / 重启 / 关闭（清晰度、帧率移入预览页右上角菜单） -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRestart"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="1"
+                    android:minHeight="40dp"
+                    android:paddingHorizontal="2dp"
+                    android:textSize="12sp"
+                    android:text="重启" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnLaunch"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:text="启动应用" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClose"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="1"
+                    android:minHeight="40dp"
+                    android:paddingHorizontal="2dp"
+                    android:textSize="12sp"
+                    android:textColor="?attr/colorError"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    android:text="关闭" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRestart"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:text="重启" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnClose"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:paddingHorizontal="2dp"
-                android:textSize="12sp"
-                android:textColor="?attr/colorError"
-                app:strokeColor="?attr/colorOutlineVariant"
-                android:text="关闭" />
+            </LinearLayout>
 
         </LinearLayout>
 
