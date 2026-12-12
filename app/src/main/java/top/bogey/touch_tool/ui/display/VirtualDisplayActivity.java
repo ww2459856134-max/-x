@@ -66,6 +66,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                             .setPositiveButton("好", null)
                             .show();
                 }, ShizukuVirtualDisplayManager::diagnoseInjection);
+            } else if (id == R.id.action_view_log) {
+                showRunLog();
             } else if (id == R.id.action_close_all) {
                 closeAll();
             }
@@ -492,8 +494,35 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         }, () -> ShizukuVirtualDisplayManager.restartDisplay(displayId));
     }
 
-    private void closeOne(int displayId) {
-        ShizukuVirtualDisplayManager.async(this, (value, error) -> {
+    /** 运行日志对话框：守护/建屏/关屏重要事件最近 150 条，可复制给开发者排查。 */
+    private void showRunLog() {
+        String logs = ShizukuVirtualDisplayManager.recentLogs();
+        final String text = logs.isEmpty()
+                ? "（暂无日志。建屏、关屏、守护恢复等事件会记录在这里）" : logs;
+        android.widget.TextView view = new android.widget.TextView(this);
+        view.setText(text);
+        view.setTextIsSelectable(true);
+        view.setTextSize(11);
+        view.setPadding(48, 32, 48, 32);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(view);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("虚拟屏运行日志")
+                .setView(scroll)
+                .setPositiveButton("复制", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("vd-log", text));
+                    toast("已复制全部日志");
+                })
+                .setNeutralButton("清空", (d, w) -> {
+                    ShizukuVirtualDisplayManager.clearRecentLogs();
+                    toast("已清空");
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void closeOne(int displayId) {        ShizukuVirtualDisplayManager.async(this, (value, error) -> {
             toast(error == null ? "已关闭副屏 #" + displayId : "关闭失败：" + error);
             refresh();
         }, () -> {

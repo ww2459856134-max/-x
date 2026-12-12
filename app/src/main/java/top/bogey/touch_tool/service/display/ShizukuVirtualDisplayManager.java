@@ -127,7 +127,7 @@ public class ShizukuVirtualDisplayManager {
                 AUTO_CLOSE_TASKS.remove(displayId);
             }
             if (getSession(displayId) == null) return;
-            log("副屏 #" + displayId + " 停留时长已到（" + minutes + " 分钟），自动关闭");
+            logImportant("副屏 #" + displayId + " 停留时长已到（" + minutes + " 分钟），自动关闭");
             closeDisplayManual(displayId);
         };
         synchronized (AUTO_CLOSE_TASKS) {
@@ -367,6 +367,33 @@ public class ShizukuVirtualDisplayManager {
     private static long lastLogMs = 0L;
     private static int droppedLogs = 0;
 
+    /** 内存环形日志（诊断用）：管理页「运行日志」直接查看/复制，不受文件限流影响。 */
+    private static final List<String> RECENT_LOGS = new ArrayList<>();
+
+    /** 重要事件日志：绕过限流写入文件 + 记入内存环形缓冲。 */
+    private static void logImportant(String line) {
+        synchronized (RECENT_LOGS) {
+            RECENT_LOGS.add(new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+                    .format(new java.util.Date()) + " " + line);
+            while (RECENT_LOGS.size() > 150) RECENT_LOGS.remove(0);
+        }
+        lastLogMs = 0L; // 重置限流，保证本条一定落盘
+        log(line);
+    }
+
+    /** 管理页「运行日志」读取：最近 150 条重要事件。 */
+    public static String recentLogs() {
+        synchronized (RECENT_LOGS) {
+            return String.join("\n", RECENT_LOGS);
+        }
+    }
+
+    public static void clearRecentLogs() {
+        synchronized (RECENT_LOGS) {
+            RECENT_LOGS.clear();
+        }
+    }
+
     /** 限流写日志：高频路径（触摸）每秒最多一条，避免每帧一次文件 IO。 */
     private static void log(String line) {
         long now = System.currentTimeMillis();
@@ -533,7 +560,8 @@ public class ShizukuVirtualDisplayManager {
     public static void recoverIfNeeded(String reason) {
         List<Session> sessions = listSessions();
         List<Snapshot> snaps = loadSnapshots();
-        if (sessions.isEmpty() && snaps.isEmpty()) return; // 没屏也没快照，无事可做
+        if (sessions.isEmpty() && snaps.isEmpty()) return; // 没屏也没快照：静默返回（巡逻每30秒一次，不打日志）
+        logImportant("守护检查[" + reason + "]：会话 " + sessions.size() + " 块，快照 " + snaps.size() + " 条");
         if (System.currentTimeMillis() - lastRecoverMs < 30_000L) return; // 防抖
         lastRecoverMs = System.currentTimeMillis();
 
@@ -556,7 +584,7 @@ public class ShizukuVirtualDisplayManager {
                     }
                 }
                 if (!shizukuOk) {
-                    log("副屏守护恢复中止：" + trigger + "，Shizuku 未授权（已重试 5 次）");
+                    logImportant("副屏守护恢复中止：" + trigger + "，Shizuku 未授权（已重试 5 次）");
                     toastMain("副屏守护恢复失败：Shizuku 未连接");
                     return;
                 }
@@ -568,6 +596,8 @@ public class ShizukuVirtualDisplayManager {
                 boolean anyAlive = false;
                 for (Session s : current) {
                     boolean alive = s.mirror != null && s.mirror.isRunning() && displayExists(s.displayId);
+                    logImportant("守护判定 #" + s.displayId + "：mirror" + (s.mirror != null && s.mirror.isRunning() ? "活" : "死")
+                            + "，display" + (alive ? "在" : "不在"));
                     if (alive) {
                         deadStreak.remove(s.displayId);
                         anyAlive = true;
@@ -615,12 +645,12 @@ public class ShizukuVirtualDisplayManager {
                             // 等副屏桌面就绪再拉应用，太早会被系统丢回主屏
                             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                                 String err = launchAppReliable(id, snap.pkg);
-                                log("副屏守护：应用拉回 #" + id + " " + snap.pkg + (err == null ? " 成功" : " 失败：" + err));
+                                logImportant("副屏守护：应用拉回 #" + id + " " + snap.pkg + (err == null ? " 成功" : " 失败：" + err));
                             }, 1200L);
                         }
-                        log("副屏守护：" + trigger + "，已按快照重建 #" + id + "（" + snap.w + "x" + snap.h + "）");
+                        logImportant("副屏守护：" + trigger + "，已按快照重建 #" + id + "（" + snap.w + "x" + snap.h + "）");
                     } catch (Throwable throwable) {
-                        log("副屏守护：重建失败 " + snap.w + "x" + snap.h + "：" + throwable.getMessage());
+                        logImportant("副屏守护：重建失败 " + snap.w + "x" + snap.h + "：" + throwable.getMessage());
                     }
                 }
                 if (!recovered.isEmpty()) {
@@ -682,7 +712,7 @@ public class ShizukuVirtualDisplayManager {
                     if (snap.w == w && snap.h == h) {
                         try {
                             run("display remove " + id);
-                            log("副屏守护：清理孤儿屏 #" + id);
+                            logImportant("副屏守护：清理孤儿屏 #" + id);
                         } catch (Throwable ignored) {
                         }
                         break;
@@ -746,6 +776,7 @@ public class ShizukuVirtualDisplayManager {
             SESSIONS.put(displayId, session);
         }
         snapshotAdd(size[0], size[1], size[2]);
+        logImportant("建屏成功 #" + displayId + "（" + size[0] + "x" + size[1] + "/" + size[2] + "）");
         notifySessionsChanged();
         scheduleAutoClose(displayId);
         return displayId;
@@ -840,7 +871,7 @@ public class ShizukuVirtualDisplayManager {
                 AppLog.e(throwable);
             }
         }
-        log("重启副屏 #" + displayId + " 决策：" + decision.name()
+        logImportant("重启副屏 #" + displayId + " 决策：" + decision.name()
                 + (decision == ColdStart.RESTART ? "（冷启动）" : "（热启动，不杀进程）"));
         lastRestartDecision = switch (decision) {
             case IN_USE -> "应用正被主屏使用，热启动未杀进程";
@@ -873,6 +904,7 @@ public class ShizukuVirtualDisplayManager {
             session = SESSIONS.remove(displayId);
         }
         if (session == null) return;
+        logImportant("关屏 #" + displayId + "（" + session.width + "x" + session.height + "）");
         cancelAutoClose(displayId);
         try {
             session.mirror.setFrameListener(null);
@@ -1051,6 +1083,7 @@ public class ShizukuVirtualDisplayManager {
      */
     public static String ensureAccessibilityService() {
         try {
+            logImportant("救回无障碍：检查并写回 enabled_accessibility_services");
             String comp = accessibilityComponent();
             String cur = run("settings get secure enabled_accessibility_services");
             String merged;
