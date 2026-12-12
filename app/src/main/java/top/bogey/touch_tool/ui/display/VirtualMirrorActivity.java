@@ -132,7 +132,7 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 if (fid > 0 && top.bogey.touch_tool.service.display.VirtualFloatController.show(fid)) finish();
             } else if (id == R.id.action_close) {
                 if (attachedDisplayId > 0) {
-                    new Thread(() -> ShizukuVirtualDisplayManager.closeDisplay(attachedDisplayId), "vd-stop").start();
+                    new Thread(() -> ShizukuVirtualDisplayManager.closeDisplayManual(attachedDisplayId), "vd-stop").start();
                 }
                 mainHandler.postDelayed(this::finish, 300L);
             }

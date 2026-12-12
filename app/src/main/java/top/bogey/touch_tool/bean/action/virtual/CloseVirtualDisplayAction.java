@@ -37,7 +37,7 @@ public class CloseVirtualDisplayAction extends ExecuteAction {
             executeNext(runnable, elsePin);
             return;
         }
-        ShizukuVirtualDisplayManager.closeDisplay(displayId);
+        ShizukuVirtualDisplayManager.closeDisplayManual(displayId);
         if (SettingSaver.TARGET_DISPLAY_ID.get() == displayId) {
             SettingSaver.TARGET_DISPLAY_ID.set(0);
         }

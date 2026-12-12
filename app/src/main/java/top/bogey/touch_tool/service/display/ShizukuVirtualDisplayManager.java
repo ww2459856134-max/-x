@@ -128,7 +128,7 @@ public class ShizukuVirtualDisplayManager {
             }
             if (getSession(displayId) == null) return;
             log("副屏 #" + displayId + " 停留时长已到（" + minutes + " 分钟），自动关闭");
-            closeDisplay(displayId);
+            closeDisplayManual(displayId);
         };
         synchronized (AUTO_CLOSE_TASKS) {
             AUTO_CLOSE_TASKS.put(displayId, task);
@@ -525,14 +525,18 @@ public class ShizukuVirtualDisplayManager {
      */
     public static void recoverIfNeeded(String reason) {
         List<Session> sessions = listSessions();
-        boolean sessionsAlive = false;
+        // 逐屏检测 display 是否真的还在系统里：进程没死但 Shizuku 掉线时
+        // session 内存条目还在（isRunning=true），系统侧 display 却已死亡——只认 dumpsys
+        boolean anyAlive = false;
+        List<Session> dead = new ArrayList<>();
         for (Session s : sessions) {
-            if (s.mirror != null && s.mirror.isRunning()) {
-                sessionsAlive = true;
-                break;
-            }
+            boolean alive = s.mirror != null && s.mirror.isRunning() && displayExists(s.displayId);
+            if (alive) anyAlive = true;
+            else dead.add(s);
         }
-        if (sessionsAlive) return; // 会话都活着，无需恢复
+        // 清理已死的会话条目（不动快照），守护恢复只针对「没有一块屏活着」
+        for (Session s : dead) closeDisplay(s.displayId);
+        if (anyAlive) return; // 至少一块屏真活着，无需恢复
 
         List<Snapshot> snaps = loadSnapshots();
         if (snaps.isEmpty()) return; // 没有守护快照（用户没有要恢复的屏，或手动关过）
@@ -540,15 +544,25 @@ public class ShizukuVirtualDisplayManager {
         if (System.currentTimeMillis() - lastRecoverMs < 30_000L) return; // 防抖
         lastRecoverMs = System.currentTimeMillis();
 
-        // 进程没死但帧通道全停（Shizuku 掉线连带）：先清掉死会话再按快照重建
-        for (Session s : sessions) closeDisplay(s.displayId);
-
         final List<Snapshot> snapshotList = new ArrayList<>(snaps);
         final String trigger = reason;
         new Thread(() -> {
             try {
-                if (!ensureShizuku(null)) {
-                    log("副屏守护恢复中止：" + trigger + "，Shizuku 未授权");
+                // Shizuku 可能也在重启中：最多重试 5 次（每次间隔 5 秒）
+                boolean shizukuOk = false;
+                for (int i = 0; i < 5 && !shizukuOk; i++) {
+                    shizukuOk = ensureShizuku(null);
+                    if (!shizukuOk && i < 4) {
+                        try {
+                            Thread.sleep(5000L);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                    }
+                }
+                if (!shizukuOk) {
+                    log("副屏守护恢复中止：" + trigger + "，Shizuku 未授权（已重试 5 次）");
+                    toastMain("副屏守护恢复失败：Shizuku 未连接");
                     return;
                 }
                 // 清理旧进程留下的孤儿虚拟屏（同配置的 shell 虚拟屏），避免任务留在旧屏上拉不回来
@@ -559,22 +573,53 @@ public class ShizukuVirtualDisplayManager {
                         int id = createDisplay(snap.w + "x" + snap.h + "/" + snap.dpi);
                         recovered.add(id);
                         if (snap.pkg != null && !snap.pkg.isEmpty()) {
+                            // 守护场景下应用多半已被系统杀掉或任务漂在旧孤儿屏上：
+                            // 先 force-stop 拿干净状态，再冷启动到新屏，保证一定落在新屏
+                            try {
+                                run("am force-stop " + snap.pkg);
+                            } catch (Throwable ignored) {
+                            }
                             // 等副屏桌面就绪再拉应用，太早会被系统丢回主屏
                             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                                 String err = launchAppReliable(id, snap.pkg);
                                 log("副屏守护：应用拉回 #" + id + " " + snap.pkg + (err == null ? " 成功" : " 失败：" + err));
-                            }, 1000L);
+                            }, 1200L);
                         }
                         log("副屏守护：" + trigger + "，已按快照重建 #" + id + "（" + snap.w + "x" + snap.h + "）");
                     } catch (Throwable throwable) {
                         log("副屏守护：重建失败 " + snap.w + "x" + snap.h + "：" + throwable.getMessage());
                     }
                 }
-                if (!recovered.isEmpty()) notifySessionsChanged();
+                if (!recovered.isEmpty()) {
+                    notifySessionsChanged();
+                    toastMain("副屏守护：已自动恢复 " + recovered.size() + " 块副屏");
+                } else {
+                    toastMain("副屏守护恢复失败：建屏未成功，请手动重建");
+                }
             } catch (Throwable throwable) {
                 AppLog.e(throwable);
             }
         }, "vd-recover").start();
+    }
+
+    /** 检查系统里该 displayId 是否还存在（dumpsys 精确匹配，避免 427 误匹配 4270）。 */
+    private static boolean displayExists(int displayId) {
+        try {
+            String dump = run("dumpsys window displays | grep -E \"mDisplayId=" + displayId + "([^0-9]|$)\"");
+            return dump != null && !dump.trim().isEmpty();
+        } catch (Throwable ignored) {
+            return true; // 查询失败时保守按存在，避免误恢复
+        }
+    }
+
+    /** 主线程 Toast（服务上下文恢复结果反馈）。 */
+    private static void toastMain(String msg) {
+        MAIN.post(() -> {
+            try {
+                android.widget.Toast.makeText(MainApplication.getInstance(), msg, android.widget.Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     /**
@@ -781,14 +826,16 @@ public class ShizukuVirtualDisplayManager {
         return newId;
     }
 
+    /**
+     * 关闭副屏（内部路径）：不动守护快照。意外掉线、重启重建、恢复流程清理都走这里，
+     * 保证任何意外死亡都不会误清快照——之后服务重连时守护模式仍能按快照恢复。
+     */
     public static void closeDisplay(int displayId) {
         Session session;
         synchronized (SESSIONS) {
             session = SESSIONS.remove(displayId);
         }
         if (session == null) return;
-        // 守护快照同步移除：手动关闭/到期关闭/重启重建都不会再被守护恢复
-        snapshotRemove(session.width, session.height, session.dpi);
         cancelAutoClose(displayId);
         try {
             session.mirror.setFrameListener(null);
@@ -799,9 +846,26 @@ public class ShizukuVirtualDisplayManager {
         notifySessionsChanged();
     }
 
+    /**
+     * 手动关闭副屏：先从守护快照移除该屏配置再关闭——用户主动关闭的屏不会被守护模式恢复。
+     * 预览页/管理页关闭按钮、蓝图关闭动作、停留时长到期都走这里。
+     */
+    public static void closeDisplayManual(int displayId) {
+        Session session = getSession(displayId);
+        if (session != null) snapshotRemove(session.width, session.height, session.dpi);
+        closeDisplay(displayId);
+    }
+
     public static void closeAll() {
         for (Session session : listSessions()) {
             closeDisplay(session.displayId);
+        }
+    }
+
+    /** 手动关闭全部副屏（管理页按钮/通知收屏）：快照一并清空。 */
+    public static void closeAllManual() {
+        for (Session session : listSessions()) {
+            closeDisplayManual(session.displayId);
         }
     }
 

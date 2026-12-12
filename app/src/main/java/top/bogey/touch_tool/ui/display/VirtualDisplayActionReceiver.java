@@ -17,7 +17,7 @@ public class VirtualDisplayActionReceiver extends BroadcastReceiver {
         ShizukuVirtualDisplayManager.async(app, (value, error) -> {
             if (error == null) VirtualDisplayNotifier.cancel(app);
         }, () -> {
-            ShizukuVirtualDisplayManager.closeAll();
+            ShizukuVirtualDisplayManager.closeAllManual();
             return null;
         });
     }

@@ -425,7 +425,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             VirtualDisplayNotifier.cancel(this);
             refresh();
         }, () -> {
-            ShizukuVirtualDisplayManager.closeAll();
+            ShizukuVirtualDisplayManager.closeAllManual();
             return null;
         });
     }
@@ -497,7 +497,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             toast(error == null ? "已关闭副屏 #" + displayId : "关闭失败：" + error);
             refresh();
         }, () -> {
-            ShizukuVirtualDisplayManager.closeDisplay(displayId);
+            ShizukuVirtualDisplayManager.closeDisplayManual(displayId);
             return null;
         });
     }
