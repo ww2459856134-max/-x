@@ -43,10 +43,19 @@ public class LaunchAppOnDisplayAction extends ExecuteAction {
             return;
         }
 
-        String err = ShizukuVirtualDisplayManager.launchAppReliable(displayId, packageName);
+        // 启动器走双开版开关打开时，这里同样走双开通道：
+        // QQ 等 singleTask 应用本体已在主屏运行时，am start --display 只会把主屏
+        // 已有任务栈带到前台（--display 无效），双开版独立用户空间才能真正落到副屏
+        boolean dual = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_LAUNCH_DUAL.get();
+        String err = dual
+                ? ShizukuVirtualDisplayManager.launchDualApp(displayId, packageName)
+                : ShizukuVirtualDisplayManager.launchAppReliable(displayId, packageName);
         if (err == null || err.isEmpty()) {
+            ShizukuVirtualDisplayManager.Session session = ShizukuVirtualDisplayManager.getSession(displayId);
+            if (session != null) session.packageName = packageName;
             executeNext(runnable, outPin);
         } else {
+            top.bogey.touch_tool.utils.AppLog.e(new IllegalStateException("VD_LAUNCH_APP 失败: " + err));
             executeNext(runnable, elsePin);
         }
     }
