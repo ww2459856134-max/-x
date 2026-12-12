@@ -144,12 +144,6 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         imageView.setOnTouchListener(touchHandler);
         frameView.setOnTouchListener(touchHandler);
 
-        findViewById(R.id.btnTapCenter).setOnClickListener(v -> tap(0.5f, 0.5f));
-        // 输入法收起一次后再也弹不起（虚拟屏下 IME 状态卡死的系统老问题）：
-        // 重启输入法服务清掉卡死状态，再重放上次点击位置重新触发弹出
-        findViewById(R.id.btnIme).setOnClickListener(v -> rescueIme());
-        // 绕过输入法的文字输入：副屏 IME 弹起受系统单输入法路由限制，时灵时不灵，
-        // 改走剪贴板 + 粘贴键注入，稳定且支持中文
         findViewById(R.id.btnInput).setOnClickListener(v -> showTextInputDialog());
         // 导航三键：注入 keyevent，应用内返回失效/退出应用的兜底操作
         findViewById(R.id.btnBack).setOnClickListener(v -> pressKey(4)); // KEYCODE_BACK

@@ -63,7 +63,7 @@
 
         </FrameLayout>
 
-        <!-- 预览功能：点按 / 输入 / 键盘（高频操作，保留按钮） -->
+        <!-- 预览功能：输入文字（点按直接在画面上操作，无需模拟点击） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -72,26 +72,10 @@
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTapCenter"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:textSize="12sp"
-                android:letterSpacing="0"
-                android:text="点一下" />
-
-            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnInput"
                 style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:maxLines="1"
@@ -99,21 +83,6 @@
                 android:textSize="12sp"
                 android:letterSpacing="0"
                 android:text="输入文字" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnIme"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:minHeight="40dp"
-                android:textSize="12sp"
-                android:letterSpacing="0"
-                android:text="弹键盘" />
 
         </LinearLayout>
 
