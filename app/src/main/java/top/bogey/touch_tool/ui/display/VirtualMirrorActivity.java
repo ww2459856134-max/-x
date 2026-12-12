@@ -347,9 +347,18 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             }
             Bitmap toRecycle = null;
             boolean schedule;
+            // F1：帧位图所有权已收口到 MirrorDisplaySession（分发完统一回收），
+            // 本路径异步上屏，必须拷贝一份软件位图持有，原件交给池回收
+            Bitmap kept;
+            try {
+                kept = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+            } catch (Throwable t) {
+                kept = null;
+            }
+            if (kept == null) return;
             synchronized (pendingLock) {
-                if (pendingFrame != null && pendingFrame != bitmap) toRecycle = pendingFrame;
-                pendingFrame = bitmap;
+                if (pendingFrame != null && pendingFrame != kept) toRecycle = pendingFrame;
+                pendingFrame = kept;
                 schedule = !drawScheduled;
                 drawScheduled = true;
             }
