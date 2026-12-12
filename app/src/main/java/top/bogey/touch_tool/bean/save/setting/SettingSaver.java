@@ -101,6 +101,8 @@ public class SettingSaver {
     public final static SettingSave<String> VD_AUTO_LAUNCH_PKG = new SettingSave<>("VD_AUTO_LAUNCH_PKG", "");
     public final static SettingSave<Boolean> VD_KEEP_AWAKE = new SettingSave<>("VD_KEEP_AWAKE", true);
     public final static SettingSave<Boolean> VD_PREVIEW_HQ = new SettingSave<>("VD_PREVIEW_HQ", true);
+    /// 副屏停留时长：建屏后满 N 分钟自动关闭注销（0 = 不关闭）
+    public final static SettingSave<Integer> VD_AUTO_CLOSE_MIN = new SettingSave<>("VD_AUTO_CLOSE_MIN", 0);
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);
     public final static SettingSave<android.graphics.Point> VD_FLOAT_POS = new SettingSave<>("VD_FLOAT_POS", new android.graphics.Point(0, 0));

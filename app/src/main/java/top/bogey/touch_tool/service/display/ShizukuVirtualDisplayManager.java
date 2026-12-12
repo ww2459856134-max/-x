@@ -112,6 +112,42 @@ public class ShizukuVirtualDisplayManager {
         }
     }
 
+    /** 副屏自动关闭定时任务（键 displayId），随 closeDisplay 取消。 */
+    private static final Map<Integer, Runnable> AUTO_CLOSE_TASKS = new LinkedHashMap<>();
+
+    /** 副屏停留时长：按设置分钟数倒计时自动关闭（0 = 不关闭）。 */
+    public static void scheduleAutoClose(int displayId) {
+        cancelAutoClose(displayId);
+        int minutes = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_AUTO_CLOSE_MIN.get();
+        if (minutes <= 0) return;
+        Runnable task = () -> {
+            synchronized (AUTO_CLOSE_TASKS) {
+                AUTO_CLOSE_TASKS.remove(displayId);
+            }
+            if (getSession(displayId) == null) return;
+            log("副屏 #" + displayId + " 停留时长已到（" + minutes + " 分钟），自动关闭");
+            closeDisplay(displayId);
+        };
+        synchronized (AUTO_CLOSE_TASKS) {
+            AUTO_CLOSE_TASKS.put(displayId, task);
+        }
+        MAIN.postDelayed(task, minutes * 60_000L);
+    }
+
+    /** 取消指定副屏的自动关闭倒计时。 */
+    public static void cancelAutoClose(int displayId) {
+        Runnable task;
+        synchronized (AUTO_CLOSE_TASKS) {
+            task = AUTO_CLOSE_TASKS.remove(displayId);
+        }
+        if (task != null) MAIN.removeCallbacks(task);
+    }
+
+    /** 设置变更/进程重启后对现存所有副屏重新安排自动关闭。 */
+    public static void scheduleAllAutoClose() {
+        for (Session session : listSessions()) scheduleAutoClose(session.displayId);
+    }
+
     public interface Callback<T> {
         void onResult(T value, String error);
     }
@@ -307,6 +343,7 @@ public class ShizukuVirtualDisplayManager {
             SESSIONS.put(displayId, session);
         }
         notifySessionsChanged();
+        scheduleAutoClose(displayId);
         return displayId;
     }
 
@@ -428,6 +465,7 @@ public class ShizukuVirtualDisplayManager {
             session = SESSIONS.remove(displayId);
         }
         if (session == null) return;
+        cancelAutoClose(displayId);
         try {
             session.mirror.setFrameListener(null);
             session.mirror.stop();
