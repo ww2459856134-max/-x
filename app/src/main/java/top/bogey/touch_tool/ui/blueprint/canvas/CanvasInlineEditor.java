@@ -799,7 +799,15 @@ public final class CanvasInlineEditor {
                 }
                 FrameLayout frameLayout = this.parentContainer;
                 if (frameLayout != null) {
-                    frameLayout.removeView(inlineEditText);
+                    // 页面销毁时本方法由 BlueprintCanvasView.onDetachedFromWindow 触发，
+                    // 此时 ViewGroup.dispatchDetachedFromWindow 正在遍历 children；
+                    // 若此刻 removeView 会让数组移位产生 null 槽位导致 NPE。
+                    // 已在 detach 流程中则只清引用不动视图树，容器销毁时自然回收。
+                    if (frameLayout.isAttachedToWindow()
+                            && inlineEditText.getParent() == frameLayout
+                            && inlineEditText.getWindowToken() != null) {
+                        frameLayout.removeView(inlineEditText);
+                    }
                 }
                 this.editText = null;
                 this.parentContainer = null;
