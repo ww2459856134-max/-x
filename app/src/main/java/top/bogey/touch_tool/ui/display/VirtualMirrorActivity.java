@@ -150,7 +150,6 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         // 副屏没有系统桌面（MIUI 桌面单实例钉死主屏），系统 HOME 在副屏上无效——
         // 「主页」改为打开自家副屏桌面（应用图标网格，点图标在本屏打开应用）
         findViewById(R.id.btnHome).setOnClickListener(v -> openVdHome());
-        findViewById(R.id.btnRecents).setOnClickListener(v -> pressKey(187)); // KEYCODE_APP_SWITCH
         // 监听输入法可见性：弹键盘修复后用它在主屏侧判断是否弹出来了
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
             imeVisible = insets.isVisible(android.view.WindowInsets.Type.ime());
