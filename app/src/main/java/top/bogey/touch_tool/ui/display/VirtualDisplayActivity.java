@@ -42,6 +42,35 @@ public class VirtualDisplayActivity extends AppCompatActivity {
 
         com.google.android.material.appbar.MaterialToolbar toolBar = findViewById(R.id.toolBar);
         toolBar.setNavigationOnClickListener(v -> finish());
+        // 维护工具收进右上角菜单：刷新常驻图标，其余进 ⋮ 溢出列表
+        toolBar.inflateMenu(R.menu.menu_virtual_display);
+        toolBar.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_refresh) {
+                refresh();
+            } else if (id == R.id.action_save_preset) {
+                savePreset();
+            } else if (id == R.id.action_apply_preset) {
+                applyPreset();
+            } else if (id == R.id.action_probe_windows) {
+                toast(top.bogey.touch_tool.service.display.NodeVisibilityProbe.run());
+            } else if (id == R.id.action_inject_diag) {
+                ShizukuVirtualDisplayManager.async(this, (text, error) -> {
+                    if (error != null) {
+                        toast("诊断失败：" + error);
+                        return;
+                    }
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setTitle("注入链路诊断")
+                            .setMessage(text)
+                            .setPositiveButton("好", null)
+                            .show();
+                }, ShizukuVirtualDisplayManager::diagnoseInjection);
+            } else if (id == R.id.action_close_all) {
+                closeAll();
+            }
+            return true;
+        });
 
         sessionBox = findViewById(R.id.sessionBox);
         txtQuota = findViewById(R.id.txtQuota);
@@ -93,25 +122,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             });
             menu.show();
         });
-        findViewById(R.id.btnRefresh).setOnClickListener(v -> refresh());
         findViewById(R.id.btnMirror).setOnClickListener(v ->
                 startActivity(new android.content.Intent(this, VirtualMirrorActivity.class)));
-        findViewById(R.id.btnProbeWindows).setOnClickListener(v -> {
-            String result = top.bogey.touch_tool.service.display.NodeVisibilityProbe.run();
-            toast(result);
-        });
-        findViewById(R.id.btnInjectDiag).setOnClickListener(v ->
-                ShizukuVirtualDisplayManager.async(this, (text, error) -> {
-                    if (error != null) {
-                        toast("诊断失败：" + error);
-                        return;
-                    }
-                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setTitle("注入链路诊断")
-                            .setMessage(text)
-                            .setPositiveButton("好", null)
-                            .show();
-                }, ShizukuVirtualDisplayManager::diagnoseInjection));
         com.google.android.material.materialswitch.MaterialSwitch publicSwitch = findViewById(R.id.switchPublic);
         publicSwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PUBLIC.get());
         publicSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
@@ -130,16 +142,11 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         });
         findViewById(R.id.btnAutoLaunchApp).setOnClickListener(v -> pickAutoLaunchApp());
         updateAutoLaunchLabel();
-
         // 息屏挂机开关：熄屏时前台服务持有唤醒锁，保副屏合成与任务执行
         com.google.android.material.materialswitch.MaterialSwitch awakeSwitch = findViewById(R.id.switchKeepAwake);
         awakeSwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_KEEP_AWAKE.get());
         awakeSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
                 top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_KEEP_AWAKE.set(isChecked));
-
-        findViewById(R.id.btnSavePreset).setOnClickListener(v -> savePreset());
-        findViewById(R.id.btnApplyPreset).setOnClickListener(v -> applyPreset());
-        findViewById(R.id.btnCloseAll).setOnClickListener(v -> closeAll());
 
         refresh();
     }
