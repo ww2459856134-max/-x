@@ -459,9 +459,21 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             if (d != null) rot = d.getRotation() * 90;
         } catch (Throwable ignored) {
         }
-        statusView.setText("display #" + attachedDisplayId + "　" + displayWidth + "×" + displayHeight
-                + " rot" + rot
-                + "　" + (directRender ? "直渲 " : "") + fps + " fps");
+        // 常规状态行不再显示（display #/分辨率/rot/fps 全部隐藏）；
+        // 只保留建屏中/等待画面/失败三类关键提示，出画面后自动清掉
+        String cur = String.valueOf(statusView.getText());
+        boolean transientMsg = cur.startsWith("正在") || cur.startsWith("已附着");
+        boolean errorMsg = cur.startsWith("失败");
+        if (errorMsg) {
+            statusView.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (transientMsg && fps <= 0) {
+            statusView.setVisibility(View.VISIBLE);
+            return;
+        }
+        statusView.setText("");
+        statusView.setVisibility(View.GONE);
     }
 
     /** IME 诊断变化时立即刷新状态栏（300ms 节流，秒级心跳兜底）。 */
