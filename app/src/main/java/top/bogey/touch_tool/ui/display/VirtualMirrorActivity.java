@@ -441,15 +441,34 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         if (displayId > 0) {
             // 附着到管理页里已经建好的会话
             ShizukuVirtualDisplayManager.Session existing = ShizukuVirtualDisplayManager.getSession(displayId);
+            // 守护模式：进程被杀重启后 displayId 会变，按尺寸兜底找守护恢复出来的新屏，
+            // 避免预览页自己再建一块重复屏
+            if (existing == null) {
+                java.util.List<ShizukuVirtualDisplayManager.Session> alive = ShizukuVirtualDisplayManager.listSessions();
+                if (alive.size() == 1) {
+                    existing = alive.get(0);
+                } else {
+                    for (ShizukuVirtualDisplayManager.Session s : alive) {
+                        if (s.width == displayWidth && s.height == displayHeight) {
+                            existing = s;
+                            break;
+                        }
+                    }
+                }
+                if (existing != null) {
+                    attachedDisplayId = existing.displayId;
+                    Toast.makeText(this, "副屏已由守护模式重建，预览已切换到 #" + existing.displayId, Toast.LENGTH_LONG).show();
+                }
+            }
             if (existing != null) {
                 session = existing.mirror;
-                attachedDisplayId = displayId;
+                attachedDisplayId = existing.displayId;
                 displayWidth = existing.width;
                 displayHeight = existing.height;
                 // 管理页为了缩略图把帧率压到 1fps，进预览要调回来（高清档=120fps）
                 session.setFrameListener(frameListener);
                 setupPreviewBuffer();
-                statusView.setText("已附着副屏 #" + displayId + "，等待画面…");
+                statusView.setText("已附着副屏 #" + existing.displayId + "，等待画面…");
                 startImeWatch();
                 updateStatusText();
                 // 会话已附着、displayWidth 已是真实分辨率：同步直渲 buffer 并切直渲

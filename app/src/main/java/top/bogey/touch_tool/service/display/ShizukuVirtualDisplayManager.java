@@ -287,6 +287,7 @@ public class ShizukuVirtualDisplayManager {
 
         /** 热调分辨率成功后同步元数据，触摸映射/画面比例随之更新。 */
         public void updateSize(int w, int h) {
+            snapshotUpdateSize(this.width, this.height, this.dpi, w, h);
             this.width = w;
             this.height = h;
         }
@@ -401,6 +402,215 @@ public class ShizukuVirtualDisplayManager {
         }
     }
 
+    // ==================== 副屏守护模式：配置快照 + 进程被杀自动恢复 ====================
+    // ROM 会周期性清理后台/无障碍进程（此前多份录屏已确认），进程一死 SESSIONS 内存表清空、
+    // 副屏「凭空消失」。守护模式在建屏/启动应用时把配置持久化到 MMKV，服务重连后据此自动重建。
+
+    /** 单条副屏快照。 */
+    public static final class Snapshot {
+        public int w, h;
+        public final int dpi;
+        public String pkg;
+
+        Snapshot(int w, int h, int dpi, String pkg) {
+            this.w = w;
+            this.h = h;
+            this.dpi = dpi;
+            this.pkg = pkg == null ? "" : pkg;
+        }
+    }
+
+    private static final Object SNAPSHOT_LOCK = new Object();
+    /** 最近一次自动恢复时间：30 秒内不重复触发，防服务抖动时连环建屏。 */
+    private static volatile long lastRecoverMs = 0L;
+
+    private static List<Snapshot> loadSnapshots() {
+        List<Snapshot> list = new ArrayList<>();
+        String json = SettingSaver.VD_SNAPSHOT.get();
+        if (json == null || json.isEmpty()) return list;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.getJSONObject(i);
+                list.add(new Snapshot(o.getInt("w"), o.getInt("h"), o.getInt("dpi"), o.optString("pkg", "")));
+            }
+        } catch (Throwable throwable) {
+            AppLog.e(throwable);
+        }
+        return list;
+    }
+
+    private static void saveSnapshots(List<Snapshot> list) {
+        synchronized (SNAPSHOT_LOCK) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (Snapshot s : list) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("w", s.w);
+                    o.put("h", s.h);
+                    o.put("dpi", s.dpi);
+                    if (s.pkg != null && !s.pkg.isEmpty()) o.put("pkg", s.pkg);
+                    arr.put(o);
+                }
+                SettingSaver.VD_SNAPSHOT.set(arr.length() == 0 ? "" : arr.toString());
+            } catch (Throwable throwable) {
+                AppLog.e(throwable);
+            }
+        }
+    }
+
+    /** 建屏成功：把这块屏的配置追加进守护快照。 */
+    private static void snapshotAdd(int w, int h, int dpi) {
+        synchronized (SNAPSHOT_LOCK) {
+            List<Snapshot> list = loadSnapshots();
+            for (Snapshot s : list) {
+                if (s.w == w && s.h == h && s.dpi == dpi) return; // 同配置屏已在快照里
+            }
+            list.add(new Snapshot(w, h, dpi, ""));
+            saveSnapshots(list);
+        }
+    }
+
+    /** 手动关闭副屏：从快照移除同配置条目（守护模式不再恢复它）。 */
+    private static void snapshotRemove(int w, int h, int dpi) {
+        synchronized (SNAPSHOT_LOCK) {
+            List<Snapshot> list = loadSnapshots();
+            boolean changed = false;
+            for (Snapshot s : list) {
+                if (s.w == w && s.h == h && s.dpi == dpi) {
+                    list.remove(s);
+                    changed = true;
+                    break;
+                }
+            }
+            if (changed) saveSnapshots(list);
+        }
+    }
+
+    /** 启动应用成功：把包名写进快照，恢复时据此拉回应用。 */
+    private static void snapshotSetPkg(int w, int h, int dpi, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        synchronized (SNAPSHOT_LOCK) {
+            List<Snapshot> list = loadSnapshots();
+            boolean changed = false;
+            for (Snapshot s : list) {
+                if (s.w == w && s.h == h && s.dpi == dpi && !pkg.equals(s.pkg)) {
+                    s.pkg = pkg;
+                    changed = true;
+                }
+            }
+            if (changed) saveSnapshots(list);
+        }
+    }
+
+    /** 热调分辨率成功：同步快照里的尺寸。 */
+    private static void snapshotUpdateSize(int oldW, int oldH, int dpi, int newW, int newH) {
+        synchronized (SNAPSHOT_LOCK) {
+            List<Snapshot> list = loadSnapshots();
+            for (Snapshot s : list) {
+                if (s.w == oldW && s.h == oldH && s.dpi == dpi) {
+                    s.w = newW;
+                    s.h = newH;
+                    saveSnapshots(list);
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * 守护恢复入口：在无障碍服务每次连上时调用（进程被杀后 sticky 服务重启必经之路）。
+     * 判定为「意外丢失」才恢复：会话表为空（或全部已停止）且快照非空。
+     * 用户手动关闭副屏时快照条目同步删除，此时快照为空不会误恢复。
+     */
+    public static void recoverIfNeeded(String reason) {
+        List<Session> sessions = listSessions();
+        boolean sessionsAlive = false;
+        for (Session s : sessions) {
+            if (s.mirror != null && s.mirror.isRunning()) {
+                sessionsAlive = true;
+                break;
+            }
+        }
+        if (sessionsAlive) return; // 会话都活着，无需恢复
+
+        List<Snapshot> snaps = loadSnapshots();
+        if (snaps.isEmpty()) return; // 没有守护快照（用户没有要恢复的屏，或手动关过）
+
+        if (System.currentTimeMillis() - lastRecoverMs < 30_000L) return; // 防抖
+        lastRecoverMs = System.currentTimeMillis();
+
+        // 进程没死但帧通道全停（Shizuku 掉线连带）：先清掉死会话再按快照重建
+        for (Session s : sessions) closeDisplay(s.displayId);
+
+        final List<Snapshot> snapshotList = new ArrayList<>(snaps);
+        final String trigger = reason;
+        new Thread(() -> {
+            try {
+                if (!ensureShizuku(null)) {
+                    log("副屏守护恢复中止：" + trigger + "，Shizuku 未授权");
+                    return;
+                }
+                // 清理旧进程留下的孤儿虚拟屏（同配置的 shell 虚拟屏），避免任务留在旧屏上拉不回来
+                removeOrphanDisplays(snapshotList);
+                List<Integer> recovered = new ArrayList<>();
+                for (Snapshot snap : snapshotList) {
+                    try {
+                        int id = createDisplay(snap.w + "x" + snap.h + "/" + snap.dpi);
+                        recovered.add(id);
+                        if (snap.pkg != null && !snap.pkg.isEmpty()) {
+                            // 等副屏桌面就绪再拉应用，太早会被系统丢回主屏
+                            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                String err = launchAppReliable(id, snap.pkg);
+                                log("副屏守护：应用拉回 #" + id + " " + snap.pkg + (err == null ? " 成功" : " 失败：" + err));
+                            }, 1000L);
+                        }
+                        log("副屏守护：" + trigger + "，已按快照重建 #" + id + "（" + snap.w + "x" + snap.h + "）");
+                    } catch (Throwable throwable) {
+                        log("副屏守护：重建失败 " + snap.w + "x" + snap.h + "：" + throwable.getMessage());
+                    }
+                }
+                if (!recovered.isEmpty()) notifySessionsChanged();
+            } catch (Throwable throwable) {
+                AppLog.e(throwable);
+            }
+        }, "vd-recover").start();
+    }
+
+    /**
+     * 移除旧进程死亡后遗留的孤儿虚拟屏：dumpsys 找出尺寸与快照一致的非主屏 display，
+     * shell 命令 display remove 逐个清理（命令不存在/失败一律忽略，不影响后续建屏）。
+     */
+    private static void removeOrphanDisplays(List<Snapshot> snaps) {
+        try {
+            String dump = run("dumpsys window displays | grep -E \"Display: mDisplayId=|mDisplayId=\"");
+            if (dump == null || dump.isEmpty()) return;
+            for (String line : dump.split("\n")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("mDisplayId=(\\d+)").matcher(line);
+                if (!m.find()) continue;
+                int id = Integer.parseInt(m.group(1));
+                if (id <= 0) continue; // 主屏不动
+                java.util.regex.Matcher s = java.util.regex.Pattern
+                        .compile("(\\d+)x(\\d+)").matcher(line);
+                if (!s.find()) continue;
+                int w = Integer.parseInt(s.group(1));
+                int h = Integer.parseInt(s.group(2));
+                for (Snapshot snap : snaps) {
+                    if (snap.w == w && snap.h == h) {
+                        try {
+                            run("display remove " + id);
+                            log("副屏守护：清理孤儿屏 #" + id);
+                        } catch (Throwable ignored) {
+                        }
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 该副屏是否是当前任务目标屏 */
     /** 各副屏累计帧数快照：卡片/通知/息屏挂机验证都用它。 */
     public static java.util.Map<Integer, Long> frameCounts() {
@@ -453,6 +663,7 @@ public class ShizukuVirtualDisplayManager {
         synchronized (SESSIONS) {
             SESSIONS.put(displayId, session);
         }
+        snapshotAdd(size[0], size[1], size[2]);
         notifySessionsChanged();
         scheduleAutoClose(displayId);
         return displayId;
@@ -576,6 +787,8 @@ public class ShizukuVirtualDisplayManager {
             session = SESSIONS.remove(displayId);
         }
         if (session == null) return;
+        // 守护快照同步移除：手动关闭/到期关闭/重启重建都不会再被守护恢复
+        snapshotRemove(session.width, session.height, session.dpi);
         cancelAutoClose(displayId);
         try {
             session.mirror.setFrameListener(null);
@@ -619,6 +832,7 @@ public class ShizukuVirtualDisplayManager {
         }
         session.packageName = packageName;
         session.component = component;
+        snapshotSetPkg(session.width, session.height, session.dpi, packageName);
         return null;
     }
 
@@ -637,6 +851,7 @@ public class ShizukuVirtualDisplayManager {
         run("am start --display " + displayId + " -n " + component);
         session.packageName = packageName;
         session.component = component;
+        snapshotSetPkg(session.width, session.height, session.dpi, packageName);
         return null;
     }
 

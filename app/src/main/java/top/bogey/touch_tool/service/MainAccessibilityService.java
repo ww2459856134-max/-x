@@ -185,6 +185,10 @@ public class MainAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         connected.setValue(true);
         setEnabled(SettingSaver.APP_SERVICE.get());
+        // 副屏守护模式：进程被系统杀掉后 sticky 服务重连是恢复的必经之路，
+        // 会话表为空且快照非空时按快照自动重建副屏并拉回应用
+        top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                .recoverIfNeeded("无障碍服务重连");
     }
 
     @Override

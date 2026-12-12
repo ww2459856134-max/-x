@@ -104,6 +104,9 @@ public class SettingSaver {
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);
     public final static SettingSave<android.graphics.Point> VD_FLOAT_POS = new SettingSave<>("VD_FLOAT_POS", new android.graphics.Point(0, 0));
+    /// 副屏守护模式快照：JSON 数组 [{"id":427,"w":900,"h":2160,"dpi":480,"pkg":"..."}]，
+    /// 进程被系统杀掉重启后据此自动重建副屏并拉回应用；用户手动关闭副屏时会同步删除条目
+    public final static SettingSave<String> VD_SNAPSHOT = new SettingSave<>("VD_SNAPSHOT", "");
     /// 虚拟手柄记住的宿主设备 MAC
     public final static SettingSave<String> CONTROLLER_TARGET_MAC = new SettingSave<>("CONTROLLER_TARGET_MAC", "");
     /// 是否每次重置任务运行日志
