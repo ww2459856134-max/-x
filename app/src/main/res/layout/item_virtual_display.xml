@@ -22,8 +22,8 @@
 
             <FrameLayout
                 android:id="@+id/thumbBox"
-                android:layout_width="84dp"
-                android:layout_height="56dp"
+                android:layout_width="112dp"
+                android:layout_height="70dp"
                 android:background="@drawable/bg_vd_preview"
                 android:clickable="true"
                 android:focusable="true">
@@ -81,6 +81,7 @@
                         android:id="@+id/txtRunning"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:ellipsize="end"
                         android:maxLines="1"
                         android:text="未运行应用"
                         android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
