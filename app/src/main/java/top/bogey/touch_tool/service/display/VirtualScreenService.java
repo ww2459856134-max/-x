@@ -36,11 +36,17 @@ public class VirtualScreenService extends Service {
     private PowerManager.WakeLock wakeLock;
     /** 熄屏瞬间的各屏帧数基线，亮屏时对比得出"熄屏期间收到多少帧"——F1 有效性验证 */
     private final java.util.Map<Integer, Long> screenOffFrames = new java.util.LinkedHashMap<>();
+    /** 每 30 秒帧数快照：熄屏瞬间取差值判断"熄屏前副屏是否还在动"，区分真挂机失效与静止画面 */
+    private final java.util.Map<Integer, Long> lastTickFrames = new java.util.LinkedHashMap<>();
+    /** 熄屏前 30 秒内副屏是否有帧（有 → 熄屏后 0 帧才可疑） */
+    private boolean activeBeforeOff = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     /** 常驻通知每 30 秒刷新一次，把每屏累计帧数亮出来（亮屏时肉眼可查挂机状态） */
     private final Runnable frameTicker = new Runnable() {
         @Override
         public void run() {
+            lastTickFrames.clear();
+            lastTickFrames.putAll(ShizukuVirtualDisplayManager.frameCounts());
             updateNotification();
             mainHandler.postDelayed(this, 30000L);
         }
@@ -67,6 +73,13 @@ public class VirtualScreenService extends Service {
         if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_KEEP_AWAKE.get()
                 || ShizukuVirtualDisplayManager.listSessions().isEmpty()) return;
         if (wakeLock != null) wakeLock.acquire(4 * 3600_000L); // 上限 4 小时防漏电
+        // 熄屏前 30 秒内有没有帧：有 → 副屏正在动，熄屏后 0 帧才可疑；没有 → 静止画面本来就 0 帧
+        activeBeforeOff = false;
+        for (java.util.Map.Entry<Integer, Long> entry : ShizukuVirtualDisplayManager.frameCounts().entrySet()) {
+            Long base = lastTickFrames.get(entry.getKey());
+            long recent = entry.getValue() - (base == null ? 0L : base);
+            if (recent > 0) activeBeforeOff = true;
+        }
         screenOffFrames.clear();
         screenOffFrames.putAll(ShizukuVirtualDisplayManager.frameCounts());
     }
@@ -83,9 +96,19 @@ public class VirtualScreenService extends Service {
             diff.append(diff.length() == 0 ? "" : "、").append("#").append(entry.getKey()).append(" +").append(delta);
         }
         screenOffFrames.clear();
-        android.widget.Toast.makeText(this,
-                "熄屏期间副屏" + (anyFrame ? "持续出帧 ✓ " : "未出帧 ✗（挂机可能不可用，请反馈机型）") + diff,
-                android.widget.Toast.LENGTH_LONG).show();
+        String device = Build.MANUFACTURER + " " + Build.MODEL;
+        String verdict;
+        if (anyFrame) {
+            verdict = "熄屏期间副屏持续出帧 ✓ ";
+        } else if (!activeBeforeOff) {
+            // 熄屏前 30 秒就没帧 → 静止画面无需刷新，0 帧属正常，不制造恐慌
+            verdict = "熄屏期间副屏静止（0 帧，静止画面无需刷新，属正常）";
+        } else {
+            // 熄屏前在动、熄屏后停了 → 合成被系统冻结，给机型和自救建议
+            verdict = "熄屏期间未出帧 ✗（熄屏前还在动，熄屏后合成停了——挂机被系统冻结，"
+                    + "建议：电池优化加白名单/近期任务里锁定本应用）[" + device + "]";
+        }
+        android.widget.Toast.makeText(this, verdict + diff, android.widget.Toast.LENGTH_LONG).show();
     }
 
     public static void ensureRunning(Context context) {
