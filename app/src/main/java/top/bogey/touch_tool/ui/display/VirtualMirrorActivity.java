@@ -64,9 +64,6 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     private long lastA11yHintMs = 0L;
     // 最近一次副屏触摸时间：输入框兜底检测的触发门槛（主动收键盘不算副屏触摸）
     private volatile long lastTouchMs = 0L;
-    // 副屏窗口连续不可见计数与上次无障碍重启时间：自动重启无障碍服务的门槛
-    private int windowlessStreak = 0;
-    private volatile long lastA11yRestartMs = 0L;
     private int rescueFails = 0;
     private volatile boolean imeWatchRunning = false;
     private volatile boolean watchStopped = false;
@@ -874,30 +871,9 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 // 跳过遍历只做窗口诊断，把每秒几百次 IPC 省下来
                 boolean recentTouch = System.currentTimeMillis() - lastTouchMs <= 12000L;
                 findFocusedEditableNode(displayId, diag, recentTouch);
-                // 副屏窗口数 0：服务开启后才建的虚拟屏进不了窗口缓存（ROM 已知行为），
-                // 连续 3 轮仍如此就自动重启无障碍服务重建缓存
-                if (diag.indexOf("窗0") >= 0) {
-                    windowlessStreak++;
-                    if (windowlessStreak >= 3 && System.currentTimeMillis() - lastA11yRestartMs > 30000L) {
-                        windowlessStreak = 0;
-                        lastA11yRestartMs = System.currentTimeMillis();
-                        mainHandler.post(() -> Toast.makeText(this, "无障碍看不到副屏窗口，正在重启无障碍服务…", Toast.LENGTH_SHORT).show());
-                        String err = ShizukuVirtualDisplayManager.restartAccessibilityService();
-                        if (err != null) {
-                            final String msg = err;
-                            mainHandler.post(() -> Toast.makeText(this,
-                                    "重启无障碍失败：" + msg + "；请到系统设置手动关闭再开启无障碍", Toast.LENGTH_LONG).show());
-                        }
-                        // 服务重启 + 窗口缓存重建需要几秒
-                        try {
-                            Thread.sleep(5000L);
-                        } catch (InterruptedException ignored) {
-                        }
-                        continue;
-                    }
-                } else {
-                    windowlessStreak = 0;
-                }
+                // 「窗0」（副屏窗口进不了 ROM 窗口缓存）只做诊断显示，不再主动重启无障碍服务——
+                // 重启服务（settings 置空再写回）在 MIUI 上会连带杀掉宿主进程，导致无障碍掉线+副屏全灭；
+                // 预览页存活期间反复检测到窗0时会形成自杀循环，每半分钟全灭一次。守护模式负责掉线后恢复。
                 // 只显示状态，不再自动修复——自动重启输入法+重放点击会在用户不需要键盘时
                 // 把键盘拉起来（点副屏任意位置 12 秒内都可能误触发）。键盘修复只走手动「弹键盘」按钮
                 mainHandler.post(this::refreshStatusNow);
