@@ -172,17 +172,43 @@ public class NodeInfo extends SimpleNodeInfo implements ITreeNodeData {
 
     public static List<NodeInfo> getWindows() {
         List<NodeInfo> rootNodes = new ArrayList<>();
+        // 任务目标屏路由：设置了虚拟副屏目标时识别该屏的窗口（API 30+ 才有跨屏窗口 API），
+        // 目标屏取不到窗口（如副屏已关闭）时回退主屏，避免任务整体失效
+        int target = top.bogey.touch_tool.bean.save.setting.SettingSaver.TARGET_DISPLAY_ID.get();
+        if (target > 0 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            List<NodeInfo> routed = getWindows(target);
+            if (!routed.isEmpty()) return routed;
+            top.bogey.touch_tool.utils.AppLog.add("控件识别", "目标副屏", "displayId=" + target + " 无窗口，回退主屏识别");
+        }
         for (AccessibilityNodeInfo window : AppUtil.getWindows(MainApplication.getInstance().getService())) {
             rootNodes.add(new NodeInfo(window));
         }
         return rootNodes;
     }
 
-    // displayId > 0 时只取指定虚拟屏的窗口；0 表示全部屏幕
+    /**
+     * 按屏幕取窗口根节点。displayId=0 表示主屏。
+     * 无障碍的 getWindows() 只给主屏，跨屏要用 getWindowsOnAllDisplays()。
+     */
     public static List<NodeInfo> getWindows(int displayId) {
         List<NodeInfo> rootNodes = new ArrayList<>();
-        for (AccessibilityNodeInfo window : AppUtil.getWindows(MainApplication.getInstance().getService(), displayId)) {
-            rootNodes.add(new NodeInfo(window));
+        MainAccessibilityService service = MainApplication.getInstance().getService();
+        if (service == null) return rootNodes;
+        try {
+            android.util.SparseArray<List<android.view.accessibility.AccessibilityWindowInfo>> all = service.getWindowsOnAllDisplays();
+            if (all == null) return rootNodes;
+            for (int i = 0; i < all.size(); i++) {
+                int id = all.keyAt(i);
+                if (displayId > 0 && id != displayId) continue;
+                List<android.view.accessibility.AccessibilityWindowInfo> windows = all.valueAt(i);
+                if (windows == null) continue;
+                for (android.view.accessibility.AccessibilityWindowInfo window : windows) {
+                    AccessibilityNodeInfo root = window.getRoot();
+                    if (root != null) rootNodes.add(new NodeInfo(root));
+                }
+            }
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
         }
         return rootNodes;
     }
