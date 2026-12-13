@@ -244,7 +244,9 @@ public class MirrorDisplaySession {
                     if (auxScaled == null || auxScaled.isRecycled() || auxScaledSrc != lastFrameCache) {
                         Bitmap scaled = scaledSnapshot(lastFrameCache, 480);
                         if (scaled != null) {
-                            if (auxScaled != null && !auxScaled.isRecycled()) auxScaled.recycle();
+                            // 换新不回收旧 auxScaled：它可能正被管理页 ImageView 绘制中，
+                            // 后台线程回收会撞上 UI 线程 drawBitmap → 'trying to use a
+                            // recycled bitmap'（崩溃实录 261213_2058）。0.5MB 小图交给 GC
                             auxScaled = scaled;
                             auxScaledSrc = lastFrameCache;
                         }
@@ -626,9 +628,9 @@ public class MirrorDisplaySession {
 
     public void stop() {
         running = false;
-        // 释放会话持有的缓存帧（旧缩略图/缓存帧归会话管理，UI 侧不回收）
+        // lastFrameCache 只在会话内部流转（帧线程+拷贝），可安全回收；
+        // auxScaled 可能正被管理页 ImageView 绘制，绝不能在这里回收（交给 GC）
         try {
-            if (auxScaled != null && !auxScaled.isRecycled()) auxScaled.recycle();
             if (lastFrameCache != null && !lastFrameCache.isRecycled()) lastFrameCache.recycle();
         } catch (Throwable ignored) {
         }
