@@ -63,6 +63,7 @@ public final class ActionRecommend {
         put(ActionType.WAIT_IF_LOGIC, ActionType.FIND_NODE, ActionType.NODE_TOUCH, ActionType.DELAY);
         put(ActionType.SWITCH_LOGIC, ActionType.DELAY, ActionType.FIND_NODE, ActionType.SET_VARIABLE);
         put(ActionType.CHOICE_LOGIC, ActionType.DELAY, ActionType.FIND_NODE);
+        put(ActionType.BRANCH_REDIRECT, ActionType.DELAY, ActionType.SET_VARIABLE, ActionType.EXECUTE_TASK, ActionType.STOP_TASK);
         put(ActionType.FOR_LOGIC, ActionType.FIND_NODE, ActionType.DELAY, ActionType.SET_VARIABLE, ActionType.LIST_GET);
         put(ActionType.WHILE_LOGIC, ActionType.FIND_NODE, ActionType.DELAY, ActionType.SET_VARIABLE);
         put(ActionType.SEQUENCE_LOGIC, ActionType.FIND_NODE, ActionType.DELAY, ActionType.NODE_TOUCH);

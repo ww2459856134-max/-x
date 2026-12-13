@@ -45,7 +45,8 @@ public class ActionMap {
                     ActionType.PARALLEL_LOGIC,
                     ActionType.TRY_CATCH_LOGIC,
                     ActionType.SWITCH_LOGIC,
-                    ActionType.CHOICE_LOGIC
+                    ActionType.CHOICE_LOGIC,
+                    ActionType.BRANCH_REDIRECT
             ));
 
             case NORMAL -> list.addAll(Arrays.asList(
