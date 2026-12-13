@@ -28,6 +28,7 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinSubType;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinType;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinValueArea;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_application.PinApplication;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinBranchExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinIconExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinStringExecute;
@@ -73,6 +74,7 @@ import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetApp;
 import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetApps;
 import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetArea;
 import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetBoolean;
+import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetBranchExecute;
 import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetColor;
 import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetExecute;
 import top.bogey.touch_tool.ui.blueprint.pin_widget.PinWidgetImage;
@@ -89,6 +91,7 @@ public class PinInfo {
     private final static PinInfo EXECUTE_INFO = new PinInfo(PinType.EXECUTE, PinSubType.NORMAL, PinExecute.class, ExecutePinSlotView.class, 0, com.google.android.material.R.attr.colorPrimaryVariant, 0, null, false, false);
     private final static PinInfo ICON_EXECUTE_INFO = new PinInfo(PinType.EXECUTE, PinSubType.WITH_ICON, PinIconExecute.class, ExecutePinSlotView.class, 0, com.google.android.material.R.attr.colorPrimaryVariant, 0, PinWidgetExecute.class, false, false);
     private final static PinInfo STRING_EXECUTE_INFO = new PinInfo(PinType.EXECUTE, PinSubType.WITH_STRING, PinStringExecute.class, ExecutePinSlotView.class, 0, com.google.android.material.R.attr.colorPrimaryVariant, 0, PinWidgetExecute.class, false, false);
+    private final static PinInfo BRANCH_EXECUTE_INFO = new PinInfo(PinType.EXECUTE, PinSubType.BRANCH, PinBranchExecute.class, ExecutePinSlotView.class, 0, com.google.android.material.R.attr.colorPrimaryVariant, 0, PinWidgetBranchExecute.class, false, false);
 
     private final static PinInfo ADD_INFO = new PinInfo(PinType.ADD, PinSubType.NORMAL, PinAdd.class, NormalPinSlotView.class, 0, com.google.android.material.R.attr.colorSurfaceVariant, 0, PinWidgetAdd.class, false, false);
 
@@ -153,6 +156,7 @@ public class PinInfo {
                     case NORMAL -> info = EXECUTE_INFO;
                     case WITH_ICON -> info = ICON_EXECUTE_INFO;
                     case WITH_STRING -> info = STRING_EXECUTE_INFO;
+                    case BRANCH -> info = BRANCH_EXECUTE_INFO;
                 }
             }
             case ADD -> info = ADD_INFO;

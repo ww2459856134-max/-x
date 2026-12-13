@@ -37,6 +37,7 @@ public enum ActionType {
     WAIT_IF_LOGIC,
     SWITCH_LOGIC,
     CHOICE_LOGIC,
+    BRANCH_REDIRECT,
     FOR_LOGIC,
     WHILE_LOGIC,
     SEQUENCE_LOGIC,

@@ -124,6 +124,32 @@
     <string name="choice_action_default">默认</string>
     <string name="choice_action_timeout">超时(ms)</string>
 
+    <string name="branch_action">分流跳转</string>
+    <string name="branch_action_desc">逐条识别屏幕条件，命中即走对应分支出线</string>
+    <string name="branch_action_add">添加分支</string>
+    <string name="branch_action_no_match">未命中</string>
+    <string name="branch_rule_edit">编辑条件</string>
+    <string name="branch_rule_type">触发条件</string>
+    <string name="branch_rule_not">未匹配到（取反）</string>
+    <string name="branch_rule_text">文本内容</string>
+    <string name="branch_rule_id">控件 ID</string>
+    <string name="branch_rule_path">控件路径</string>
+    <string name="branch_rule_pick_node">选择控件</string>
+    <string name="branch_rule_pick_image">选取图片</string>
+    <string name="branch_rule_pick_color">选取颜色</string>
+    <string name="branch_rule_variable">变量名</string>
+    <string name="branch_rule_similarity">相似度(%)</string>
+    <string name="branch_rule_area">识别区域</string>
+    <string name="branch_rule_area_full">全屏</string>
+    <string name="branch_rule_pick_area">选取区域</string>
+    <string name="branch_rule_clear_area">清除</string>
+    <string name="branch_rule_index">第几个(0=第一个)</string>
+    <string name="branch_rule_timeout">匹配超时(ms)</string>
+    <string name="branch_rule_click">点击后跳转</string>
+    <string name="branch_rule_offset_x">点击偏移X</string>
+    <string name="branch_rule_offset_y">点击偏移Y</string>
+    <string name="branch_rule_result_var">结果变量名(写是否命中)</string>
+
     <string name="for_loop_action">循环执行…次</string>
     <string name="for_loop_action_desc">循环多次执行节点</string>
     <string name="for_loop_action_help">从开始值执行，当前值每次执行后增加步长量，直到当前值大于结束值</string>

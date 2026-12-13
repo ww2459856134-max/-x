@@ -28,6 +28,6 @@ public enum PinSubType {
     FILE_PATH,
     DIR_PATH,
 
-    // 其他：带图标，带文字
-    WITH_ICON, WITH_STRING
+    // 其他：带图标，带文字，分流跳转分支
+    WITH_ICON, WITH_STRING, BRANCH
 }

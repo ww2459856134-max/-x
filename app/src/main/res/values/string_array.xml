@@ -28,6 +28,16 @@
         <item>变量</item>
     </string-array>
 
+    <string-array name="branch_rule_type">
+        <item>包含图片</item>
+        <item>包含控件(文本)</item>
+        <item>包含控件(ID)</item>
+        <item>包含控件(路径)</item>
+        <item>包含颜色</item>
+        <item>包含文字(OCR)</item>
+        <item>变量为真</item>
+    </string-array>
+
     <string-array name="pin_simple_type">
         <item>单独</item>
         <item>列表</item>
