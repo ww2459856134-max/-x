@@ -40,7 +40,9 @@ import kotlin.ranges.RangesKt;
 import kotlin.text.StringsKt;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
+import top.bogey.touch_tool.bean.action.logic.BranchRule;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBase;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinBranchExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_application.PinApplication;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinIconExecute;
@@ -273,6 +275,10 @@ public final class BlueprintRenderer {
             try {
                 iArr3[PinWidgetKind.VALUE_AREA.ordinal()] = 13;
             } catch (NoSuchFieldError unused27) {
+            }
+            try {
+                iArr3[PinWidgetKind.BRANCH_RULE.ordinal()] = 14;
+            } catch (NoSuchFieldError unused28) {
             }
             $EnumSwitchMapping$2 = iArr3;
             int[] iArr4 = new int[SlotShape.values().length];
@@ -3111,6 +3117,31 @@ public final class BlueprintRenderer {
                 break;
             case 13:
                 drawValueAreaWidget(canvas, pinNode, gridSize, boxF, cardBgColor, isEditingPin);
+                break;
+            case 14:
+                z = isEditingPin && this.activeEditSubField == 0;
+                float fBranchRadius = Math.min(this.tempRectF2.height() * 0.5f, gridSize * 0.9f);
+                Paint paintBranch = this.palette.strokePaint;
+                paintBranch.setColor(z ? this.palette.colorPrimary : this.palette.colorOutline);
+                if (z) {
+                    f = gridSize * 0.14f;
+                }
+                paintBranch.setStrokeWidth(f);
+                canvas.drawRoundRect(this.tempRectF2, fBranchRadius, fBranchRadius, paintBranch);
+                PinBranchExecute branchExecute = (PinBranchExecute) pinNode.pin.getValue();
+                BranchRule branchRule = branchExecute != null ? branchExecute.getRule() : null;
+                PinImage branchImage = branchRule != null && branchRule.type == BranchRule.TYPE_IMAGE && branchRule.image.hasImageData() ? branchRule.image : null;
+                pinImageBitmap = branchImage != null ? this.bitmapCache.getPinImageBitmap(pinNode.pinId + ":" + branchImage.getContentVersion(), branchImage, new BlueprintRenderer$$ExternalSyntheticLambda23(this, this.activeBitmapRequestCardId)) : null;
+                float fBranchPad = 0.35f * gridSize;
+                float fBranchX = this.tempRectF2.left + fBranchPad;
+                if (pinImageBitmap != null && !pinImageBitmap.isRecycled()) {
+                    float fBranchThumb = Math.min(this.tempRectF2.height() - (gridSize * 0.3f), 1.4f * gridSize);
+                    float fBranchHalf = 0.5f * fBranchThumb;
+                    this.tempRectF3.set(fBranchX, this.tempRectF2.centerY() - fBranchHalf, fBranchX + fBranchThumb, this.tempRectF2.centerY() + fBranchHalf);
+                    drawBitmapFitInside(canvas, pinImageBitmap, this.tempRectF3, 0.0f);
+                    fBranchX += fBranchThumb + (gridSize * 0.25f);
+                }
+                drawTextInBox(canvas, pinNode.ellipsizedSummary, fBranchX, this.tempRectF2.right - fBranchPad, this.tempRectF2.centerY(), gridSize * 0.95f, this.palette.colorOnSurface);
                 break;
             default:
                 z = isEditingPin && this.activeEditSubField == 0;
