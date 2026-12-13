@@ -25,7 +25,8 @@ public enum PinWidgetKind {
     APPS,
     EXECUTE_STRING,
     EXECUTE_ICON,
-    CUSTOM_PIN;
+    CUSTOM_PIN,
+    BRANCH_RULE;
 
     static final /* synthetic */ EnumEntries $ENTRIES = EnumEntriesKt.enumEntries(values());
 

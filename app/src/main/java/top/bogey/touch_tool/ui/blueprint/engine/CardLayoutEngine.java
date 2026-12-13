@@ -25,6 +25,7 @@ import top.bogey.touch_tool.bean.action.task.CustomStartAction;
 import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinAdd;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBase;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinBranchExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBoolean;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinMap;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
@@ -847,7 +848,7 @@ public final class CardLayoutEngine {
         if (!pin.isOut() && pin.isLinked()) {
             return PinWidgetKind.NONE;
         }
-        if (pin.isOut() && !(pin instanceof AlwaysShowPin)) {
+        if (pin.isOut() && !(pin instanceof AlwaysShowPin) && !(base instanceof PinBranchExecute)) {
             return PinWidgetKind.NONE;
         }
         if (base == null) {
@@ -888,6 +889,9 @@ public final class CardLayoutEngine {
         }
         if (base instanceof PinApplications) {
             return PinWidgetKind.APPS;
+        }
+        if (base instanceof PinBranchExecute) {
+            return PinWidgetKind.BRANCH_RULE;
         }
         if (base instanceof PinIconExecute) {
             return PinWidgetKind.EXECUTE_ICON;
@@ -1011,6 +1015,11 @@ public final class CardLayoutEngine {
             PinApplications pinApplications = (PinApplications) base;
             node.summary = pinApplications.isEmpty() ? resolver.getAppEmptyText() : String.valueOf(pinApplications.size());
             node.hasPickerIcon = true;
+            node.hasValueHighlight = true;
+            return;
+        }
+        if (base instanceof PinBranchExecute) {
+            node.summary = truncate(((PinBranchExecute) base).getRule().toString(), 22);
             node.hasValueHighlight = true;
             return;
         }

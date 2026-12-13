@@ -72,6 +72,7 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinSubType;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinType;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_application.PinApplication;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinBranchExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinIconExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_list.PinApplications;
@@ -116,6 +117,7 @@ import top.bogey.touch_tool.ui.blueprint.selecter.multi_select.MultiSelectDialog
 import top.bogey.touch_tool.ui.blueprint.selecter.select_action.SelectActionByAllActionDialog;
 import top.bogey.touch_tool.ui.blueprint.selecter.select_action.SelectActionByCustomActionDialog;
 import top.bogey.touch_tool.ui.blueprint.selecter.select_app.SelectAppDialog;
+import top.bogey.touch_tool.ui.blueprint.pin_widget.BranchRuleEditDialog;
 import top.bogey.touch_tool.ui.blueprint.selecter.select_icon.SelectIconDialog;
 import top.bogey.touch_tool.ui.custom.TouchPathView;
 import top.bogey.touch_tool.utils.AppUtil;
@@ -297,6 +299,10 @@ public final class PinActionDispatcher {
             try {
                 iArr3[PinWidgetKind.VALUE_AREA.ordinal()] = 16;
             } catch (NoSuchFieldError unused38) {
+            }
+            try {
+                iArr3[PinWidgetKind.BRANCH_RULE.ordinal()] = 17;
+            } catch (NoSuchFieldError unused39) {
             }
             $EnumSwitchMapping$2 = iArr3;
             int[] iArr4 = new int[CardLayoutEngine.ValueAreaSubRegion.values().length];
@@ -908,6 +914,18 @@ public final class PinActionDispatcher {
                         startInlineEdit(card, pinNode, this.scene.isValueAreaLocked(pinNode.pin) ? 1 : 2);
                     }
                 }
+                return;
+            case 17:
+                PinBranchExecute branchExecute = (PinBranchExecute) pin.getValue();
+                if (branchExecute == null) {
+                    return;
+                }
+                new BranchRuleEditDialog(context, branchExecute.getRule(), rule -> {
+                    if (rule == null) return;
+                    branchExecute.setRule(rule);
+                    pin.notifyValueUpdated(currentTask);
+                    this.onRefreshCard.invoke(card.actionId);
+                });
                 return;
             default:
                 openInlinePopup$default(this, card, pinNode, currentTask, false, 8, null);
