@@ -155,6 +155,8 @@ public class ShizukuVirtualDisplayManager {
     private static volatile Thread guardThread;
     /** 各副屏连续「应用不在任何前台」计数：连续 2 轮（约 6 秒）才搬回，防主屏应用启动过渡瞬间误判。 */
     private static final Map<Integer, Integer> guardMissCounts = new LinkedHashMap<>();
+    /** 搬回失败后的重试冷却：同一副屏 30 秒内不反复重试，避免无效命令刷屏刷命令。 */
+    private static final Map<Integer, Long> guardFailCooldown = new LinkedHashMap<>();
 
     /** 确保回驻守护轮询线程在跑；没有守护中的副屏时线程自退出。 */
     public static void ensureResidentGuard() {
@@ -211,11 +213,16 @@ public class ShizukuVirtualDisplayManager {
             int misses = guardMissCounts.merge(session.displayId, 1, Integer::sum);
             if (misses < 2) return; // 连续 2 轮才搬回，防止主屏启动应用/切前台过渡期误判
             guardMissCounts.remove(session.displayId);
+            Long cooldownUntil = guardFailCooldown.get(session.displayId);
+            if (cooldownUntil != null && System.currentTimeMillis() < cooldownUntil) return;
             String error = moveTaskBack(session.displayId, pkg);
             if (error != null && !"no-task".equals(error)) {
+                guardFailCooldown.put(session.displayId, System.currentTimeMillis() + 30_000L);
                 logImportant("回驻守护搬回失败 副屏#" + session.displayId + " " + pkg + "：" + error);
             } else if (error != null) {
                 logImportant("回驻守护跳过 副屏#" + session.displayId + "：" + pkg + " 无存活任务（应用已被杀，不自动重启）");
+            } else {
+                guardFailCooldown.remove(session.displayId);
             }
         } catch (Throwable throwable) {
             logImportant("回驻守护检查异常：" + throwable);
@@ -247,6 +254,15 @@ public class ShizukuVirtualDisplayManager {
             }
             if (taskId == null) return "no-task";
             String result = run("am move-task " + taskId + " " + displayId);
+            if (result != null && result.contains("Unknown command")) {
+                // MIUI 精简了 am move-task（实测 Unknown command: move-task）。
+                // 降级方案：复用可靠启动通道把应用重新拉起到本副屏（不带 force-stop，
+                // 系统会复用存活任务，界面进度尽量保留；MIUI 上这是唯一可行的搬回手段）
+                String err = launchAppReliable(displayId, pkg);
+                logImportant("回驻守护：move-task 不可用（ROM 精简），已改用重拉 → 副屏 #" + displayId
+                        + " " + pkg + (err == null ? " 成功" : " 失败：" + err));
+                return err;
+            }
             logImportant("回驻守护：task #" + taskId + " (" + pkg + ") → 副屏 #" + displayId
                     + (result == null || result.isEmpty() ? "" : " 输出：" + result.trim()));
             return null;
