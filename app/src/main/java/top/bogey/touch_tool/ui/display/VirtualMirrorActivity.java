@@ -409,8 +409,14 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             if (canvas == null) canvas = s.lockCanvas(new android.graphics.Rect());
             if (canvas == null) return;
             try {
-                hwDst.set(0, 0, canvas.getWidth(), canvas.getHeight());
-                canvas.drawColor(android.graphics.Color.BLACK);
+                int cw = canvas.getWidth(), ch = canvas.getHeight();
+                int bw = bitmap.getWidth(), bh = bitmap.getHeight();
+                // 等比缩放居中：避免全幅拉伸的隐式重采样；完全等比时跳过黑底填充
+                float scale = Math.min(cw / (float) bw, ch / (float) bh);
+                int dw = (int) (bw * scale), dh = (int) (bh * scale);
+                int ox = (cw - dw) / 2, oy = (ch - dh) / 2;
+                hwDst.set(ox, oy, ox + dw, oy + dh);
+                if (dw != cw || dh != ch) canvas.drawColor(android.graphics.Color.BLACK);
                 canvas.drawBitmap(bitmap, null, hwDst, null);
             } finally {
                 s.unlockCanvasAndPost(canvas);

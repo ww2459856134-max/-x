@@ -205,24 +205,24 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             android.widget.TextView noPreview = item.findViewById(R.id.txtNoPreview);
             if (session.mirror != null) {
                 session.mirror.setMaxFps(1);
-                // 先立即显示缓存的最近一帧：副屏静止时不出新帧，不能只等回调
-                android.graphics.Bitmap cachedThumb = session.mirror.getLastFrame();
-                if (cachedThumb != null) {
-                    thumb.setImageBitmap(cachedThumb);
-                    thumb.setTag(cachedThumb);
+                // 先立即显示缓存的最近一帧（降采样小图）：副屏静止时不出新帧，不能只等回调
+                final android.graphics.Bitmap[] initialThumb = {session.mirror.getLastFrameScaled(480)};
+                if (initialThumb[0] != null) {
+                    thumb.setImageBitmap(initialThumb[0]);
                     noPreview.setVisibility(View.GONE);
                 }
                 session.mirror.setAuxListener(session.displayId, new top.bogey.touch_tool.service.display.MirrorDisplaySession.FrameListener() {
                     @Override
                     public void onFrame(android.graphics.Bitmap bitmap, long timestampMs) {
                         runOnUiThread(() -> {
-                            Object oldTag = thumb.getTag();
-                            thumb.setTag(bitmap);
+                            // 开局那张小图是自持拷贝，收到会话帧后回收；此后下发的位图
+                            // 由会话统一管理生命周期（复用缓存），这里绝不回收
+                            if (initialThumb[0] != null) {
+                                initialThumb[0].recycle();
+                                initialThumb[0] = null;
+                            }
                             thumb.setImageBitmap(bitmap);
                             noPreview.setVisibility(View.GONE);
-                            if (oldTag instanceof android.graphics.Bitmap old && !old.isRecycled()) {
-                                old.recycle();
-                            }
                         });
                     }
 

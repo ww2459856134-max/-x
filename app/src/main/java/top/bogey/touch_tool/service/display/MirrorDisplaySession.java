@@ -65,6 +65,44 @@ public class MirrorDisplaySession {
 
     /** 最近一帧缓存：供虚拟屏截图（任务目标屏路由）按需取用；帧位图由 GC 回收 */
     private volatile Bitmap lastFrameCache;
+    /** aux（管理页缩略图）用的降采样帧缓存：只在 lastFrameCache 换新时重缩放（≤10fps），不再 15fps 重复缩放。 */
+    private Bitmap auxScaled;
+    private Bitmap auxScaledSrc;
+    /** 静止检测：缩略帧哈希连续 20 个缓存周期（约 2 秒）不变 → 自适应降到 10fps 节能。 */
+    private long lastStaticHash = Long.MIN_VALUE;
+    private int staticStreak = 0;
+    private volatile boolean adaptiveLowFps = false;
+
+    /** 画面静止检测（帧线程调用，软件缓存帧，纯 CPU）：哈希不变累计，变化即恢复全速。 */
+    private void updateStatic(Bitmap snap) {
+        try {
+            if (snap == null || snap.isRecycled()) return;
+            Bitmap small;
+            try {
+                small = Bitmap.createScaledBitmap(snap, 16, 32, false);
+            } catch (Throwable ignored) {
+                return;
+            }
+            long hash = 0;
+            try {
+                for (int y = 0; y < 32; y += 2) {
+                    for (int x = 0; x < 16; x += 2) {
+                        hash = hash * 31 + small.getPixel(x, y);
+                    }
+                }
+            } finally {
+                small.recycle();
+            }
+            if (hash == lastStaticHash) {
+                if (++staticStreak >= 20 && !adaptiveLowFps) adaptiveLowFps = true;
+            } else {
+                lastStaticHash = hash;
+                staticStreak = 0;
+                adaptiveLowFps = false;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
     /** 预览帧率上限，默认 12fps（ImageReader 路径每帧要拷一份 Bitmap）。 */
     private int maxFps = 30;
     /** 是否用 HardwareBuffer 零拷贝出帧（API 29+）。 */
@@ -183,7 +221,13 @@ public class MirrorDisplaySession {
             if (now - lastCacheTs >= 100L) {
                 lastCacheTs = now;
                 Bitmap snap = copySnapshot(bitmap);
-                if (snap != null) lastFrameCache = snap;
+                Bitmap previous = lastFrameCache;
+                if (snap != null) {
+                    lastFrameCache = snap;
+                    updateStatic(snap);
+                    // 旧缓存帧立刻回收：12MB/帧 × 10fps 的分配翻倍是纯浪费
+                    if (previous != null && previous != snap && !previous.isRecycled()) previous.recycle();
+                }
             }
         }
         if (anyConsumer) {
@@ -192,16 +236,23 @@ public class MirrorDisplaySession {
             } catch (Throwable ignored) {
             }
             if (!auxListeners.isEmpty() && lastFrameCache != null && !lastFrameCache.isRecycled()) {
-                // 辅助监听（管理页缩略图）独立限速 15fps，降采样从软件缓存帧取源——
-                // createScaledBitmap 对硬件源是延后 GPU 采样源位图，源被当场回收
-                // 就是又一个 native 崩溃点，软件源则纯 CPU 缩放零风险
+                // 辅助监听（管理页缩略图）独立限速 15fps。降采样帧只在缓存换新时重做
+                // （≤10fps），同一个 auxScaled 位图复用下发——缩略图侧不回收，
+                // 生命周期由本会话管理。软件源纯 CPU 缩放零风险
                 if (now - lastAuxTs >= 66L) {
                     lastAuxTs = now;
-                    Bitmap scaled = scaledSnapshot(lastFrameCache, 480);
-                    if (scaled != null) {
+                    if (auxScaled == null || auxScaled.isRecycled() || auxScaledSrc != lastFrameCache) {
+                        Bitmap scaled = scaledSnapshot(lastFrameCache, 480);
+                        if (scaled != null) {
+                            if (auxScaled != null && !auxScaled.isRecycled()) auxScaled.recycle();
+                            auxScaled = scaled;
+                            auxScaledSrc = lastFrameCache;
+                        }
+                    }
+                    if (auxScaled != null && !auxScaled.isRecycled()) {
                         for (FrameListener aux : auxListeners.values()) {
                             try {
-                                aux.onFrame(scaled, now);
+                                aux.onFrame(auxScaled, now);
                             } catch (Throwable ignored) {
                             }
                         }
@@ -241,6 +292,13 @@ public class MirrorDisplaySession {
         Bitmap b = lastFrameCache;
         if (b == null || b.isRecycled()) return null;
         return copySnapshot(b);
+    }
+
+    /** 缩略图专用：返回缓存帧的降采样小图（≤maxSide，约 0.5MB），避免整帧 12MB 拷贝。 */
+    public Bitmap getLastFrameScaled(int maxSide) {
+        Bitmap b = lastFrameCache;
+        if (b == null || b.isRecycled()) return null;
+        return scaledSnapshot(b, maxSide);
     }
 
     public long getLastFrameTs() {
@@ -295,6 +353,7 @@ public class MirrorDisplaySession {
         long now = System.currentTimeMillis();
         int effectiveFps = listener != null ? maxFps : 10;
         if (fpsCap > 0 && fpsCap < effectiveFps) effectiveFps = fpsCap;
+        if (adaptiveLowFps) effectiveFps = Math.min(effectiveFps, 10);
         long minInterval = 1000L / Math.max(1, effectiveFps);
         long wait = Math.max(0L, lastFrameTs + minInterval - now);
         framePending = true;
@@ -319,6 +378,7 @@ public class MirrorDisplaySession {
             long now = System.currentTimeMillis();
             int effectiveFps = listener != null ? maxFps : 10;
             if (fpsCap > 0 && fpsCap < effectiveFps) effectiveFps = fpsCap;
+            if (adaptiveLowFps) effectiveFps = Math.min(effectiveFps, 10);
             int minInterval = 1000 / Math.max(1, effectiveFps);
             if (now - lastFrameTs < minInterval) {
                 // P1：不丢帧——到下一个时间槽再取一次最新帧（acquireLatestImage 届时拿最新）
@@ -361,8 +421,10 @@ public class MirrorDisplaySession {
             hardwareBuffers = android.os.Build.VERSION.SDK_INT >= 29;
             if (hardwareBuffers) {
                 try {
-                    // usage=USAGE_GPU_SAMPLED_IMAGE：帧可以直接包成硬件 Bitmap，省掉每帧 4MB 拷贝
-                    imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4,
+                    // usage=USAGE_GPU_SAMPLED_IMAGE：帧可以直接包成硬件 Bitmap，省掉每帧 4MB 拷贝。
+                    // maxImages=3：采集 1 + 在途 1 + 余量 1，12MB/帧少一块缓冲省 12MB 图形内存；
+                    // F2 修复后帧当场回收归还队列，3 块足够不饿死合成器
+                    imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3,
                             android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
                 } catch (Throwable throwable) {
                     hardwareBuffers = false;
@@ -430,7 +492,7 @@ public class MirrorDisplaySession {
             boolean hw = android.os.Build.VERSION.SDK_INT >= 29;
             if (hw) {
                 try {
-                    newReader = ImageReader.newInstance(newW, newH, PixelFormat.RGBA_8888, 4,
+                    newReader = ImageReader.newInstance(newW, newH, PixelFormat.RGBA_8888, 3,
                             android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
                 } catch (Throwable throwable) {
                     hw = false;
@@ -564,6 +626,15 @@ public class MirrorDisplaySession {
 
     public void stop() {
         running = false;
+        // 释放会话持有的缓存帧（旧缩略图/缓存帧归会话管理，UI 侧不回收）
+        try {
+            if (auxScaled != null && !auxScaled.isRecycled()) auxScaled.recycle();
+            if (lastFrameCache != null && !lastFrameCache.isRecycled()) lastFrameCache.recycle();
+        } catch (Throwable ignored) {
+        }
+        auxScaled = null;
+        auxScaledSrc = null;
+        lastFrameCache = null;
         if (displayId > 0) {
             ISuperUser superUser = SuperUser.getInstance();
             if (superUser instanceof ShizukuSuperUser) {
