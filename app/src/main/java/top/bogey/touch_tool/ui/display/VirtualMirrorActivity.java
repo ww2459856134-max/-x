@@ -269,6 +269,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 .setSingleChoiceItems(items, session.residentGuard ? 1 : 0, (dialog, which) -> {
                     dialog.dismiss();
                     session.residentGuard = which == 1;
+                    // 开关状态写进快照：副屏守护重建新会话后自动带上，不再丢失
+                    ShizukuVirtualDisplayManager.snapshotSetGuard(session.width, session.height, session.dpi, session.residentGuard);
                     ShizukuVirtualDisplayManager.ensureResidentGuard();
                     Toast.makeText(this, session.residentGuard
                             ? "已开启：应用被主屏抢占且不在前台时，自动搬回副屏（应用状态不丢）"

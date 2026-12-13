@@ -153,6 +153,8 @@ public class ShizukuVirtualDisplayManager {
     // ===== 回驻守护：主屏抢占后自动把应用搬回副屏 =====
 
     private static volatile Thread guardThread;
+    /** 各副屏连续「应用不在任何前台」计数：连续 2 轮（约 6 秒）才搬回，防主屏应用启动过渡瞬间误判。 */
+    private static final Map<Integer, Integer> guardMissCounts = new LinkedHashMap<>();
 
     /** 确保回驻守护轮询线程在跑；没有守护中的副屏时线程自退出。 */
     public static void ensureResidentGuard() {
@@ -191,34 +193,32 @@ public class ShizukuVirtualDisplayManager {
         String pkg = session.packageName;
         if (pkg == null || pkg.isEmpty()) return;
         try {
-            String dump = run("dumpsys window displays | grep -E \"Display: mDisplayId=|mCurrentFocus=\"");
-            if (dump == null || dump.isEmpty()) return;
-            int current = -1;
-            boolean focusedAnywhere = false;
-            for (String line : dump.split("\n")) {
-                String text = line.trim();
-                if (text.startsWith("Display: mDisplayId=")) {
-                    try {
-                        current = Integer.parseInt(text.substring("Display: mDisplayId=".length()).split(" ")[0]);
-                    } catch (NumberFormatException e) {
-                        current = -1;
-                    }
-                } else if (text.startsWith("mCurrentFocus=") && text.contains("/")) {
-                    int slash = text.indexOf('/');
-                    int space = text.lastIndexOf(' ', slash);
-                    if (space >= 0 && text.substring(space + 1, slash).equals(pkg)) {
-                        focusedAnywhere = true;
-                        break;
-                    }
-                }
+            // 前台判定：全局焦点窗口（覆盖主屏/默认屏）。焦点属于该应用 → 用户正用着，不动。
+            // 若全局输出为空（ROM 格式差异），退回 per-display 输出兜底。
+            String dump = run("dumpsys window | grep mCurrentFocus=");
+            if (dump == null || dump.trim().isEmpty()) {
+                dump = run("dumpsys window displays | grep mCurrentFocus=");
             }
-            if (focusedAnywhere) return;
+            if (dump == null || dump.trim().isEmpty()) {
+                logImportant("回驻守护：读不到前台焦点窗口（dumpsys 无输出），本轮跳过");
+                return;
+            }
+            boolean focusedAnywhere = dump.contains(pkg);
+            if (focusedAnywhere) {
+                guardMissCounts.remove(session.displayId);
+                return;
+            }
+            int misses = guardMissCounts.merge(session.displayId, 1, Integer::sum);
+            if (misses < 2) return; // 连续 2 轮才搬回，防止主屏启动应用/切前台过渡期误判
+            guardMissCounts.remove(session.displayId);
             String error = moveTaskBack(session.displayId, pkg);
             if (error != null && !"no-task".equals(error)) {
-                log("回驻守护搬回失败 副屏#" + session.displayId + " " + pkg + "：" + error);
+                logImportant("回驻守护搬回失败 副屏#" + session.displayId + " " + pkg + "：" + error);
+            } else if (error != null) {
+                logImportant("回驻守护跳过 副屏#" + session.displayId + "：" + pkg + " 无存活任务（应用已被杀，不自动重启）");
             }
         } catch (Throwable throwable) {
-            log("回驻守护检查异常：" + throwable);
+            logImportant("回驻守护检查异常：" + throwable);
         }
     }
 
@@ -247,7 +247,7 @@ public class ShizukuVirtualDisplayManager {
             }
             if (taskId == null) return "no-task";
             String result = run("am move-task " + taskId + " " + displayId);
-            log("回驻守护：task #" + taskId + " (" + pkg + ") → 副屏 #" + displayId
+            logImportant("回驻守护：task #" + taskId + " (" + pkg + ") → 副屏 #" + displayId
                     + (result == null || result.isEmpty() ? "" : " 输出：" + result.trim()));
             return null;
         } catch (Throwable throwable) {
@@ -500,6 +500,8 @@ public class ShizukuVirtualDisplayManager {
         public int w, h;
         public final int dpi;
         public String pkg;
+        /** 回驻守护开关：随快照持久化，副屏守护重建新会话后自动带上，不再丢失。 */
+        public boolean guard = false;
 
         Snapshot(int w, int h, int dpi, String pkg) {
             this.w = w;
@@ -523,7 +525,9 @@ public class ShizukuVirtualDisplayManager {
             org.json.JSONArray arr = new org.json.JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
                 org.json.JSONObject o = arr.getJSONObject(i);
-                list.add(new Snapshot(o.getInt("w"), o.getInt("h"), o.getInt("dpi"), o.optString("pkg", "")));
+                Snapshot snap = new Snapshot(o.getInt("w"), o.getInt("h"), o.getInt("dpi"), o.optString("pkg", ""));
+                snap.guard = o.optBoolean("guard", false);
+                list.add(snap);
             }
         } catch (Throwable throwable) {
             AppLog.e(throwable);
@@ -541,6 +545,7 @@ public class ShizukuVirtualDisplayManager {
                     o.put("h", s.h);
                     o.put("dpi", s.dpi);
                     if (s.pkg != null && !s.pkg.isEmpty()) o.put("pkg", s.pkg);
+                    if (s.guard) o.put("guard", true);
                     arr.put(o);
                 }
                 SettingSaver.VD_SNAPSHOT.set(arr.length() == 0 ? "" : arr.toString());
@@ -572,6 +577,21 @@ public class ShizukuVirtualDisplayManager {
                     list.remove(s);
                     changed = true;
                     break;
+                }
+            }
+            if (changed) saveSnapshots(list);
+        }
+    }
+
+    /** 回驻守护开关变化：同步写进快照，守护重建/进程重启后自动带上。 */
+    public static void snapshotSetGuard(int w, int h, int dpi, boolean guard) {
+        synchronized (SNAPSHOT_LOCK) {
+            List<Snapshot> list = loadSnapshots();
+            boolean changed = false;
+            for (Snapshot s : list) {
+                if (s.w == w && s.h == h && s.dpi == dpi && s.guard != guard) {
+                    s.guard = guard;
+                    changed = true;
                 }
             }
             if (changed) saveSnapshots(list);
@@ -843,6 +863,15 @@ public class ShizukuVirtualDisplayManager {
             SESSIONS.put(displayId, session);
         }
         snapshotAdd(size[0], size[1], size[2]);
+        // 同配置快照若记住了回驻守护开关，新会话自动带上（副屏守护重建场景不打断用户配置）
+        for (Snapshot snap : loadSnapshots()) {
+            if (snap.w == size[0] && snap.h == size[1] && snap.dpi == size[2] && snap.guard) {
+                session.residentGuard = true;
+                ensureResidentGuard();
+                logImportant("回驻守护：副屏 #" + displayId + " 按快照自动恢复开关（开启）");
+                break;
+            }
+        }
         logImportant("建屏成功 #" + displayId + "（" + size[0] + "x" + size[1] + "/" + size[2] + "）");
         notifySessionsChanged();
         scheduleAutoClose(displayId);
