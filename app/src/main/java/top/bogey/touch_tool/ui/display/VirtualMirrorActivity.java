@@ -759,6 +759,15 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 if (votes != null && !votes.isEmpty()) {
                     sb.append("\n应用图层帧率投票（看副屏应用按多少渲染）：\n").append(votes.trim()).append('\n');
                 }
+                // 主屏刷新率：MIUI 合成节拍跟随主屏 vsync，主屏 LTPO 降 60 时副屏合成被分频到 60
+                String primary = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                        .run("dumpsys display | grep \"DisplayDeviceInfo{\" | head -1");
+                if (primary != null && !primary.isEmpty()) {
+                    java.util.regex.Matcher pm = java.util.regex.Pattern
+                            .compile("mode \\d+, [\\dx]+, ([\\d.]+)")
+                            .matcher(primary);
+                    sb.append("\n主屏：").append(pm.find() ? "当前 " + pm.group(1) + " Hz（合成节拍跟随此值）" : primary.trim());
+                }
                 // 4. 瓶颈判定
                 sb.append("\n—— 判定 ——\n");
                 int effective = sess.getEffectiveFps();
@@ -927,6 +936,15 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             session.setFrameListener(frameListener);
             setupPreviewBuffer();
             switchToPreview();
+        }
+        // 主屏投 120：MIUI 的 SurfaceFlinger 合成节拍跟随主屏 vsync，主屏 LTPO
+        // 静止降到 60 时副屏合成被整数分频到 60fps（应用投 120 Exact 也没用）。
+        // 预览页活着就给主屏投 120 帧率，保住副屏合成的 120 节拍
+        try {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredRefreshRate = 120f;
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
         }
     }
 
