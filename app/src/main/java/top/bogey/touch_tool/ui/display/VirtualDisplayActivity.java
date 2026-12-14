@@ -70,6 +70,19 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 showRunLog();
             } else if (id == R.id.action_refresh_diag) {
                 showRefreshDiag();
+            } else if (id == R.id.action_restart_service) {
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle("重启用户服务")
+                        .setMessage("shell 用户服务是常驻进程，app 升级后它还在跑旧代码（诊断/内核修复不生效）。"
+                                + "\n\n重启会杀掉它建的所有虚拟屏（含正在运行的副屏应用），之后需重新创建副屏。"
+                                + "\n\n现在重启吗？")
+                        .setPositiveButton("重启", (d, w) -> new Thread(() -> {
+                            ShizukuVirtualDisplayManager.closeAllManual();
+                            ShizukuVirtualDisplayManager.releaseOrphanDisplays();
+                            toast("用户服务已重启，重新创建副屏即可生效");
+                        }, "vd-restart-svc").start())
+                        .setNegativeButton("取消", null)
+                        .show();
             } else if (id == R.id.action_crash_diag) {
                 showCrashDiag();
             } else if (id == R.id.action_close_all) {

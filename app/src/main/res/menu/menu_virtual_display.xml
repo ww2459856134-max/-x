@@ -44,6 +44,11 @@
         android:title="崩溃诊断"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_restart_service"
+        android:title="重启用户服务（更新内核）"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_close_all"
         android:title="关闭全部副屏"
         app:showAsAction="never" />
