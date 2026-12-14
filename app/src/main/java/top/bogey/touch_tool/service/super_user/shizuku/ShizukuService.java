@@ -182,13 +182,10 @@ public class ShizukuService extends IShizukuService.Stub {
     public void releaseVirtualDisplay(int displayId) {
         displays.remove(displayId);
         displayTokens.remove(displayId);
-        try {
-            // 用输入命令关闭该屏上的窗口，display 本身随 Surface 释放回收
-            if (commandShellSession != null) {
-                commandShellSession.runCommand("input -d " + displayId + " keyevent 3");
-            }
-        } catch (Throwable ignored) {
-        }
+        // 不再注入 HOME「关闭该屏上的窗口」：display 随 Surface 释放立即销毁，按键无任何
+        // 作用；且销毁前夜注入的 HOME 无处落地，MIUI 会把它路由成唤起超级小爱——
+        // 用户实测每次点「关闭副屏」屏幕底部都弹出「我在听…」AI 面板（根因即此行）。
+        // 应用清理由关闭流程的 force-stop（关闭副屏时关闭应用开关）负责
     }
 
     /**
