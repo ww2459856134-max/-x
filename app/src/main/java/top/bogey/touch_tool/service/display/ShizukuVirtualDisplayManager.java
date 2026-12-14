@@ -1092,8 +1092,66 @@ public class ShizukuVirtualDisplayManager {
      */
     public static void closeDisplayManual(int displayId) {
         Session session = getSession(displayId);
+        // 开关打开时先停该屏上的应用再销毁 display：销毁时任务会被系统迁回主屏，
+        // force-stop 掉则干净退出（绝杀自己/输入法等由 isSafePackage 与白名单兜底）
+        if (session != null && top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get()) {
+            stopAppsOnDisplay(displayId, session.packageName);
+        }
         if (session != null) snapshotRemove(session.width, session.height, session.dpi);
         closeDisplay(displayId);
+    }
+
+    /**
+     * 停掉指定副屏上的应用（「关闭副屏时关闭应用」开关）。
+     * 解析 dumpsys window displays，取该屏的焦点窗口与焦点应用（mCurrentFocus/mFocusedApp），
+     * 加上会话记录的启动包名，逐一 force-stop。只处理本屏，不碰其他副屏与主屏。
+     */
+    private static void stopAppsOnDisplay(int displayId, String primaryPkg) {
+        try {
+            java.util.Set<String> packages = new java.util.HashSet<>();
+            // 会话启动时记录的包名最可靠，直接计入
+            if (isSafePackage(primaryPkg)
+                    && !top.bogey.touch_tool.MainApplication.getInstance().getPackageName().equals(primaryPkg)) {
+                packages.add(primaryPkg);
+            }
+            String dump = run("dumpsys window displays | grep -E \"Display: mDisplayId=|mCurrentFocus=|mFocusedApp=\"");
+            if (dump != null) {
+                int current = -1;
+                for (String line : dump.split("\n")) {
+                    String text = line.trim();
+                    if (text.startsWith("Display: mDisplayId=")) {
+                        try {
+                            String rest = text.substring("Display: mDisplayId=".length());
+                            int end = rest.indexOf(' ');
+                            current = Integer.parseInt(end > 0 ? rest.substring(0, end) : rest);
+                        } catch (NumberFormatException ignored) {
+                            current = -1;
+                        }
+                    } else if (current == displayId) {
+                        // mCurrentFocus=Window{... u0 com.pkg/...} / mFocusedApp=ActivityRecord{... u0 com.pkg/...}
+                        for (String key : new String[]{"mCurrentFocus=", "mFocusedApp="}) {
+                            int keyIdx = text.indexOf(key);
+                            if (keyIdx < 0) continue;
+                            int slash = text.indexOf('/', keyIdx);
+                            if (slash < 0) continue;
+                            int space = text.lastIndexOf(' ', slash);
+                            if (space <= keyIdx) continue;
+                            String pkg = text.substring(space + 1, slash);
+                            // M3：绝不 force-stop 自己——自家进程承载无障碍/悬浮窗/全部会话
+                            if (isSafePackage(pkg) && !top.bogey.touch_tool.MainApplication.getInstance().getPackageName().equals(pkg)) {
+                                packages.add(pkg);
+                            }
+                        }
+                    }
+                }
+            }
+            for (String pkg : packages) {
+                run("am force-stop " + pkg);
+                logImportant("关闭副屏 #" + displayId + " 前停止应用：" + pkg);
+            }
+        } catch (Throwable throwable) {
+            log("关闭副屏停应用失败（继续关屏）：" + throwable);
+        }
     }
 
     public static void closeAll() {

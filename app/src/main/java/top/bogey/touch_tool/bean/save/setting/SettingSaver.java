@@ -104,6 +104,9 @@ public class SettingSaver {
     /// 副屏刷新率实验：0=跟随主屏最高（默认），>0=按指定值建屏（144/165，虚拟屏无物理
     /// 面板，DMS 可能接受超主屏上限的请求；回读校验看注入自检，ROM 不采纳则回落）
     public final static SettingSave<Integer> VD_REFRESH_HZ = new SettingSave<>("VD_REFRESH_HZ", 0);
+    /// 关闭副屏时是否同时关闭（force-stop）该屏上的应用：关屏销毁 display 时任务
+    /// 默认会被系统迁回主屏（表现为"一关屏应用跑到主屏上了"），开启后改为直接结束应用
+    public final static SettingSave<Boolean> VD_CLOSE_STOP_APPS = new SettingSave<>("VD_CLOSE_STOP_APPS", false);
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);
     public final static SettingSave<android.graphics.Point> VD_FLOAT_POS = new SettingSave<>("VD_FLOAT_POS", new android.graphics.Point(0, 0));

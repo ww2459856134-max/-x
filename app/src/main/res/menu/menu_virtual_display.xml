@@ -49,6 +49,12 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_close_stop_apps"
+        android:checkable="true"
+        android:title="关闭副屏时同时关闭应用"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_close_all"
         android:title="关闭全部副屏"
         app:showAsAction="never" />

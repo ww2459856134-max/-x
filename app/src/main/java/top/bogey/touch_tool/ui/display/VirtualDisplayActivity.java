@@ -85,11 +85,20 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         .show();
             } else if (id == R.id.action_crash_diag) {
                 showCrashDiag();
+            } else if (id == R.id.action_close_stop_apps) {
+                boolean now = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get();
+                top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.set(now);
+                item.setChecked(now);
+                toast(now ? "已开启：关闭副屏时同时关闭该屏上的应用"
+                        : "已关闭：关闭副屏后应用任务迁回主屏");
             } else if (id == R.id.action_close_all) {
                 closeAll();
             }
             return true;
         });
+        // 进入页面同步勾选态
+        toolBar.getMenu().findItem(R.id.action_close_stop_apps)
+                .setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get());
 
         sessionBox = findViewById(R.id.sessionBox);
         txtQuota = findViewById(R.id.txtQuota);
