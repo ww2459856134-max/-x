@@ -703,8 +703,13 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         }
     };
 
-    /** 画质档位：帧路径下调整帧率上限——跟随副屏实际刷新率（刷新率实验改 144/165 后自动同步），
-     *  流畅档固定 30fps 省电。 */
+    /**
+     * 画质档位：帧路径下调整帧率上限。
+     *  预览画在主屏上，产能超过主屏刷新率只会造成 165→120 的落差式丢帧
+     *  （SurfaceTexture 按 120Hz 消费取帧，多余的帧被不均匀丢弃 → 松手惯性滑动明显卡顿），
+     *  所以上限取「副屏刷新率与主屏刷新率中的较小者」，产能与消费同拍。
+     *  流畅档固定 30fps 省电。
+     */
     private void setupPreviewBuffer() {
         if (session == null) return;
         int hz = 120;
@@ -714,7 +719,15 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             if (d != null) hz = Math.round(d.getRefreshRate());
         } catch (Throwable ignored) {
         }
-        session.setMaxFps(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get() ? Math.max(60, Math.min(hz, 240)) : 30);
+        int mainHz = hz;
+        try {
+            android.view.Display d0 = ((android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE))
+                    .getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            if (d0 != null) mainHz = Math.round(d0.getRefreshRate());
+        } catch (Throwable ignored) {
+        }
+        int cap = Math.min(hz, mainHz);
+        session.setMaxFps(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get() ? Math.max(60, cap) : 30);
         // 重发合成帧率提示：防 MIUI 省电策略把副屏 Surface 划回低帧率合成组
         session.refreshFrameRateHint();
     }
