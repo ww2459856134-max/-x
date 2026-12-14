@@ -85,6 +85,31 @@ public class ShizukuService extends IShizukuService.Stub {
                 displays.put(displayId, result);
                 displayTokens.put(displayId, callback);
                 lastDisplayError = "";
+                // 建屏后回读该 display 的真实模式：确认 requestedRefreshRate 是否被 ROM 采纳
+                new Thread(() -> {
+                    for (int i = 0; i < 5; i++) {
+                        try {
+                            Thread.sleep(400L);
+                            android.hardware.display.DisplayManager dm =
+                                    (android.hardware.display.DisplayManager) top.bogey.touch_tool.MainApplication.getInstance()
+                                            .getSystemService(android.content.Context.DISPLAY_SERVICE);
+                            if (dm == null) return;
+                            android.view.Display d = dm.getDisplay(displayId);
+                            if (d == null) continue;
+                            StringBuilder modes = new StringBuilder();
+                            for (android.view.Display.Mode m : d.getSupportedModes()) {
+                                if (modes.length() > 0) modes.append(", ");
+                                modes.append((int) m.getRefreshRate()).append("Hz");
+                            }
+                            lastRefreshRateDiag += "；回读 #" + displayId + " 模式=[" + modes
+                                    + "] 当前=" + (int) d.getRefreshRate() + "Hz"
+                                    + (d.getRefreshRate() >= lastRequestedRate - 1f ? "（请求已生效 ✓）" : "（ROM 未采纳请求 ✗）");
+                            Log.i(TAG, lastRefreshRateDiag);
+                            return;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }, "vd-mode-readback").start();
             } else {
                 lastDisplayError = "返回非正数 " + displayId;
             }
@@ -508,12 +533,15 @@ public class ShizukuService extends IShizukuService.Stub {
 
     /** 最近一次建屏的刷新率请求诊断（注入自检里展示）：确认 setRequestedRefreshRate 反射是否成功。 */
     public static volatile String lastRefreshRateDiag = "（尚未建屏）";
+    /** 最近一次建屏请求的刷新率（回读校验用）。 */
+    private volatile float lastRequestedRate = 0f;
 
     private Object buildConfig(int width, int height, int dpi, int flags, Surface surface) throws Exception {
         Class<?> builderClass = Class.forName("android.hardware.display.VirtualDisplayConfig$Builder");
         // 每块屏唯一名字：部分 ROM 对同名显示会顶掉旧屏（开第二个关第一个），
         // 唯一化后多副屏并存才可靠
         float requestedRate = refreshRate();
+        lastRequestedRate = requestedRate;
         Object builder = builderClass.getConstructor(String.class, int.class, int.class, int.class)
                 .newInstance("TouchToolVD-" + String.format("%04x", displaySeq++), width, height, dpi);
         try {
@@ -522,10 +550,37 @@ public class ShizukuService extends IShizukuService.Stub {
         }
         try {
             builderClass.getMethod("setRequestedRefreshRate", float.class).invoke(builder, requestedRate);
-            lastRefreshRateDiag = "setRequestedRefreshRate(" + requestedRate + ") 反射调用成功";
-        } catch (Throwable throwable) {
-            // 老系统没有这个字段，忽略
-            lastRefreshRateDiag = "setRequestedRefreshRate(" + requestedRate + ") 反射失败：" + throwable;
+            lastRefreshRateDiag = "Builder.setRequestedRefreshRate(" + requestedRate + ") 成功";
+        } catch (Throwable methodMiss) {
+            // 字段级兜底：部分版本 Builder 没有 setRequestedRefreshRate 方法，
+            // 直接反射写 config 的 requestedRefreshRate 字段（隐藏字段，部分版本存在）
+            boolean fieldOk = false;
+            try {
+                Object config = builderClass.getMethod("build").invoke(builder);
+                for (Class<?> c = config.getClass(); c != null && !fieldOk; c = c.getSuperclass()) {
+                    for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                        String name = f.getName().replace("_", "").toLowerCase();
+                        if (!name.contains("requestedrefreshrate") && !name.contains("refreshrate")) continue;
+                        f.setAccessible(true);
+                        try {
+                            if (f.getType() == float.class) {
+                                f.setFloat(config, requestedRate);
+                                fieldOk = true;
+                            } else {
+                                // Fps 之类的包装类型：尝试 float 单参构造
+                                Object wrapped = f.getType().getConstructor(float.class).newInstance(requestedRate);
+                                f.set(config, wrapped);
+                                fieldOk = true;
+                            }
+                        } catch (Throwable ignored2) {
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            lastRefreshRateDiag = fieldOk
+                    ? "Builder 无 setRequestedRefreshRate 方法，已字段级写入 requestedRefreshRate=" + requestedRate
+                    : "setRequestedRefreshRate 不可用且无 requestedRefreshRate 字段（" + methodMiss + "）——请求从未发出";
         }
         if (surface != null) {
             try {
