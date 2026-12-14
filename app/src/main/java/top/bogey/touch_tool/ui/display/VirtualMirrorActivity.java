@@ -483,6 +483,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     private final java.util.ArrayList<Long> jankVsyncTs = new java.util.ArrayList<>();
     /** 松手（注入 UP）时刻，elapsedRealtime 时钟——分段对比松手前后节拍用。 */
     private volatile long jankTouchUpRealtime = 0L;
+    /** 缓存拷贝交互暂停的节流时间戳：滑动中每 300ms 推一次 pauseCacheFor(1500)。 */
+    private long lastCachePausePushTs = 0L;
     private volatile boolean jankVsyncActive = false;
 
     /** P2：帧线程硬件 Canvas 直绘预览——帧位图直接 GPU blit 到 TextureView，零拷贝、
@@ -1379,6 +1381,9 @@ public class VirtualMirrorActivity extends AppCompatActivity {
 
     private void touchDown(float fx, float fy) {        int id = attachedDisplayId;
         if (id <= 0) return;
+        // 按下即开始暂停缓存拷贝：拷贝只在无交互时才有意义（缩略图/静止检测），
+        // 滑动中每 ~500ms 一次的 ~50ms 回读是帧线程 hitch 的实锤来源
+        if (session != null) session.pauseCacheFor(1500L);
         int[] p = toDisplay(fx, fy);
         touchExecutor.execute(() -> ShizukuVirtualDisplayManager.touchDown(id, p[0], p[1]));
     }
@@ -1386,6 +1391,12 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     private void touchMove(float fx, float fy) {
         int id = attachedDisplayId;
         if (id <= 0) return;
+        // 滑动全程持续推迟缓存拷贝（节流 ~300ms 一次，避免每帧跨线程调用）
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (session != null && now >= lastCachePausePushTs) {
+            lastCachePausePushTs = now + 300;
+            session.pauseCacheFor(1500L);
+        }
         int[] p = toDisplay(fx, fy);
         touchExecutor.execute(() -> ShizukuVirtualDisplayManager.touchMove(id, p[0], p[1]));
     }
