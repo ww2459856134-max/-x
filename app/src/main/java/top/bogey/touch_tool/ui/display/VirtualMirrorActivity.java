@@ -1228,8 +1228,10 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     /** 直渲帧到达：只做 fps 统计与占位隐藏，绘制由 TextureView 自主完成。 */
     private void onDirectFrame() {
         placeholder.setVisibility(android.view.View.GONE);
-        // 部分 ROM 帧回调后 TextureView 不自动重绘（白屏），主动触发一次
-        imageView.invalidate();
+        // 部分 ROM 帧回调后 TextureView 不自动重绘（白屏）——仅直渲模式需要主动触发；
+        // 帧路径下 TextureView 收到新帧由框架自动 invalidate，手动补一刀只会让主线程
+        // 每帧多跑一次重绘遍历，加重上屏消费相位噪声（慢速惯性尾段的"跳动"感）
+        if (directRender) imageView.invalidate();
         // 卡顿诊断：记录 TextureView 实际上屏间隔（UI 线程消费节拍）
         if (jankSampling) {
             long n = android.os.SystemClock.elapsedRealtime();
