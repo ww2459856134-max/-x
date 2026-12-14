@@ -991,24 +991,26 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 sb.append(histLine(sessGaps, cap > 0 ? cap : Math.max(1, Math.min(vdHz, mainHz0)))).append('\n');
                 sb.append("—— 层2 TextureView 上屏（UI 线程实际消费）——\n");
                 sb.append(histLine(texGaps, cap > 0 ? cap : Math.max(1, Math.min(vdHz, mainHz0)))).append('\n');
+                // vsync 期望值单位是 ms（1000/Hz），此前误传 Hz 导致分桶全部落入"正常"
                 sb.append("—— 层3 主屏 vsync（Choreographer，全程都有）——\n");
-                sb.append(histLine(vsyncGaps, mainHz0 > 0 ? mainHz0 : 120)).append('\n');
+                sb.append(histLine(vsyncGaps, mainHz0 > 0 ? 1000 / mainHz0 : 8)).append('\n');
                 long drawAvg = drawCostAvgMs();
                 sb.append(String.format("预览绘制耗时 平均 %dms / 最大 %dms（%d 帧）\n", drawAvg, drawCostMax, drawCostCount));
 
                 sb.append("\n—— 判定 ——\n");
                 int sessN = sessGaps.length, texN = texGaps.length, vsN = vsyncGaps.length;
-                if (sessN == 0 && texN == 0) {
-                    sb.append("采样窗口内没有画面变化：请重启诊断后立刻滑动\n");
-                } else {
+                try {
+                    if (sessN == 0 && texN == 0) {
+                        sb.append("采样窗口内没有画面变化：请重启诊断后立刻滑动\n");
+                    } else {
                     int sessAvg = avgGap(sessGaps), texAvg = avgGap(texGaps), vsAvg = avgGap(vsyncGaps);
                     int expect = cap > 0 ? 1000 / cap : (Math.min(vdHz, mainHz0) > 0 ? 1000 / Math.min(vdHz, mainHz0) : 8);
                     int sessJank = overRatio(sessGaps, expect * 3 / 2);
                     int texJank = overRatio(texGaps, expect * 3 / 2);
                     int vsJank = overRatio(vsyncGaps, mainHz0 > 0 ? (1000000 / mainHz0 * 3 / 2 / 1000) : 12);
-                    sb.append(String.format("出帧 %d 间隔均值 %dms（期望 %dms，超 1.5 倍 %.0f%%）\n", sessN, sessAvg, expect, sessJank));
-                    sb.append(String.format("上屏 %d 间隔均值 %dms（超 1.5 倍 %.0f%%）\n", texN, texAvg, texJank));
-                    sb.append(String.format("vsync %d 间隔均值 %dms（超 1.5 倍 %.0f%%）\n", vsN, vsAvg, vsJank));
+                    sb.append(String.format("出帧 %d 间隔均值 %dms（期望 %dms，超 1.5 倍 %d%%）\n", sessN, sessAvg, expect, sessJank));
+                    sb.append(String.format("上屏 %d 间隔均值 %dms（超 1.5 倍 %d%%）\n", texN, texAvg, texJank));
+                    sb.append(String.format("vsync %d 间隔均值 %dms（超 1.5 倍 %d%%）\n", vsN, vsAvg, vsJank));
                     if (vsAvg >= 9 && mainHz0 >= 120) {
                         sb.append("⚠ 主屏在采样期整体低于 120Hz：MIUI 合成节拍被分频，滑动必卡——先解决主屏降档\n");
                     } else if (vsJank > 10) {
@@ -1022,6 +1024,9 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                     if (sessAvg <= expect + 2 && texAvg <= expect + 2 && vsAvg <= (mainHz0 >= 120 ? 9 : 1000 / Math.max(60, mainHz0) + 2)) {
                         sb.append("三层节拍均同拍且均匀：预览链路无卡顿，卡感来自副屏应用自身（松手后应用投票回落是系统行为）\n");
                     }
+                    }
+                } catch (Throwable t) {
+                    sb.append("（判定段异常：").append(t).append("，下方投票段仍有效）\n");
                 }
                 // 主屏降档证据 + 副屏图层投票
                 String votes = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
