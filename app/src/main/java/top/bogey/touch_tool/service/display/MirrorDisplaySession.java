@@ -63,6 +63,10 @@ public class MirrorDisplaySession {
         auxListeners.remove(key);
     }
 
+    /** 缓存快照换新/取用的互斥锁：帧线程换新并回收旧帧，UI/截图线程拷贝取用，
+     *  两边必须互斥——否则拷贝进行中旧帧被回收 → native use-after-free（同 261213 崩溃类）。 */
+    private final Object cacheLock = new Object();
+
     /** 最近一帧缓存：供虚拟屏截图（任务目标屏路由）按需取用；帧位图由 GC 回收 */
     private volatile Bitmap lastFrameCache;
     /** aux（管理页缩略图）用的降采样帧缓存：只在 lastFrameCache 换新时重缩放（≤10fps），不再 15fps 重复缩放。 */
@@ -221,12 +225,15 @@ public class MirrorDisplaySession {
             if (now - lastCacheTs >= 100L) {
                 lastCacheTs = now;
                 Bitmap snap = copySnapshot(bitmap);
-                Bitmap previous = lastFrameCache;
                 if (snap != null) {
-                    lastFrameCache = snap;
+                    // 换新与旧帧回收收进锁内：与 getLastFrame/getLastFrameScaled 的
+                    // 拷贝取用互斥，拷贝中旧帧绝不会被回收（跨线程 native 竞态）
+                    synchronized (cacheLock) {
+                        Bitmap previous = lastFrameCache;
+                        lastFrameCache = snap;
+                        if (previous != null && previous != snap && !previous.isRecycled()) previous.recycle();
+                    }
                     updateStatic(snap);
-                    // 旧缓存帧立刻回收：12MB/帧 × 10fps 的分配翻倍是纯浪费
-                    if (previous != null && previous != snap && !previous.isRecycled()) previous.recycle();
                 }
             }
         }
@@ -264,8 +271,10 @@ public class MirrorDisplaySession {
         }
         // 帧位图统一回收：本方法内所有工作（监听直绘、缓存拷贝）均在本线程同步完成后
         // 才执行回收；缓冲即刻归还队列。绝不能把回收交给别的线程排队执行——60fps 下
-        // 回收延迟会占满 ImageReader 缓冲池，虚拟屏整屏冻结（F1 版实测回归）
-        if (!bitmap.isRecycled()) bitmap.recycle();
+        // 回收延迟会占满 ImageReader 缓冲池，虚拟屏整屏冻结（F1 版实测回归）。
+        // 例外：软件路径的双缓冲位图不在此回收（否则下一帧被迫重建 12MB 位图，
+        // 双缓冲复用失效），由 toBitmap 轮换覆写、releaseQuietly 交给 GC
+        if (!bitmap.isRecycled() && bitmap != swBufA && bitmap != swBufB) bitmap.recycle();
     }
 
     /** 降采样快照：最长边 ≤ maxSide，省拷贝带宽；失败返回 null。
@@ -289,18 +298,23 @@ public class MirrorDisplaySession {
         }
     }
 
-    /** 取最近一帧的拷贝（软件位图），调用方可安全持有/绘制；M1：拷贝失败返回 null，绝不交出缓存原件 */
+    /** 取最近一帧的拷贝（软件位图），调用方可安全持有/绘制；M1：拷贝失败返回 null，绝不交出缓存原件。
+     *  拷贝在锁内完成：与帧线程的缓存换新/旧帧回收互斥，拷贝中源位图绝不会被回收。 */
     public Bitmap getLastFrame() {
-        Bitmap b = lastFrameCache;
-        if (b == null || b.isRecycled()) return null;
-        return copySnapshot(b);
+        synchronized (cacheLock) {
+            Bitmap b = lastFrameCache;
+            if (b == null || b.isRecycled()) return null;
+            return copySnapshot(b);
+        }
     }
 
     /** 缩略图专用：返回缓存帧的降采样小图（≤maxSide，约 0.5MB），避免整帧 12MB 拷贝。 */
     public Bitmap getLastFrameScaled(int maxSide) {
-        Bitmap b = lastFrameCache;
-        if (b == null || b.isRecycled()) return null;
-        return scaledSnapshot(b, maxSide);
+        synchronized (cacheLock) {
+            Bitmap b = lastFrameCache;
+            if (b == null || b.isRecycled()) return null;
+            return scaledSnapshot(b, maxSide);
+        }
     }
 
     public long getLastFrameTs() {
@@ -628,15 +642,14 @@ public class MirrorDisplaySession {
 
     public void stop() {
         running = false;
-        // lastFrameCache 只在会话内部流转（帧线程+拷贝），可安全回收；
-        // auxScaled 可能正被管理页 ImageView 绘制，绝不能在这里回收（交给 GC）
-        try {
-            if (lastFrameCache != null && !lastFrameCache.isRecycled()) lastFrameCache.recycle();
-        } catch (Throwable ignored) {
+        // 缓存帧只清引用不回收：stop 与帧线程在途帧（dispatchFrame 拷贝中）并发时，
+        // 跨线程 recycle 会撞上正在进行的像素读 → native use-after-free（同 261213 类）。
+        // 一帧 12MB 交给 GC，代价可忽略
+        synchronized (cacheLock) {
+            lastFrameCache = null;
+            auxScaled = null;
+            auxScaledSrc = null;
         }
-        auxScaled = null;
-        auxScaledSrc = null;
-        lastFrameCache = null;
         if (displayId > 0) {
             ISuperUser superUser = SuperUser.getInstance();
             if (superUser instanceof ShizukuSuperUser) {
@@ -663,12 +676,8 @@ public class MirrorDisplaySession {
             }
         } catch (Throwable ignored) {
         }
-        // 双缓冲随之退役（帧线程已停，无并发）
-        try {
-            if (swBufA != null) swBufA.recycle();
-            if (swBufB != null) swBufB.recycle();
-        } catch (Throwable ignored) {
-        }
+        // 双缓冲只清引用不回收：quitSafely 前可能还有一帧在 toBitmap 像素拷贝中，
+        // 跨线程 recycle 同样是 native 竞态（同 261213 类）。位图交给 GC
         swBufA = null;
         swBufB = null;
         swScratch = null;

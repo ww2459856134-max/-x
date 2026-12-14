@@ -158,10 +158,12 @@ public class ShizukuVirtualDisplayManager {
     /** 搬回失败后的重试冷却：同一副屏 30 秒内不反复重试，避免无效命令刷屏刷命令。 */
     private static final Map<Integer, Long> guardFailCooldown = new LinkedHashMap<>();
 
-    /** 确保回驻守护轮询线程在跑；没有守护中的副屏时线程自退出。 */
-    public static void ensureResidentGuard() {
+    /** 确保回驻守护轮询线程在跑；没有守护中的副屏时线程自退出。
+     *  synchronized：检查+启动必须原子，无障碍重连与建屏并发触发时防双开线程。 */
+    public static synchronized void ensureResidentGuard() {
         if (guardThread != null && guardThread.isAlive()) return;
         Thread thread = new Thread(() -> {
+            Thread self = Thread.currentThread();
             while (true) {
                 try {
                     Thread.sleep(3000L);
@@ -173,7 +175,8 @@ public class ShizukuVirtualDisplayManager {
                     if (session.residentGuard) guarded.add(session);
                 }
                 if (guarded.isEmpty()) {
-                    guardThread = null;
+                    // 只有自己还是登记线程时才清引用：防误清后来新起线程的登记
+                    if (guardThread == self) guardThread = null;
                     return;
                 }
                 for (Session session : guarded) {
@@ -691,6 +694,11 @@ public class ShizukuVirtualDisplayManager {
                     toastMain("副屏守护恢复失败：Shizuku 未连接");
                     return;
                 }
+                // Shizuku 等待最长 25 秒，期间可能有新会话建出/旧会话被手动关闭：
+                // 判定前重读会话表，绝不用触发时的过期快照（否则会把用户新建的屏
+                // 当成“快照缺配置”再建一块重复屏）
+                current.clear();
+                current.addAll(listSessions());
 
                 // Shizuku 就绪后逐屏判定：session 活着还不够，display 必须真在系统里。
                 // 巡逻场景要求连续两轮判死才清理（防 dumpsys 偶发误判引发循环重建）；
