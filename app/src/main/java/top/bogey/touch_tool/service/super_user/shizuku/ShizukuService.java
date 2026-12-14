@@ -354,6 +354,8 @@ public class ShizukuService extends IShizukuService.Stub {
     @Override
     public String diagnoseInjection() {
         StringBuilder sb = new StringBuilder();
+        sb.append("== 建屏刷新率诊断 ==\n").append(lastRefreshRateDiag)
+                .append("\n（若反射成功但 dumpsys display 里副屏仍是 60Hz，说明 ROM 无视 requested 值锁死虚拟屏 60Hz）\n\n");
         try {
             Class<?> managerClass = Class.forName("android.hardware.input.InputManager");
             sb.append("InputManager 类可加载\n");
@@ -504,10 +506,14 @@ public class ShizukuService extends IShizukuService.Stub {
         return best;
     }
 
+    /** 最近一次建屏的刷新率请求诊断（注入自检里展示）：确认 setRequestedRefreshRate 反射是否成功。 */
+    public static volatile String lastRefreshRateDiag = "（尚未建屏）";
+
     private Object buildConfig(int width, int height, int dpi, int flags, Surface surface) throws Exception {
         Class<?> builderClass = Class.forName("android.hardware.display.VirtualDisplayConfig$Builder");
         // 每块屏唯一名字：部分 ROM 对同名显示会顶掉旧屏（开第二个关第一个），
         // 唯一化后多副屏并存才可靠
+        float requestedRate = refreshRate();
         Object builder = builderClass.getConstructor(String.class, int.class, int.class, int.class)
                 .newInstance("TouchToolVD-" + String.format("%04x", displaySeq++), width, height, dpi);
         try {
@@ -515,9 +521,11 @@ public class ShizukuService extends IShizukuService.Stub {
         } catch (Throwable ignored) {
         }
         try {
-            builderClass.getMethod("setRequestedRefreshRate", float.class).invoke(builder, refreshRate());
-        } catch (Throwable ignored) {
+            builderClass.getMethod("setRequestedRefreshRate", float.class).invoke(builder, requestedRate);
+            lastRefreshRateDiag = "setRequestedRefreshRate(" + requestedRate + ") 反射调用成功";
+        } catch (Throwable throwable) {
             // 老系统没有这个字段，忽略
+            lastRefreshRateDiag = "setRequestedRefreshRate(" + requestedRate + ") 反射失败：" + throwable;
         }
         if (surface != null) {
             try {

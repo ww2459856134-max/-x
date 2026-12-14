@@ -124,6 +124,10 @@ public class VirtualScreenService extends Service {
         filter.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenReceiver, filter);
         mainHandler.post(frameTicker);
+        // 启动后延迟 5 秒自动清理残留虚拟屏（app 重启后会话表空、系统里的旧屏还在）。
+        // 有任何活动会话/守护快照时内部会跳过，绝不碰活屏
+        mainHandler.postDelayed(() ->
+                ShizukuVirtualDisplayManager.cleanupResidualDisplaysIfIdle(), 5000L);
     }
 
     @Override

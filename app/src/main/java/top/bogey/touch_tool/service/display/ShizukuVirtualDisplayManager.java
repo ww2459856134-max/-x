@@ -904,8 +904,21 @@ public class ShizukuVirtualDisplayManager {
         }
     }
 
+    /** 建屏是否进行中：残留屏自动清理据此避让，防止清到刚建好的屏。 */
+    private static volatile boolean creatingDisplay = false;
+
     /** 建一块真实虚拟屏，返回 displayId。耗时较长，需在后台线程调用。 */
     public static int createDisplay(String preset) throws Exception {
+        if (listSessions().size() >= 3) throw new Exception("最多同时开 3 块副屏");
+        creatingDisplay = true;
+        try {
+            return createDisplayInner(preset);
+        } finally {
+            creatingDisplay = false;
+        }
+    }
+
+    private static int createDisplayInner(String preset) throws Exception {
         if (listSessions().size() >= 3) throw new Exception("最多同时开 3 块副屏");
         int[] size = parsePreset(preset);
         MirrorDisplaySession mirror = new MirrorDisplaySession();
@@ -1677,8 +1690,27 @@ public class ShizukuVirtualDisplayManager {
             // 用户服务进程里创建过的虚拟屏会随进程退出被系统回收，
             // 单纯调 releaseAll 只能清当前进程记录，历史残留清不掉。
             shizuku.restartUserService();
-            log("已重启用户服务以释放遗留虚拟屏");
+            logImportant("已重启用户服务以释放遗留虚拟屏");
         }
+    }
+
+    /**
+     * 残留屏自动清理：app 重启后会话表空了，但用户服务进程还活着、
+     * 它建的虚拟屏全留在系统里（实测可堆到十几块，白占 GPU 内存与合成资源）。
+     * 仅在「无会话 + 无守护快照 + 无建屏进行中」时执行——有任何活动屏都绝不碰。
+     */
+    public static void cleanupResidualDisplaysIfIdle() {
+        if (creatingDisplay) return;
+        if (!listSessions().isEmpty() || hasSnapshot()) return;
+        new Thread(() -> {
+            try {
+                if (!ensureShizuku(null)) return;
+                // 双重检查：进线程后建屏可能已经开始
+                if (creatingDisplay || !listSessions().isEmpty() || hasSnapshot()) return;
+                releaseOrphanDisplays();
+            } catch (Throwable ignored) {
+            }
+        }, "vd-orphan-clean").start();
     }
 
     public static String diagnoseInjection() {
