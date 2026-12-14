@@ -91,6 +91,10 @@ public class MirrorDisplaySession {
      *  两边必须互斥——否则拷贝进行中旧帧被回收 → native use-after-free（同 261213 崩溃类）。 */
     private final Object cacheLock = new Object();
 
+    /** 帧处理互斥锁：帧线程的取帧/分发与「按需取帧」（getLastFrame 的同步抓取）
+     *  共用，防止 acquireLatestImage 跨线程并发消费。 */
+    private final Object frameLock = new Object();
+
     /** 最近一帧缓存：供虚拟屏截图（任务目标屏路由）按需取用；帧位图由 GC 回收 */
     private volatile Bitmap lastFrameCache;
     /** aux（管理页缩略图）用的降采样帧缓存：只在 lastFrameCache 换新时重缩放（≤10fps），不再 15fps 重复缩放。 */
@@ -280,10 +284,10 @@ public class MirrorDisplaySession {
             } catch (Throwable ignored) {
             }
             if (!auxListeners.isEmpty() && lastFrameCache != null && !lastFrameCache.isRecycled()) {
-                // 辅助监听（管理页缩略图）独立限速 15fps。降采样帧只在缓存换新时重做
-                // （≤10fps），同一个 auxScaled 位图复用下发——缩略图侧不回收，
+                // 辅助监听（管理页缩略图）独立限速 2fps——缩略图无需流畅，省持续缩放开销。
+                // 降采样帧只在缓存换新时重做，同一个 auxScaled 位图复用下发——缩略图侧不回收，
                 // 生命周期由本会话管理。软件源纯 CPU 缩放零风险
-                if (now - lastAuxTs >= 66L) {
+                if (now - lastAuxTs >= 500L) {
                     lastAuxTs = now;
                     if (auxScaled == null || auxScaled.isRecycled() || auxScaledSrc != lastFrameCache) {
                         Bitmap scaled = scaledSnapshot(lastFrameCache, 480);
@@ -335,13 +339,40 @@ public class MirrorDisplaySession {
         }
     }
 
-    /** 取最近一帧的拷贝（软件位图），调用方可安全持有/绘制；M1：拷贝失败返回 null，绝不交出缓存原件。
-     *  拷贝在锁内完成：与帧线程的缓存换新/旧帧回收互斥，拷贝中源位图绝不会被回收。 */
+    /** 取最近一帧的拷贝（软件位图），调用方可安全持有/绘制。
+     *  M3：优先按需从 ImageReader 同步抓最新帧（比缓存新，目标屏心跳只有 2fps，
+     *  缓存可能滞后 500ms，截图路由需要新鲜画面）；抓取失败回退缓存拷贝。
+     *  frameLock 内执行：与帧线程的取帧/分发串行，防跨线程并发消费 ImageReader。 */
     public Bitmap getLastFrame() {
-        synchronized (cacheLock) {
-            Bitmap b = lastFrameCache;
-            if (b == null || b.isRecycled()) return null;
-            return copySnapshot(b);
+        synchronized (frameLock) {
+            Bitmap fresh = grabLatestFrame();
+            if (fresh != null) return fresh;
+            synchronized (cacheLock) {
+                Bitmap b = lastFrameCache;
+                if (b == null || b.isRecycled()) return null;
+                return copySnapshot(b);
+            }
+        }
+    }
+
+    /** 从 ImageReader 直接取最新一帧并拷成软件位图；无新帧/失败返回 null。 */
+    private Bitmap grabLatestFrame() {
+        ImageReader reader = imageReader;
+        if (reader == null || !running) return null;
+        Image image = null;
+        try {
+            image = reader.acquireLatestImage();
+            if (image == null) return null;
+            Bitmap bitmap = hardwareBuffers ? wrapHardware(image) : toBitmap(image);
+            if (bitmap == null) return null;
+            frameCount++;
+            Bitmap copy = copySnapshot(bitmap);
+            if (bitmap != swBufA && bitmap != swBufB && !bitmap.isRecycled()) bitmap.recycle();
+            return copy;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (image != null) image.close();
         }
     }
 
@@ -401,21 +432,40 @@ public class MirrorDisplaySession {
     private boolean framePending = false;
     private final Runnable frameProcessor = this::processLatestFrame;
 
+    /** 按消费者情况算当前生效帧率：
+     *  有主监听 → 预览档位；只有 aux（管理页缩略图）→ 3fps 足够；
+     *  无人观看的目标屏 → 2fps 心跳维持缓存（此前 10fps 持续拷 12MB 帧，纯浪费）；
+     *  静止检测只作用于预览路径（降到 10fps），心跳路径本来就是 2。
+     */
+    private int currentEffectiveFps() {
+        int fps;
+        if (listener != null) fps = maxFps;
+        else if (!auxListeners.isEmpty()) fps = 3;
+        else fps = 2;
+        if (fpsCap > 0 && fpsCap < fps) fps = fpsCap;
+        if (adaptiveLowFps) fps = Math.min(fps, 10);
+        return Math.max(1, fps);
+    }
+
     private void scheduleFrameWork() {
         if (framePending || !running || frameHandler == null) return;
         long now = System.currentTimeMillis();
-        int effectiveFps = listener != null ? maxFps : 10;
-        if (fpsCap > 0 && fpsCap < effectiveFps) effectiveFps = fpsCap;
-        if (adaptiveLowFps) effectiveFps = Math.min(effectiveFps, 10);
-        long minInterval = 1000L / Math.max(1, effectiveFps);
+        long minInterval = 1000L / currentEffectiveFps();
         long wait = Math.max(0L, lastFrameTs + minInterval - now);
         framePending = true;
         frameHandler.postDelayed(frameProcessor, wait);
     }
 
-    /** 帧线程上取最新一帧并分发（两处 ImageReader 共用）。 */
+    /** 帧线程上取最新一帧并分发（两处 ImageReader 共用）。
+     *  frameLock 内执行：与按需取帧（getLastFrame 同步抓取）串行。 */
     private void processLatestFrame() {
         framePending = false;
+        synchronized (frameLock) {
+            processLatestFrameLocked();
+        }
+    }
+
+    private void processLatestFrameLocked() {
         ImageReader reader = imageReader;
         if (reader == null || !running) return;
         Image image = null;
@@ -425,14 +475,11 @@ public class MirrorDisplaySession {
             boolean target = ShizukuVirtualDisplayManager.isTaskTarget(displayId);
             if (listener == null && auxListeners.isEmpty() && !target) {
                 // 没人看且非任务目标屏才直接丢弃；目标屏即使没开预览也要
-                // 持续缓存最近帧供图像识别/截图路由使用
+                // 持续缓存最近帧供图像识别/截图路由使用（2fps 心跳）
                 return;
             }
             long now = System.currentTimeMillis();
-            int effectiveFps = listener != null ? maxFps : 10;
-            if (fpsCap > 0 && fpsCap < effectiveFps) effectiveFps = fpsCap;
-            if (adaptiveLowFps) effectiveFps = Math.min(effectiveFps, 10);
-            int minInterval = 1000 / Math.max(1, effectiveFps);
+            int minInterval = 1000 / currentEffectiveFps();
             if (now - lastFrameTs < minInterval) {
                 // P1：不丢帧——到下一个时间槽再取一次最新帧（acquireLatestImage 届时拿最新）
                 if (frameHandler != null && running) {
