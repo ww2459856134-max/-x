@@ -120,7 +120,7 @@ public class MirrorDisplaySession {
     private volatile long cachePauseUntil = 0L;
 
     public void pauseCacheFor(long ms) {
-        cachePauseUntil = System.currentTimeMillis() + ms;
+        cachePauseUntil = android.os.SystemClock.elapsedRealtime() + ms;
     }
 
     public void clearGapSamples() {
@@ -326,7 +326,7 @@ public class MirrorDisplaySession {
 
     /** 会话侧帧率诊断快照（预览页「帧率诊断」用），多行文本。 */
     public String frameDiagSnapshot() {
-        long now = System.currentTimeMillis();
+        long now = android.os.SystemClock.elapsedRealtime();
         long sinceFrame = lastFrameTs > 0 ? now - lastFrameTs : -1;
         return String.format(java.util.Locale.US,
                 "—— 会话配置 ——\n"
@@ -601,7 +601,9 @@ public class MirrorDisplaySession {
 
     private void scheduleFrameWork() {
         if (framePending || !running || frameHandler == null) return;
-        long now = System.currentTimeMillis();
+        // 单调毫秒时钟：currentTimeMillis 在部分设备粒度粗/会跳，wait 抖动会让
+        // vsync 与 postDelayed 分支来回横跳，出帧节拍反而变差（实测回归 94%→67%）
+        long now = android.os.SystemClock.elapsedRealtime();
         long minInterval = Math.round(1000.0 / currentEffectiveFps());
         long wait = Math.max(0L, lastFrameTs + minInterval - now);
         framePending = true;
@@ -643,9 +645,10 @@ public class MirrorDisplaySession {
                 // 持续缓存最近帧供图像识别/截图路由使用（2fps 心跳）
                 return;
             }
-            long now = System.currentTimeMillis();
+            long now = android.os.SystemClock.elapsedRealtime();
             int minInterval = 1000 / currentEffectiveFps();
-            if (now - lastFrameTs < minInterval) {
+            // 2ms 提前容差：vsync 对齐回调可能比时间槽早几毫秒，提前出帧保持 vsync 节拍
+            if (now - lastFrameTs < minInterval - 2) {
                 // P1：不丢帧——到下一个时间槽再取一次最新帧（acquireLatestImage 届时拿最新）
                 if (frameHandler != null && running) {
                     framePending = true;
