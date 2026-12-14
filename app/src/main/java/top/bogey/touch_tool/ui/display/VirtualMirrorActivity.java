@@ -1017,26 +1017,39 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                         int[][] sessSeg = splitGaps(sessGaps, sessTs, upTs);
                         int[][] texSeg = splitGaps(texGaps, texTs, upTs);
                         int[][] vsSeg = splitGaps(vsyncGaps, vsyncTs, upTs);
+                        int sessBeforeJank = overRatio(sessSeg[0], expect * 3 / 2);
                         int sessAfterJank = overRatio(sessSeg[1], expect * 3 / 2);
                         int texAfterJank = overRatio(texSeg[1], expect * 3 / 2);
                         int vsAfterJank = overRatio(vsSeg[1], vsExpect * 3 / 2);
-                        int sessBeforeJank = overRatio(sessSeg[0], expect * 3 / 2);
+                        boolean beforeEnough = sessSeg[0].length >= 8;
+                        sb.append(String.format("松手后超 1.5 倍期望间隔占比：层1 出帧 %d%% / 层2 上屏 %d%% / 层3 vsync %d%%\n",
+                                sessAfterJank, texAfterJank, vsAfterJank));
+                        // 最大间隔出现在松手后多久：松手瞬间集中=真卡顿；散在窗口尾段=惯性减速占空比
+                        sb.append("层1 松手后最大间隔 Top5：").append(topGapsAfter(sessGaps, sessTs, upTs, 5)).append('\n');
+                        sb.append("层2 松手后最大间隔 Top5：").append(topGapsAfter(texGaps, texTs, upTs, 5)).append('\n');
                         boolean dropped = mainHz1 < mainHz0;
                         if (dropped) {
                             sb.append("⚠ 采样期间主屏刷新率降档（").append(mainHz0).append("→").append(mainHz1)
                                     .append("）：MIUI 合成节拍跟随主屏，松手段合成被分频——这是松手卡的主因\n");
                         }
-                        if (sessSeg[1].length >= 8 && sessAfterJank >= 15 && sessAfterJank > sessBeforeJank + 8) {
-                            sb.append("⚠ 层1 松手后出帧成片变稀（松手前 ").append(sessBeforeJank).append("% → 松手后 ")
-                                    .append(sessAfterJank).append("%）：副屏应用/合成器在松手后降节拍（touch boost 回落）\n");
-                        } else if (texSeg[1].length >= 8 && texAfterJank >= 15 && sessAfterJank < 10) {
-                            sb.append("⚠ 层1 均匀但层2 松手后变稀：上屏消费掉帧（主线程/TextureView 调度）\n");
-                        } else if (vsSeg[1].length >= 8 && vsAfterJank >= 15 && texAfterJank < 10 && sessAfterJank < 10) {
-                            sb.append("⚠ 层1/2 均匀但 vsync 松手后尖峰：主线程短暂阻塞，未影响预览链路\n");
+                        if (sessAfterJank < 10) {
+                            sb.append("层1：源端（副屏应用+合成器）节拍均匀，出帧侧无卡顿\n");
+                        } else {
+                            sb.append("⚠ 层1 松手后存在成片稀疏间隔：对照上方 Top5 的时刻——\n")
+                                    .append("  集中在松手后 0~400ms = 松手瞬间真卡顿（应用/合成器抖动）；\n")
+                                    .append("  散在窗口尾段 = 惯性减速爬行段的正常稀疏出帧（内容变化慢，不是卡顿）\n");
                         }
-                        if (!dropped && sessAfterJank < 10 && texAfterJank < 10 && sessSeg[1].length >= 8) {
-                            sb.append("松手后段三层节拍均均匀：预览链路与源端都没有卡顿。\n")
-                                    .append("卡感大概率是应用惯性动画本身（scroll friction 减速曲线/减速段帧率感知），或未落在采样窗口\n");
+                        if (texAfterJank >= 10 && texAfterJank > sessAfterJank + 5) {
+                            sb.append("⚠ 层2 上屏消费跳帧多于层1：UI 线程偶发阻塞导致 TextureView 消费不齐（对观感影响小，直绘不经主线程）\n");
+                        }
+                        if (vsAfterJank >= 15 && texAfterJank < 10 && sessAfterJank < 10) {
+                            sb.append("⚠ 层3 vsync 松手后尖峰但 1/2 层均匀：主线程短暂阻塞，未影响预览链路\n");
+                        }
+                        if (!dropped && sessAfterJank < 10 && texAfterJank < 10) {
+                            sb.append("三层松手后节拍均均匀：预览链路与源端都没有卡顿，卡感来自应用惯性减速曲线本身\n");
+                        }
+                        if (beforeEnough && sessAfterJank >= 15 && sessAfterJank > sessBeforeJank + 8) {
+                            sb.append("（松手前段对照：").append(sessBeforeJank).append("%）\n");
                         }
                     }
                 } catch (Throwable t) {
@@ -1065,6 +1078,35 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                     .setNegativeButton("关闭", null)
                     .show());
         }, "vd-jank-diag").start();
+    }
+
+    /** 松手后段最大间隔 TopN：输出 "间隔@松手+偏移ms"，偏移=间隔结束时刻相对松手时刻。
+     *  偏移小=松手瞬间真卡顿；偏移大且连续=惯性尾段正常稀疏出帧。 */
+    private static String topGapsAfter(int[] gaps, long[] ts, long upTs, int topN) {
+        if (gaps == null || gaps.length == 0) return "（无样本）";
+        if (upTs <= 0 || ts == null || ts.length < gaps.length) {
+            // 无松手时刻：给最大几个间隔不带偏移
+            int[] copy = gaps.clone();
+            java.util.Arrays.sort(copy);
+            StringBuilder b = new StringBuilder();
+            for (int i = copy.length - 1; i >= 0 && i > copy.length - 1 - topN; i--) b.append(copy[i]).append("ms ");
+            return "（无松手时刻）" + b;
+        }
+        // 选择排序取前 N 大（样本量 ≤2000，开销可忽略）
+        int n = Math.min(topN, gaps.length);
+        StringBuilder b = new StringBuilder();
+        boolean[] used = new boolean[gaps.length];
+        for (int k = 0; k < n; k++) {
+            int best = -1;
+            for (int i = 0; i < gaps.length; i++) {
+                if (used[i] || ts[i] <= upTs) continue;
+                if (best < 0 || gaps[i] > gaps[best]) best = i;
+            }
+            if (best < 0) break;
+            used[best] = true;
+            b.append(gaps[best]).append("ms@UP+").append(ts[best] - upTs).append("ms  ");
+        }
+        return b.length() == 0 ? "（松手后无样本）" : b.toString();
     }
 
     /** 按松手时刻把间隔样本切成 松手前/松手后 两段（gap 归属由其结束时刻决定）。
