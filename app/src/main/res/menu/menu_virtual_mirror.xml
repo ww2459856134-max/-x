@@ -28,6 +28,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_fps_diag"
+        android:title="帧率诊断"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_float"
         android:title="转为悬浮窗"
         app:showAsAction="never" />

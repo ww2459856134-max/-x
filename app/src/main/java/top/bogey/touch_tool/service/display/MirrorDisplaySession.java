@@ -209,6 +209,59 @@ public class MirrorDisplaySession {
         return frameCount;
     }
 
+    /** 当前生效帧率档位（预览=maxFps / 仅缩略图=3 / 挂机=2，受上限与静止降帧约束）。 */
+    public int getEffectiveFps() {
+        return currentEffectiveFps();
+    }
+
+    public boolean isAdaptiveLowFps() {
+        return adaptiveLowFps;
+    }
+
+    public int getStaticStreak() {
+        return staticStreak;
+    }
+
+    public boolean isHardwareBuffers() {
+        return hardwareBuffers;
+    }
+
+    public int getMaxFps() {
+        return maxFps;
+    }
+
+    public int getAuxListenerCount() {
+        return auxListeners.size();
+    }
+
+    public int getDisplayWidth() {
+        return width;
+    }
+
+    public int getDisplayHeight() {
+        return height;
+    }
+
+    /** 会话侧帧率诊断快照（预览页「帧率诊断」用），多行文本。 */
+    public String frameDiagSnapshot() {
+        long now = System.currentTimeMillis();
+        long sinceFrame = lastFrameTs > 0 ? now - lastFrameTs : -1;
+        return String.format(java.util.Locale.US,
+                "—— 会话配置 ——\n"
+                        + "屏 #%d  %dx%d  硬件帧=%s\n"
+                        + "预览档位上限 maxFps=%d  副屏帧率上限 fpsCap=%s\n"
+                        + "当前生效档位 %d fps\n"
+                        + "静止降帧=%s（连续不变 %d 周期，≥20 触发 → 压到 10fps）\n"
+                        + "预览监听=%s  缩略图监听=%d 个\n"
+                        + "帧线程总出帧 %d 帧  最后一帧距今 %s",
+                displayId, width, height, hardwareBuffers ? "HardwareBuffer" : "软件拷贝",
+                maxFps, fpsCap > 0 ? fpsCap + "fps" : "未设",
+                currentEffectiveFps(),
+                adaptiveLowFps ? "已触发" : "未触发", staticStreak,
+                listener != null ? "已挂载" : "未挂载", auxListeners.size(),
+                frameCount, sinceFrame < 0 ? "—" : sinceFrame + "ms");
+    }
+
     /** ImageReader 输出 Surface（直渲预览退出时恢复输出用），未走 ImageReader 路径时为 null。 */
     public Surface getReaderSurface() {
         return readerSurface;

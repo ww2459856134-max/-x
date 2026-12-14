@@ -123,6 +123,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.set(toHq);
                 setupPreviewBuffer();
                 Toast.makeText(this, toHq ? "预览画质：高清（120fps）" : "预览画质：流畅（30fps 更省电）", Toast.LENGTH_SHORT).show();
+            } else if (id == R.id.action_fps_diag) {
+                showFpsDiag();
             } else if (id == R.id.action_float) {
                 // 悬浮窗模式：把画面缩成可拖动小窗（Service 会等本页退场后接管直渲 Surface）
                 int fid = attachedDisplayId;
@@ -399,11 +401,27 @@ public class VirtualMirrorActivity extends AppCompatActivity {
 
     private final android.graphics.Rect hwDst = new android.graphics.Rect();
 
+    /** 每帧预览绘制耗时统计（帧线程，仅取时间戳，开销可忽略）：诊断瓶颈用。 */
+    private long drawCostSum = 0L;
+    private long drawCostMax = 0L;
+    private int drawCostCount = 0;
+
+    private long drawCostAvgMs() {
+        return drawCostCount > 0 ? drawCostSum / drawCostCount : 0;
+    }
+
+    private void resetDrawCost() {
+        drawCostSum = 0;
+        drawCostMax = 0;
+        drawCostCount = 0;
+    }
+
     /** P2：帧线程硬件 Canvas 直绘预览——帧位图直接 GPU blit 到 TextureView，零拷贝、
      *  不进主线程；directRender 标志在首帧绘制成功后置位（复用触摸映射的 imageView 分支）。 */
     private void drawFrameHardware(Bitmap bitmap) {
         android.view.Surface s = previewSurface;
         if (s == null || !s.isValid() || bitmap == null || bitmap.isRecycled()) return;
+        long costStart = android.os.SystemClock.elapsedRealtime();
         try {
             android.graphics.Canvas canvas = s.lockHardwareCanvas();
             if (canvas == null) canvas = s.lockCanvas(new android.graphics.Rect());
@@ -420,6 +438,12 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 canvas.drawBitmap(bitmap, null, hwDst, null);
             } finally {
                 s.unlockCanvasAndPost(canvas);
+            }
+            long cost = android.os.SystemClock.elapsedRealtime() - costStart;
+            if (drawCostCount < 60) { // 采样最近约 60 帧，满了停表等诊断读取后重置
+                drawCostSum += cost;
+                if (cost > drawCostMax) drawCostMax = cost;
+                drawCostCount++;
             }
             frames++;
             long now = System.currentTimeMillis();
@@ -667,6 +691,82 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             imageView.setLayoutParams(flp);
         }
         imageView.setTransform(null);
+    }
+
+    /** 帧率诊断：实测预览 fps + 每帧绘制耗时 + 会话配置 + ROM 合成层刷新率，给出瓶颈判定。 */
+    private void showFpsDiag() {
+        MirrorDisplaySession s = session;
+        if (s == null) {
+            Toast.makeText(this, "会话未就绪", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final MirrorDisplaySession sess = s;
+        int displayId = attachedDisplayId;
+        Toast.makeText(this, "正在采样 2 秒…请在副屏上滑动画面", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            try {
+                // 1. 会话配置快照（采样前取，静止降帧状态要结合滑动场景解读）
+                sb.append(sess.frameDiagSnapshot()).append('\n');
+                // 2. 实测采样：重置绘制统计，采 2 秒内帧线程出帧数与绘制耗时
+                int count0 = sess.getFrameCount();
+                resetDrawCost();
+                long sampleStart = android.os.SystemClock.elapsedRealtime();
+                Thread.sleep(2000L);
+                long sampleMs = android.os.SystemClock.elapsedRealtime() - sampleStart;
+                int actualFps = Math.round((sess.getFrameCount() - count0) * 1000f / sampleMs);
+                long drawAvg = drawCostAvgMs();
+                long drawMax = drawCostMax;
+                int drawSamples = drawCostCount;
+                sb.append(String.format(java.util.Locale.US,
+                        "\n—— 实测（采样 %.1f 秒）——\n"
+                                + "帧线程出帧 %d fps\n"
+                                + "预览绘制耗时 平均 %dms / 最大 %dms（%d 帧样本，>12ms 即绘制瓶颈）\n",
+                        sampleMs / 1000f, actualFps, drawAvg, drawMax, drawSamples));
+                // 3. ROM 合成层：副屏实际刷新率
+                String dump = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                        .run("dumpsys display | grep -A3 \"TouchToolVD\" | grep refreshRate | head -2");
+                if (dump != null && !dump.isEmpty()) {
+                    sb.append("\n—— ROM 合成层 ——\n").append(dump.trim()).append('\n');
+                } else {
+                    sb.append("\n—— ROM 合成层 ——\n（读不到副屏刷新率）\n");
+                }
+                // 4. 瓶颈判定
+                sb.append("\n—— 判定 ——\n");
+                int effective = sess.getEffectiveFps();
+                if (sess.isAdaptiveLowFps()) {
+                    sb.append("⚠ 静止降帧已触发：画面停变 2 秒后档位压到 10fps，滑动时异常请反馈\n");
+                }
+                if (drawAvg > 12 && drawSamples > 10) {
+                    sb.append("⚠ 绘制瓶颈：每帧 GPU blit + 提交耗时过高，帧线程被拖慢\n");
+                }
+                if (actualFps >= effective - 2) {
+                    sb.append(String.format("实测 %d fps ≈ 生效档位 %d fps：帧线程满负荷运行，上限来自档位/降帧，非卡顿\n", actualFps, effective));
+                } else if (drawAvg > 12 && drawSamples > 10) {
+                    sb.append(String.format("实测 %d fps 低于生效档位 %d fps：瓶颈在预览绘制（见上方耗时）\n", actualFps, effective));
+                } else {
+                    sb.append(String.format("实测 %d fps 低于生效档位 %d fps 且绘制不慢：源端（副屏应用渲染/合成器）出帧不足\n", actualFps, effective));
+                }
+                if (sess.getMaxFps() < 120) {
+                    sb.append("提示：预览画质当前为流畅档（30fps），可切「预览画质」到高清\n");
+                }
+            } catch (InterruptedException e) {
+                return;
+            } catch (Throwable t) {
+                sb.append("诊断异常：").append(t);
+            }
+            String text = sb.toString();
+            runOnUiThread(() -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(VirtualMirrorActivity.this)
+                    .setTitle("帧率诊断")
+                    .setMessage(text)
+                    .setPositiveButton("复制", (d, w) -> {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("fpsDiag", text));
+                        Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show());
+        }, "vd-fps-diag").start();
     }
 
     private void switchToPreview() {
