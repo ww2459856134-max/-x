@@ -79,7 +79,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         .setPositiveButton("重启", (d, w) -> new Thread(() -> {
                             ShizukuVirtualDisplayManager.closeAllManual();
                             ShizukuVirtualDisplayManager.releaseOrphanDisplays();
-                            toast("用户服务已重启，重新创建副屏即可生效");
+                            runOnUiThread(() -> toast("用户服务已重启，重新创建副屏即可生效"));
                         }, "vd-restart-svc").start())
                         .setNegativeButton("取消", null)
                         .show();
