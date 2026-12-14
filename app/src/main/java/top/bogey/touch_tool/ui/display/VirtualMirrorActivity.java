@@ -365,11 +365,14 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         public void onFrame(Bitmap bitmap, long timestampMs) {
             // P2：帧线程硬件 Canvas 直绘（悬浮窗 v97 同款）——预览不再占用主线程，
             // 主屏繁忙时预览滑动也不掉帧。老系统（API<23 / Surface 失效）兜底走
-            // FrameView 主线程路径
-            if (android.os.Build.VERSION.SDK_INT >= 23
-                    && previewSurface != null && previewSurface.isValid()) {
-                drawFrameHardware(bitmap);
-                return;
+            // FrameView 主线程路径（safeCopy 每帧 ~10ms，帧率上限约 55fps）
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                Surface s = previewSurface;
+                if (s == null || !s.isValid()) s = rebuildPreviewSurface();
+                if (s != null && s.isValid()) {
+                    drawFrameHardware(bitmap);
+                    return;
+                }
             }
             Bitmap toRecycle = null;
             boolean schedule;
@@ -633,14 +636,13 @@ public class VirtualMirrorActivity extends AppCompatActivity {
 
         @Override
         public boolean onSurfaceTextureDestroyed(@androidx.annotation.NonNull SurfaceTexture st) {
-            // P2：预览恒走帧路径（不再切虚拟屏输出），这里只需释放绘制目标并复位状态
+            // P2：预览恒走帧路径（不再切虚拟屏输出），这里只需释放绘制目标并复位状态。
+            // TextureView 保持 VISIBLE：销毁后要靠重新渲染建出新 Surface，
+            // 设 INVISIBLE 会永远建不出来（预览跌回 40fps 软件路径的根因）
             previewSurface = null;
             previewTexture = null;
             directRender = false;
-            mainHandler.post(() -> {
-                frameView.setVisibility(View.VISIBLE);
-                imageView.setVisibility(View.INVISIBLE);
-            });
+            mainHandler.post(() -> frameView.setVisibility(View.VISIBLE));
             return true;
         }
 
@@ -721,8 +723,11 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 sb.append(String.format(java.util.Locale.US,
                         "\n—— 实测（采样 %.1f 秒）——\n"
                                 + "帧线程出帧 %d fps\n"
+                                + "预览直绘目标=%s（断链=走软件拷贝路径，帧率上限约 55）\n"
                                 + "预览绘制耗时 平均 %dms / 最大 %dms（%d 帧样本，>12ms 即绘制瓶颈）\n",
-                        sampleMs / 1000f, actualFps, drawAvg, drawMax, drawSamples));
+                        sampleMs / 1000f, actualFps,
+                        (previewSurface != null && previewSurface.isValid()) ? "有效（硬件直绘）" : "断链",
+                        drawAvg, drawMax, drawSamples));
                 // 3. ROM 合成层：副屏实际刷新率
                 String dump = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
                         .run("dumpsys display | grep -A3 \"TouchToolVD\" | grep refreshRate | head -2");
@@ -734,6 +739,9 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 // 4. 瓶颈判定
                 sb.append("\n—— 判定 ——\n");
                 int effective = sess.getEffectiveFps();
+                if (previewSurface == null || !previewSurface.isValid()) {
+                    sb.append("⚠ 直绘目标断链：预览在走每帧 ~10ms 软件拷贝的兜底路径（本轮已修复重建逻辑，覆盖安装后应消失）\n");
+                }
                 if (sess.isAdaptiveLowFps()) {
                     sb.append("⚠ 静止降帧已触发：画面停变 2 秒后档位压到 10fps，滑动时异常请反馈\n");
                 }
@@ -769,25 +777,47 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         }, "vd-fps-diag").start();
     }
 
+    /** 硬件直绘目标断链兜底：直接从 TextureView 取 SurfaceTexture 重建 Surface（不依赖
+     *  available 回调）。TextureView 不可见时不渲染就建不出 texture——此前预览因此
+     *  永远落在软件路径（每帧 safeCopy ~10ms，实测仅 40fps）。返回 null 表示尚无
+     *  texture（临时让 TextureView 可见以触发创建，FrameView 盖在上面不影响观感）。 */
+    private Surface rebuildPreviewSurface() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return null;
+        try {
+            android.graphics.SurfaceTexture st = imageView.getSurfaceTexture();
+            if (st == null) {
+                if (imageView.getVisibility() != View.VISIBLE) imageView.setVisibility(View.VISIBLE);
+                return null;
+            }
+            st.setDefaultBufferSize(displayWidth, displayHeight);
+            Surface s = new Surface(st);
+            previewSurface = s;
+            return s;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private void switchToPreview() {
         // MIUI 直渲合成实测会把副屏画面放大裁边：内容按约 0.61 缩放显示（应为 0.453），
         // 右侧约 14% 的画面被裁掉（桌面网格/应用右侧内容被切）。
         // ImageReader 帧通道画面完整（截图路由/悬浮窗均为证），因此预览恒走帧路径，
-        // 不再把虚拟屏输出切到预览 Surface。帧路径用 FrameView 硬件位图零拷贝直绘，
-        // 帧率上限 60fps，画质与触摸映射都不受影响。
+        // 不再把虚拟屏输出切到预览 Surface。帧路径优先硬件 Canvas 直绘到 TextureView
+        // （预览 TextureView 必须保持 VISIBLE——不可见时它不渲染、建不出 Surface，
+        // 直绘链路就断，预览跌回每帧 10ms 拷贝的软件路径，120 档只能跑 40fps）；
+        // 直绘不可用（老系统/Surface 断链）时由 FrameView 主线程路径兜底。
         directRender = false;
         frameView.setVisibility(View.VISIBLE);
-        imageView.setVisibility(View.INVISIBLE);
         placeholder.setVisibility(View.GONE);
         refreshStatusNow();
     }
 
     private void switchBackToReader() {
         // P2：预览不再切换虚拟屏输出（MIUI 热替换因合成裁边已废弃），
-        // 这里只复位界面状态——帧输出本来就没离开过 ImageReader
+        // 这里只复位界面状态——帧输出本来就没离开过 ImageReader。
+        // TextureView 保持 VISIBLE（预览直绘目标，不可见会断 Surface）
         directRender = false;
         frameView.setVisibility(View.VISIBLE);
-        imageView.setVisibility(View.INVISIBLE);
     }
 
     /** 直渲帧到达：只做 fps 统计与占位隐藏，绘制由 TextureView 自主完成。 */
