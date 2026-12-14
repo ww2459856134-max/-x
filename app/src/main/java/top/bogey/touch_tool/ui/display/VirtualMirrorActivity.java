@@ -113,6 +113,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 showResizeDialog();
             } else if (id == R.id.action_fps) {
                 showFpsDialog();
+            } else if (id == R.id.action_refresh_hz) {
+                showRefreshHzDialog();
             } else if (id == R.id.action_lifetime) {
                 showLifetimeDialog();
             } else if (id == R.id.action_guard) {
@@ -283,7 +285,26 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     }
 
     /** AQ4：副屏独立帧率——挂机屏 30 省电，操作屏 120 流畅。 */
-    private void showFpsDialog() {        ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
+    private void showRefreshHzDialog() {
+        int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_REFRESH_HZ.get();
+        String[] options = {"跟随主屏最高（120）", "144 Hz（实验）", "165 Hz（实验）"};
+        int[] values = {0, 144, 165};
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) checked = i;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("副屏刷新率（实验）")
+                .setMessage("虚拟屏没有物理面板，DMS 生成显示模式时可能接受超过主屏上限的刷新率。选择后需关闭并重建副屏生效，管理页「注入自检」可看建屏回读校验（显示实际模式）。ROM 不采纳时回落默认。")
+                .setSingleChoiceItems(options, checked, (d, which) -> {
+                    top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_REFRESH_HZ.set(values[which]);
+                    d.dismiss();
+                    Toast.makeText(this, "已选 " + options[which] + "——关闭副屏后重建生效", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showFpsDialog() {
+        ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
                 ? ShizukuVirtualDisplayManager.getSession(attachedDisplayId) : null;
         if (session == null) {
             Toast.makeText(this, "副屏不存在或已关闭", Toast.LENGTH_SHORT).show();
@@ -652,10 +673,18 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         }
     };
 
-    /** 画质档位：帧路径下调整帧率上限（高清=120fps / 流畅=30fps），帧率由镜像会话 maxFps 控制。 */
+    /** 画质档位：帧路径下调整帧率上限——跟随副屏实际刷新率（刷新率实验改 144/165 后自动同步），
+     *  流畅档固定 30fps 省电。 */
     private void setupPreviewBuffer() {
         if (session == null) return;
-        session.setMaxFps(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get() ? 120 : 30);
+        int hz = 120;
+        try {
+            android.view.Display d = ((android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE))
+                    .getDisplay(attachedDisplayId);
+            if (d != null) hz = Math.round(d.getRefreshRate());
+        } catch (Throwable ignored) {
+        }
+        session.setMaxFps(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get() ? Math.max(60, Math.min(hz, 240)) : 30);
         // 重发合成帧率提示：防 MIUI 省电策略把副屏 Surface 划回低帧率合成组
         session.refreshFrameRateHint();
     }

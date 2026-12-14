@@ -40,12 +40,16 @@ public class MirrorDisplaySession {
     }
 
     /**
-     * 主屏最高刷新率（app 进程内计算，随建屏请求传给 shell）。
+     * 建屏刷新率（app 进程内计算，随建屏请求传给 shell）。
      * 关键修复：此前在 shell 用户服务进程里就地取值，那个进程里主屏显示的是
      * LTPO 降频后的当前值（静止时 60），副屏被永久锁 60Hz——滑动卡顿的直接根源。
-     * 建屏请求必须用 app 进程读到的 supportedModes 最高值（120）。
+     * 默认取 app 进程读到的主屏 supportedModes 最高值（120）；
+     * 实验开关 VD_REFRESH_HZ>0 时按指定值请求（144/165）——虚拟屏无物理面板，
+     * DMS 生成模式时请求值是软约束，可能接受超主屏上限的值，回读校验为准。
      */
     private static float mainMaxRefreshRate() {
+        int override = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_REFRESH_HZ.get();
+        if (override >= 90) return override;
         float best = 60f;
         try {
             android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager)
