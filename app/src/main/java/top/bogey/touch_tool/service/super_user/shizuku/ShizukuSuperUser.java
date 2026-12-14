@@ -91,9 +91,14 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** 在 shell 进程里建一块虚拟屏，画面输出到传入的 Surface。 */
     public int createVirtualDisplay(int width, int height, int dpi, int flags, android.view.Surface surface) {
+        return createVirtualDisplay(width, height, dpi, flags, surface, 0f);
+    }
+
+    /** requestedRefreshRate：app 进程里算好的主屏最高刷新率（shell 进程里读不准）。 */
+    public int createVirtualDisplay(int width, int height, int dpi, int flags, android.view.Surface surface, float requestedRefreshRate) {
         if (shizukuService == null) return -1;
         try {
-            return shizukuService.createVirtualDisplay(width, height, dpi, flags, surface);
+            return shizukuService.createVirtualDisplay2(width, height, dpi, flags, surface, requestedRefreshRate);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return -1;

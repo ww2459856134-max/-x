@@ -38,6 +38,30 @@ public class MirrorDisplaySession {
         boolean isPublic = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PUBLIC.get();
         return isPublic ? (BASE_FLAGS | PUBLIC_FLAG) : BASE_FLAGS;
     }
+
+    /**
+     * 主屏最高刷新率（app 进程内计算，随建屏请求传给 shell）。
+     * 关键修复：此前在 shell 用户服务进程里就地取值，那个进程里主屏显示的是
+     * LTPO 降频后的当前值（静止时 60），副屏被永久锁 60Hz——滑动卡顿的直接根源。
+     * 建屏请求必须用 app 进程读到的 supportedModes 最高值（120）。
+     */
+    private static float mainMaxRefreshRate() {
+        float best = 60f;
+        try {
+            android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager)
+                    top.bogey.touch_tool.MainApplication.getInstance()
+                            .getSystemService(android.content.Context.DISPLAY_SERVICE);
+            android.view.Display display = dm == null ? null : dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            if (display != null) {
+                for (android.view.Display.Mode mode : display.getSupportedModes()) {
+                    if (mode.getRefreshRate() > best) best = mode.getRefreshRate();
+                }
+                if (display.getRefreshRate() > best) best = display.getRefreshRate();
+            }
+        } catch (Throwable ignored) {
+        }
+        return best;
+    }
     private static final int FLAG_OWN_FOCUS = 16384;
 
     private ImageReader imageReader;
@@ -359,7 +383,7 @@ public class MirrorDisplaySession {
             surface.setFrameRate(120.0f, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
         } catch (Throwable ignored) {
         }
-        int id = ((ShizukuSuperUser) superUser).createVirtualDisplay(width, height, dpi, flags, surface);
+        int id = ((ShizukuSuperUser) superUser).createVirtualDisplay(width, height, dpi, flags, surface, mainMaxRefreshRate());
         if (id <= 0) {
             String reason = "";
             if (superUser instanceof ShizukuSuperUser shizuku) {
@@ -486,7 +510,7 @@ public class MirrorDisplaySession {
             int flags = baseFlags();
             if (android.os.Build.VERSION.SDK_INT >= 34) flags |= FLAG_OWN_FOCUS;
 
-            displayId = ((ShizukuSuperUser) superUser).createVirtualDisplay(width, height, dpi, flags, surface);
+            displayId = ((ShizukuSuperUser) superUser).createVirtualDisplay(width, height, dpi, flags, surface, mainMaxRefreshRate());
             if (displayId <= 0) {
                 String reason = ((ShizukuSuperUser) superUser).getLastVirtualDisplayError();
                 releaseQuietly();

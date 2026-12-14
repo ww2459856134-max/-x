@@ -67,12 +67,21 @@ public class ShizukuService extends IShizukuService.Stub {
     /**
      * 在 shell 权限下用隐藏 API 建一块虚拟屏，画面输出到传入的 Surface。
      * 反射方式与参考实现一致：IDisplayManager.asInterface + VirtualDisplayConfig。
+     * requestedRefreshRate 由 app 进程算好传入——shell 用户服务进程里读不到可靠的主屏模式，
+     * 之前就地取值抓到 LTPO 降频后的 60，副屏被永久锁在低帧率（实测实锤）。
      */
     @Override
     public int createVirtualDisplay(int width, int height, int dpi, int flags, Surface surface) {
+        // 兼容旧 AIDL 事务：无外部刷新率时退回进程内取值（不准，仅兜底）
+        return createVirtualDisplay2(width, height, dpi, flags, surface, 0f);
+    }
+
+    @Override
+    public int createVirtualDisplay2(int width, int height, int dpi, int flags, Surface surface, float requestedRefreshRate) {
+
         try {
             Object displayManager = getDisplayManagerProxy();
-            Object config = buildConfig(width, height, dpi, flags, surface);
+            Object config = buildConfig(width, height, dpi, flags, surface, requestedRefreshRate);
             Object callback = newVirtualDisplayCallback();
             Method method = findCreateMethod(displayManager.getClass());
             Object result = method.invoke(displayManager, config, callback, null, "com.android.shell");
@@ -536,11 +545,11 @@ public class ShizukuService extends IShizukuService.Stub {
     /** 最近一次建屏请求的刷新率（回读校验用）。 */
     private volatile float lastRequestedRate = 0f;
 
-    private Object buildConfig(int width, int height, int dpi, int flags, Surface surface) throws Exception {
+    private Object buildConfig(int width, int height, int dpi, int flags, Surface surface, float requestedRate) throws Exception {
         Class<?> builderClass = Class.forName("android.hardware.display.VirtualDisplayConfig$Builder");
         // 每块屏唯一名字：部分 ROM 对同名显示会顶掉旧屏（开第二个关第一个），
         // 唯一化后多副屏并存才可靠
-        float requestedRate = refreshRate();
+        if (requestedRate < 60f) requestedRate = 60f;
         lastRequestedRate = requestedRate;
         Object builder = builderClass.getConstructor(String.class, int.class, int.class, int.class)
                 .newInstance("TouchToolVD-" + String.format("%04x", displaySeq++), width, height, dpi);

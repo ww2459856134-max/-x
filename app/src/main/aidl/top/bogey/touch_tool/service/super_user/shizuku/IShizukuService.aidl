@@ -8,6 +8,7 @@ interface IShizukuService {
     void destory() = 16777114;
     CmdResult runCommand(String cmd) = 1;
     int createVirtualDisplay(int width, int height, int dpi, int flags, in Surface surface) = 2;
+    int createVirtualDisplay2(int width, int height, int dpi, int flags, in Surface surface, float requestedRefreshRate) = 16;
     void releaseVirtualDisplay(int displayId) = 3;
     boolean injectTap(int displayId, float x, float y) = 4;
     boolean injectSwipe(int displayId, float x1, float y1, float x2, float y2, int durationMs) = 5;
