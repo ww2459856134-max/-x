@@ -726,10 +726,11 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 sb.append(String.format(java.util.Locale.US,
                         "\n—— 实测（采样 %.1f 秒）——\n"
                                 + "合成器投帧 %d fps（acquire 空手 %d 次）\n"
-                                + "帧线程出帧 %d fps\n"
+                                + "帧线程出帧 %d fps（帧间隔 min %dms / max %dms）\n"
                                 + "预览直绘目标=%s（断链=走软件拷贝路径，帧率上限约 55）\n"
                                 + "预览绘制耗时 平均 %dms / 最大 %dms（%d 帧样本，>12ms 即绘制瓶颈）\n",
                         sampleMs / 1000f, srcFps, acquireNull, actualFps,
+                        sess.getDiagIntervalMin(), sess.getDiagIntervalMax(),
                         (previewSurface != null && previewSurface.isValid()) ? "有效（硬件直绘）" : "断链",
                         drawAvg, drawMax, drawSamples));
                 // 3. ROM 合成层：当前屏实际刷新率 + 副屏应用图层帧率投票
@@ -785,7 +786,15 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 } else if (drawAvg > 12 && drawSamples > 10) {
                     sb.append(String.format("实测 %d fps 低于生效档位 %d fps：瓶颈在预览绘制（见上方耗时）\n", actualFps, effective));
                 } else if (srcFps <= actualFps + 3) {
-                    sb.append(String.format("合成器只投了 %d fps：源端（副屏应用渲染/帧率投票）不足 120，不是预览链路问题。可在副屏滑动时看应用自身的帧率投票\n", srcFps));
+                    int imin = sess.getDiagIntervalMin();
+                    if (imin > 0 && imin <= 10) {
+                        sb.append(String.format(
+                                "合成器投帧 %d fps，但滑动中帧间隔最短 %dms（≈%d fps 满速）——链路已跑满 120，\n"
+                                        + "平均 fps 低是因为采样窗口里有停顿（松手后内容静止，合成器不出帧属正常行为）\n",
+                                srcFps, imin, Math.round(1000f / imin)));
+                    } else {
+                        sb.append(String.format("合成器只投了 %d fps（帧间隔最短 %dms）：源端渲染节拍不足 120，不是预览链路问题\n", srcFps, imin));
+                    }
                 } else {
                     sb.append(String.format("源端投了 %d fps 但只出帧 %d：被档位/节流限制（生效档位 %d）\n", srcFps, actualFps, effective));
                 }

@@ -212,6 +212,10 @@ public class MirrorDisplaySession {
     /** 帧率诊断计数：acquire 总次数 / 空手次数（源端没投帧）。 */
     private int acquireHitCount = 0;
     private int acquireNullCount = 0;
+    /** 帧率诊断：出帧间隔统计（min/max，ms）——滑动中 min≈8ms 即 120 满速。 */
+    private int diagIntervalMin = Integer.MAX_VALUE;
+    private int diagIntervalMax = 0;
+    private long diagLastFrameTs = 0L;
 
     public int getAcquireHitCount() {
         return acquireHitCount;
@@ -224,6 +228,18 @@ public class MirrorDisplaySession {
     public void resetAcquireStats() {
         acquireHitCount = 0;
         acquireNullCount = 0;
+        diagIntervalMin = Integer.MAX_VALUE;
+        diagIntervalMax = 0;
+        diagLastFrameTs = 0L;
+    }
+
+    /** 出帧间隔 min/max（毫秒），无样本时 min=-1。 */
+    public int getDiagIntervalMin() {
+        return diagIntervalMin == Integer.MAX_VALUE ? -1 : diagIntervalMin;
+    }
+
+    public int getDiagIntervalMax() {
+        return diagIntervalMax;
     }
 
     /** 当前生效帧率档位（预览=maxFps / 仅缩略图=3 / 挂机=2，受上限与静止降帧约束）。 */
@@ -568,6 +584,14 @@ public class MirrorDisplaySession {
             Bitmap bitmap = hardwareBuffers ? wrapHardware(image) : toBitmap(image);
             if (bitmap == null) return;
             frameCount++;
+            // 帧率诊断：出帧间隔分布（帧线程取时间戳，开销可忽略）
+            long diagNow = android.os.SystemClock.elapsedRealtime();
+            if (diagLastFrameTs > 0) {
+                int gap = (int) (diagNow - diagLastFrameTs);
+                if (gap < diagIntervalMin) diagIntervalMin = gap;
+                if (gap > diagIntervalMax) diagIntervalMax = gap;
+            }
+            diagLastFrameTs = diagNow;
             lastFrameTs = now;
             // 统一分发：主/辅监听 + 缓存（目标屏无人观看时也维护缓存）
             dispatchFrame(bitmap, now, target);
