@@ -260,7 +260,11 @@ public class ShizukuService extends IShizukuService.Stub {
             KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0);
             setDisplayId(down, displayId);
             boolean ok = inject(down);
-            KeyEvent up = new KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0);
+            // 抬起时间戳必须固定：此前 up 取实时时钟，down/up 之间是 AIDL 往返的真实
+            // 耗时，系统负载高时（建屏/启动应用并发）超过 400ms 就被判成「长按」——
+            // launchAppReliable 启动前注入的 HOME 键因此变成「长按 Home」，MIUI 直接
+            // 唤起超级小爱（屏幕底部弹「我在听…」AI 面板）。固定 60ms 短按消除该竞态
+            KeyEvent up = new KeyEvent(now, now + 60, KeyEvent.ACTION_UP, keyCode, 0);
             setDisplayId(up, displayId);
             ok &= inject(up);
             return ok;
