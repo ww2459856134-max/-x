@@ -291,17 +291,47 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         int[] values = {0, 144, 165};
         int checked = 0;
         for (int i = 0; i < values.length; i++) if (values[i] == current) checked = i;
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+
+        // Material 对话框 setMessage + setSingleChoiceItems 同用时选项列表会被吞掉，改用自定义视图承载说明+选项
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (24 * density);
+        int padV = (int) (12 * density);
+
+        android.widget.LinearLayout container = new android.widget.LinearLayout(this);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+
+        android.widget.TextView msg = new android.widget.TextView(this);
+        msg.setText("虚拟屏没有物理面板，DMS 生成显示模式时可能接受超过主屏上限的刷新率。选择后需关闭并重建副屏生效，管理页「注入自检」可看建屏回读校验（显示实际模式）。ROM 不采纳时回落默认。");
+        msg.setTextSize(14);
+        msg.setPadding(padH, padV, padH, padV / 2);
+        container.addView(msg);
+
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.ListView.CHOICE_MODE_SINGLE);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_single_choice, options);
+        list.setAdapter(adapter);
+        list.setItemChecked(checked, true);
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_REFRESH_HZ.set(values[position]);
+            Toast.makeText(this, "已选 " + options[position] + "——关闭副屏后重建生效", Toast.LENGTH_LONG).show();
+            if (refreshHzDialogRef != null && refreshHzDialogRef.get() != null) refreshHzDialogRef.get().dismiss();
+        });
+        android.widget.LinearLayout.LayoutParams listParams = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        listParams.setMargins(padH, 0, padH, padV);
+        list.setLayoutParams(listParams);
+        container.addView(list);
+
+        androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("副屏刷新率（实验）")
-                .setMessage("虚拟屏没有物理面板，DMS 生成显示模式时可能接受超过主屏上限的刷新率。选择后需关闭并重建副屏生效，管理页「注入自检」可看建屏回读校验（显示实际模式）。ROM 不采纳时回落默认。")
-                .setSingleChoiceItems(options, checked, (d, which) -> {
-                    top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_REFRESH_HZ.set(values[which]);
-                    d.dismiss();
-                    Toast.makeText(this, "已选 " + options[which] + "——关闭副屏后重建生效", Toast.LENGTH_LONG).show();
-                })
+                .setView(container)
                 .setNegativeButton("取消", null)
                 .show();
+        refreshHzDialogRef = new java.lang.ref.WeakReference<>(dialog);
     }
+
+    private java.lang.ref.WeakReference<androidx.appcompat.app.AlertDialog> refreshHzDialogRef;
 
     private void showFpsDialog() {
         ShizukuVirtualDisplayManager.Session session = attachedDisplayId > 0
