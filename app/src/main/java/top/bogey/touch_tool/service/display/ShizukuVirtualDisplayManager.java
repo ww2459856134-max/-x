@@ -401,6 +401,44 @@ public class ShizukuVirtualDisplayManager {
     }
 
     /**
+     * 刷新率诊断：确认 ROM 是否把副屏/主屏压在低刷新率上。
+     * 副屏滑动卡顿的最常见原因：建屏时虽然请求了主屏最高刷新率，
+     * 但 MIUI 省电策略不理 requested 值，把副屏合成压回 60Hz。
+     */
+    public static String buildRefreshRateReport() {
+        if (!ensureShizuku(null)) return "Shizuku 未连接，无法读取";
+        StringBuilder sb = new StringBuilder();
+        sb.append("== 各屏刷新率（DisplayDeviceInfo 段） ==\n");
+        String dump = run("dumpsys display | grep -E \"DisplayDeviceInfo\\{|refreshRate|frameRateOverride\"");
+        sb.append(dump == null || dump.trim().isEmpty() ? "（无输出）" : dump.trim());
+        sb.append("\n\n== SurfaceFlinger 帧率决策（节选） ==\n");
+        String sf = run("dumpsys SurfaceFlinger | grep -iE \"frameRate|refreshRate|desiredDisplayConfigIds\" | head -30");
+        sb.append(sf == null || sf.trim().isEmpty() ? "（无输出）" : sf.trim());
+        sb.append("\n\n== 全局刷新率设置 ==\n");
+        sb.append("peak_refresh_rate = ").append(run("settings get system peak_refresh_rate")).append("\n");
+        sb.append("min_refresh_rate = ").append(run("settings get system min_refresh_rate")).append("\n");
+        sb.append("user_refresh_rate = ").append(run("settings get system user_refresh_rate")).append("\n");
+        sb.append("\n[判定] 找到 TouchToolVD 那行看 refreshRate 值：低于主屏最高值 = ROM 压帧率，\n")
+                .append("用下方「强制 120Hz」把全局刷新率锁高再观察滑动是否改善。");
+        return sb.toString();
+    }
+
+    /** 强制全局 120Hz（MIUI 低帧率省电策略的总开关）；off 恢复系统自适应。 */
+    public static void setGlobalHighRefreshRate(boolean on) {
+        if (on) {
+            run("settings put system peak_refresh_rate 120.0");
+            run("settings put system min_refresh_rate 120.0");
+            // 部分小米版本用 user_refresh_rate 控制用户档位
+            run("settings put system user_refresh_rate 120.0");
+        } else {
+            run("settings delete system peak_refresh_rate");
+            run("settings delete system min_refresh_rate");
+            run("settings delete system user_refresh_rate");
+        }
+        logImportant("全局刷新率已" + (on ? "强制 120Hz（耗电略增，可随时恢复）" : "恢复系统自适应"));
+    }
+
+    /**
      * 崩溃诊断：读系统 dropbox 记录箱，判定进程死亡原因。
      * Native 崩溃（SIGSEGV 等）Java 处理器拦不住，只能从 dropbox 正文定位：
      * 输出最后几条 data_app_native_crash 完整正文（含进程名/信号/回溯）。

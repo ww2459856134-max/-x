@@ -364,6 +364,8 @@ public class VirtualFloatController {
     private void setupFramePath() {
         if (session == null || rootView == null) return;
         session.mirror.setMaxFps(120);
+        // 重发合成帧率提示：防 MIUI 省电策略把副屏 Surface 划回低帧率合成组
+        session.mirror.refreshFrameRateHint();
         session.mirror.setFrameListener(new MirrorDisplaySession.FrameListener() {
             @Override
             public void onFrame(android.graphics.Bitmap bitmap, long timestampMs) {

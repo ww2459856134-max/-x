@@ -35,6 +35,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_refresh_diag"
+        android:title="刷新率诊断"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_crash_diag"
         android:title="崩溃诊断"
         app:showAsAction="never" />

@@ -68,6 +68,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 }, ShizukuVirtualDisplayManager::diagnoseInjection);
             } else if (id == R.id.action_view_log) {
                 showRunLog();
+            } else if (id == R.id.action_refresh_diag) {
+                showRefreshDiag();
             } else if (id == R.id.action_crash_diag) {
                 showCrashDiag();
             } else if (id == R.id.action_close_all) {
@@ -522,6 +524,41 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** 刷新率诊断：确认 ROM 是否把副屏压在低刷新率上；可一键强制全局 120Hz 或恢复自适应。 */
+    private void showRefreshDiag() {
+        toast("正在读取各屏刷新率…");
+        ShizukuVirtualDisplayManager.async(this, (text, error) -> {
+            if (error != null) {
+                toast("诊断失败：" + error);
+                return;
+            }
+            android.widget.TextView view = new android.widget.TextView(this);
+            view.setText(text);
+            view.setTextIsSelectable(true);
+            view.setTextSize(11);
+            view.setPadding(48, 32, 48, 32);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(view);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("刷新率诊断")
+                    .setView(scroll)
+                    .setPositiveButton("强制 120Hz", (d, w) -> {
+                        new Thread(() -> ShizukuVirtualDisplayManager.setGlobalHighRefreshRate(true), "vd-refresh").start();
+                        toast("已下发，滑动副屏应用试试手感；耗电略增，可随时恢复");
+                    })
+                    .setNeutralButton("恢复自适应", (d, w) -> {
+                        new Thread(() -> ShizukuVirtualDisplayManager.setGlobalHighRefreshRate(false), "vd-refresh").start();
+                        toast("已恢复系统自适应刷新率");
+                    })
+                    .setNegativeButton("复制", (d, w) -> {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("vd-refresh", text));
+                        toast("已复制诊断内容");
+                    })
+                    .show();
+        }, ShizukuVirtualDisplayManager::buildRefreshRateReport);
     }
 
     /** 崩溃诊断：读系统 dropbox，判定进程是崩溃/ANR/低内存被杀，还是别的。 */

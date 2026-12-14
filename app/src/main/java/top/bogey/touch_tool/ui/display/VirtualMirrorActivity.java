@@ -630,6 +630,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     private void setupPreviewBuffer() {
         if (session == null) return;
         session.setMaxFps(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_PREVIEW_HQ.get() ? 120 : 30);
+        // 重发合成帧率提示：防 MIUI 省电策略把副屏 Surface 划回低帧率合成组
+        session.refreshFrameRateHint();
     }
 
     /**

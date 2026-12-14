@@ -140,6 +140,19 @@ public class MirrorDisplaySession {
         return fpsCap;
     }
 
+    /** 重新向合成器提示帧率：预览/悬浮窗接管、预览恢复时调用。
+     *  setFrameRate 只是提示，MIUI 在省电策略/切换前台应用后会让 Surface 回落到
+     *  低帧率合成组——滑动副屏应用时表现为预览帧率上不去。重发一次拉回 120。 */
+    public void refreshFrameRateHint() {
+        try {
+            if (readerSurface != null) {
+                float rate = fpsCap > 0 ? fpsCap : 120f;
+                readerSurface.setFrameRate(rate, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void setFrameListener(FrameListener frameListener) {
         this.listener = frameListener;
     }
