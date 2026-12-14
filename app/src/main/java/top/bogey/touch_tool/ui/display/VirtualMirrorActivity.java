@@ -416,6 +416,9 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     private final MirrorDisplaySession.FrameListener frameListener = new MirrorDisplaySession.FrameListener() {
         @Override
         public void onFrame(Bitmap bitmap, long timestampMs) {
+            // 页面已销毁：立即停手——Surface 销毁后仍发起绘制/重建会在 RenderThread
+            // 上触发 'drawRenderNode called on a context with no surface' SIGABRT
+            if (isFinishing() || isDestroyed()) return;
             // P2：帧线程硬件 Canvas 直绘（悬浮窗 v97 同款）——预览不再占用主线程，
             // 主屏繁忙时预览滑动也不掉帧。老系统（API<23 / Surface 失效）兜底走
             // FrameView 主线程路径（safeCopy 每帧 ~10ms，帧率上限约 55fps）
@@ -620,7 +623,7 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     }
 
     private void showFrame(Bitmap bitmap) {
-        if (isFinishing()) {
+        if (isFinishing() || isDestroyed()) {
             bitmap.recycle();
             return;
         }
@@ -1894,6 +1897,14 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         // 直渲模式下先把输出切回 ImageReader（onSurfaceTextureDestroyed 可能先于/晚于本方法）
         switchBackToReader();
         if (session != null) session.setFrameListener(null);
+        // 清空主线程队列与待绘帧：销毁后任何残留的可见性/绘制回调都可能在
+        // 无 Surface 的窗口上执行（drawRenderNode SIGABRT 的竞态源）
+        mainHandler.removeCallbacksAndMessages(null);
+        synchronized (pendingLock) {
+            if (pendingFrame != null && !pendingFrame.isRecycled()) pendingFrame.recycle();
+            pendingFrame = null;
+            drawScheduled = false;
+        }
         if (lastBitmap != null && !lastBitmap.isRecycled()) lastBitmap.recycle();
         lastBitmap = null;
     }
