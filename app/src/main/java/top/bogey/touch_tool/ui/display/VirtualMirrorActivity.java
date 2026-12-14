@@ -1057,7 +1057,7 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 }
                 // 副屏图层投票
                 String votes = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
-                        .run("dumpsys SurfaceFlinger | grep -iE \"requestedFrameRate\" | head -10");
+                        .run("dumpsys SurfaceFlinger | grep -iE \"requestedFrameRate\" | head -20");
                 if (votes != null && !votes.isEmpty()) {
                     sb.append("\n应用图层帧率投票：\n").append(votes.trim()).append('\n');
                 }
@@ -1092,21 +1092,26 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             for (int i = copy.length - 1; i >= 0 && i > copy.length - 1 - topN; i--) b.append(copy[i]).append("ms ");
             return "（无松手时刻）" + b;
         }
-        // 选择排序取前 N 大（样本量 ≤2000，开销可忽略）
+        // 选择排序取前 N 大（样本量 ≤2000，开销可忽略）；>500ms 视为窗口尾部静止段
+        // （fling 停止后合成器不出帧的占空比），剔除避免污染 Top5 误导定位
         int n = Math.min(topN, gaps.length);
+        int skippedStatic = 0;
         StringBuilder b = new StringBuilder();
         boolean[] used = new boolean[gaps.length];
         for (int k = 0; k < n; k++) {
             int best = -1;
             for (int i = 0; i < gaps.length; i++) {
-                if (used[i] || ts[i] <= upTs) continue;
+                if (used[i] || ts[i] <= upTs || gaps[i] > 500) continue;
                 if (best < 0 || gaps[i] > gaps[best]) best = i;
             }
             if (best < 0) break;
             used[best] = true;
             b.append(gaps[best]).append("ms@UP+").append(ts[best] - upTs).append("ms  ");
         }
-        return b.length() == 0 ? "（松手后无样本）" : b.toString();
+        for (int i = 0; i < gaps.length; i++) if (ts[i] > upTs && gaps[i] > 500) skippedStatic++;
+        if (b.length() == 0) return "（松手后无样本）";
+        if (skippedStatic > 0) b.append("（已剔除 ").append(skippedStatic).append(" 个 >500ms 静止段）");
+        return b.toString();
     }
 
     /** 按松手时刻把间隔样本切成 松手前/松手后 两段（gap 归属由其结束时刻决定）。
