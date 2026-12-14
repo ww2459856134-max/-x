@@ -38,6 +38,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_jank_diag"
+        android:title="松手卡顿诊断"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_float"
         android:title="转为悬浮窗"
         app:showAsAction="never" />

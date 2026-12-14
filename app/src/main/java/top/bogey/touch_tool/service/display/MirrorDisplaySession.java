@@ -109,6 +109,30 @@ public class MirrorDisplaySession {
     private int staticStreak = 0;
     private volatile boolean adaptiveLowFps = false;
 
+    /** 卡顿诊断：帧线程出帧间隔采样开关 + 样本池（诊断窗口期间收集，取完清空）。 */
+    public volatile boolean diagCollectGaps = false;
+    public final java.util.ArrayList<Integer> diagGapSamples = new java.util.ArrayList<>();
+
+    public void clearGapSamples() {
+        synchronized (diagGapSamples) {
+            diagGapSamples.clear();
+        }
+    }
+
+    public int getGapSampleCount() {
+        synchronized (diagGapSamples) {
+            return diagGapSamples.size();
+        }
+    }
+
+    public int[] snapshotGapSamples() {
+        synchronized (diagGapSamples) {
+            int[] arr = new int[diagGapSamples.size()];
+            for (int i = 0; i < arr.length; i++) arr[i] = diagGapSamples.get(i);
+            return arr;
+        }
+    }
+
     /** 画面静止检测（帧线程调用，软件缓存帧，纯 CPU）：哈希不变累计，变化即恢复全速。 */
     private void updateStatic(Bitmap snap) {
         try {
@@ -590,10 +614,16 @@ public class MirrorDisplaySession {
             frameCount++;
             // 帧率诊断：出帧间隔分布（帧线程取时间戳，开销可忽略）
             long diagNow = android.os.SystemClock.elapsedRealtime();
-            if (diagLastFrameTs > 0) {
-                int gap = (int) (diagNow - diagLastFrameTs);
-                if (gap < diagIntervalMin) diagIntervalMin = gap;
-                if (gap > diagIntervalMax) diagIntervalMax = gap;
+            int diagGap = diagLastFrameTs > 0 ? (int) (diagNow - diagLastFrameTs) : -1;
+            if (diagGap > 0) {
+                if (diagGap < diagIntervalMin) diagIntervalMin = diagGap;
+                if (diagGap > diagIntervalMax) diagIntervalMax = diagGap;
+                // 卡顿诊断：诊断窗口打开时收集每帧间隔样本（直方图用，最多 2000 个防膨胀）
+                if (diagCollectGaps) {
+                    synchronized (diagGapSamples) {
+                        if (diagGapSamples.size() < 2000) diagGapSamples.add(diagGap);
+                    }
+                }
             }
             diagLastFrameTs = diagNow;
             lastFrameTs = now;

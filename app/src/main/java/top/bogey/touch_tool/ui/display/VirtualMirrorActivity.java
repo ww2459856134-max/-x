@@ -127,6 +127,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 Toast.makeText(this, toHq ? "预览画质：高清（120fps）" : "预览画质：流畅（30fps 更省电）", Toast.LENGTH_SHORT).show();
             } else if (id == R.id.action_fps_diag) {
                 showFpsDiag();
+            } else if (id == R.id.action_jank_diag) {
+                showJankDiag();
             } else if (id == R.id.action_float) {
                 // 悬浮窗模式：把画面缩成可拖动小窗（Service 会等本页退场后接管直渲 Surface）
                 int fid = attachedDisplayId;
@@ -469,6 +471,15 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         drawCostMax = 0;
         drawCostCount = 0;
     }
+
+    // ===== 卡顿诊断：松手惯性滑动段的三层节拍采样 =====
+    // 层1 会话出帧（帧线程）层2 TextureView 上屏（UI 线程消费）层3 主屏 vsync（Choreographer）
+    /** 卡顿诊断采样开关：开着时 onDirectFrame 记录上屏间隔。 */
+    private volatile boolean jankSampling = false;
+    private long jankTexLastTs = 0L;
+    private final java.util.ArrayList<Integer> jankTexGaps = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Integer> jankVsyncGaps = new java.util.ArrayList<>();
+    private volatile boolean jankVsyncActive = false;
 
     /** P2：帧线程硬件 Canvas 直绘预览——帧位图直接 GPU blit 到 TextureView，零拷贝、
      *  不进主线程；directRender 标志在首帧绘制成功后置位（复用触摸映射的 imageView 分支）。 */
@@ -892,6 +903,194 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         }, "vd-fps-diag").start();
     }
 
+    /** 松手卡顿诊断：滑动/松手惯性段三层节拍采样——
+     *  层1 会话出帧（帧线程）层2 TextureView 上屏（UI 线程消费）层3 主屏 vsync。
+     *  三层直方图对比可定位卡顿发生在哪一层：出帧抖动 / 上屏丢帧 / 主线程卡 / 主屏降档。 */
+    private void showJankDiag() {
+        final MirrorDisplaySession sess = session;
+        if (sess == null) {
+            Toast.makeText(this, "会话未就绪", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "采样 3 秒：请立即快速滑动并松手，让惯性段落在采样窗口内", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            try {
+                android.hardware.display.DisplayManager dm =
+                        (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+                java.util.function.IntSupplier mainHz = () -> {
+                    try {
+                        android.view.Display d0 = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                        return d0 != null ? Math.round(d0.getRefreshRate()) : 0;
+                    } catch (Throwable t) { return 0; }
+                };
+                int vdHz = 0;
+                try {
+                    android.view.Display d = dm.getDisplay(sess.getDisplayId());
+                    if (d != null) vdHz = Math.round(d.getRefreshRate());
+                } catch (Throwable ignored) {
+                }
+                int mainHz0 = mainHz.getAsInt();
+                int cap = sess.getMaxFps();
+
+                // 启动三层采样
+                sess.clearGapSamples();
+                synchronized (jankTexGaps) { jankTexGaps.clear(); }
+                synchronized (jankVsyncGaps) { jankVsyncGaps.clear(); }
+                jankTexLastTs = 0;
+                jankVsyncActive = true;
+                jankSampling = true;
+                sess.diagCollectGaps = true;
+                resetDrawCost();
+                runOnUiThread(() -> {
+                    long[] last = {0};
+                    android.view.Choreographer ch = android.view.Choreographer.getInstance();
+                    android.view.Choreographer.FrameCallback loop = new android.view.Choreographer.FrameCallback() {
+                        @Override
+                        public void doFrame(long frameTimeNanos) {
+                            long n = android.os.SystemClock.elapsedRealtime();
+                            if (jankSampling) {
+                                synchronized (jankVsyncGaps) {
+                                    if (last[0] > 0 && jankVsyncGaps.size() < 2000) jankVsyncGaps.add((int) (n - last[0]));
+                                }
+                                last[0] = n;
+                                ch.postFrameCallback(this);
+                            }
+                        }
+                    };
+                    ch.postFrameCallback(loop);
+                });
+
+                Thread.sleep(3000L);
+
+                jankSampling = false;
+                jankVsyncActive = false;
+                sess.diagCollectGaps = false;
+                int mainHz1 = mainHz.getAsInt();
+
+                int[] sessGaps = sess.snapshotGapSamples();
+                int texCount, vsyncCount;
+                int[] texGaps, vsyncGaps;
+                synchronized (jankTexGaps) {
+                    texCount = jankTexGaps.size();
+                    texGaps = new int[texCount];
+                    for (int i = 0; i < texCount; i++) texGaps[i] = jankTexGaps.get(i);
+                }
+                synchronized (jankVsyncGaps) {
+                    vsyncCount = jankVsyncGaps.size();
+                    vsyncGaps = new int[vsyncCount];
+                    for (int i = 0; i < vsyncCount; i++) vsyncGaps[i] = jankVsyncGaps.get(i);
+                }
+
+                sb.append(String.format(java.util.Locale.US,
+                        "预览档位 maxFps=%d  副屏=%dHz  主屏采样前=%dHz 采样后=%dHz%s\n\n",
+                        cap, vdHz, mainHz0, mainHz1,
+                        mainHz1 < mainHz0 ? "（⚠ 采样期间主屏降档）" : ""));
+
+                sb.append("—— 层1 会话出帧（帧线程，有画面变化才有样本）——\n");
+                sb.append(histLine(sessGaps, cap > 0 ? cap : Math.max(1, Math.min(vdHz, mainHz0)))).append('\n');
+                sb.append("—— 层2 TextureView 上屏（UI 线程实际消费）——\n");
+                sb.append(histLine(texGaps, cap > 0 ? cap : Math.max(1, Math.min(vdHz, mainHz0)))).append('\n');
+                sb.append("—— 层3 主屏 vsync（Choreographer，全程都有）——\n");
+                sb.append(histLine(vsyncGaps, mainHz0 > 0 ? mainHz0 : 120)).append('\n');
+                long drawAvg = drawCostAvgMs();
+                sb.append(String.format("预览绘制耗时 平均 %dms / 最大 %dms（%d 帧）\n", drawAvg, drawCostMax, drawCostCount));
+
+                sb.append("\n—— 判定 ——\n");
+                int sessN = sessGaps.length, texN = texGaps.length, vsN = vsyncGaps.length;
+                if (sessN == 0 && texN == 0) {
+                    sb.append("采样窗口内没有画面变化：请重启诊断后立刻滑动\n");
+                } else {
+                    int sessAvg = avgGap(sessGaps), texAvg = avgGap(texGaps), vsAvg = avgGap(vsyncGaps);
+                    int expect = cap > 0 ? 1000 / cap : (Math.min(vdHz, mainHz0) > 0 ? 1000 / Math.min(vdHz, mainHz0) : 8);
+                    int sessJank = overRatio(sessGaps, expect * 3 / 2);
+                    int texJank = overRatio(texGaps, expect * 3 / 2);
+                    int vsJank = overRatio(vsyncGaps, mainHz0 > 0 ? (1000000 / mainHz0 * 3 / 2 / 1000) : 12);
+                    sb.append(String.format("出帧 %d 间隔均值 %dms（期望 %dms，超 1.5 倍 %.0f%%）\n", sessN, sessAvg, expect, sessJank));
+                    sb.append(String.format("上屏 %d 间隔均值 %dms（超 1.5 倍 %.0f%%）\n", texN, texAvg, texJank));
+                    sb.append(String.format("vsync %d 间隔均值 %dms（超 1.5 倍 %.0f%%）\n", vsN, vsAvg, vsJank));
+                    if (vsAvg >= 9 && mainHz0 >= 120) {
+                        sb.append("⚠ 主屏在采样期整体低于 120Hz：MIUI 合成节拍被分频，滑动必卡——先解决主屏降档\n");
+                    } else if (vsJank > 10) {
+                        sb.append("⚠ 主线程存在成片掉帧（vsync 间隔尖峰）：主线程被阻塞（GC/消息拥堵），与链路无关\n");
+                    }
+                    if (sessAvg <= expect + 2 && texAvg > sessAvg * 3 / 2 && texJank > 10) {
+                        sb.append("⚠ 出帧均匀但上屏节拍稀疏：产能超主屏消费（节拍错配），确认已装本修复包且重建预览\n");
+                    } else if (sessJank > 15) {
+                        sb.append("⚠ 会话出帧本身抖动：源端（副屏应用渲染/合成器）节拍不匀，看帧率诊断的投票段\n");
+                    }
+                    if (sessAvg <= expect + 2 && texAvg <= expect + 2 && vsAvg <= (mainHz0 >= 120 ? 9 : 1000 / Math.max(60, mainHz0) + 2)) {
+                        sb.append("三层节拍均同拍且均匀：预览链路无卡顿，卡感来自副屏应用自身（松手后应用投票回落是系统行为）\n");
+                    }
+                }
+                // 主屏降档证据 + 副屏图层投票
+                String votes = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                        .run("dumpsys SurfaceFlinger | grep -iE \"requestedFrameRate\" | head -10");
+                if (votes != null && !votes.isEmpty()) {
+                    sb.append("\n应用图层帧率投票：\n").append(votes.trim()).append('\n');
+                }
+            } catch (InterruptedException e) {
+                return;
+            } catch (Throwable t) {
+                sb.append("诊断异常：").append(t);
+            }
+            String text = sb.toString();
+            runOnUiThread(() -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(VirtualMirrorActivity.this)
+                    .setTitle("松手卡顿诊断")
+                    .setMessage(text)
+                    .setPositiveButton("复制", (d, w) -> {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("jankDiag", text));
+                        Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show());
+        }, "vd-jank-diag").start();
+    }
+
+    /** 间隔样本直方图行：按期望间隔的倍数分桶 + min/avg/max。 */
+    private static String histLine(int[] gaps, int expect) {
+        if (expect <= 0) expect = 8;
+        if (gaps == null || gaps.length == 0) return "（无样本）";
+        int min = Integer.MAX_VALUE, max = 0;
+        long sum = 0;
+        int b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0;
+        for (int g : gaps) {
+            if (g < min) min = g;
+            if (g > max) max = g;
+            sum += g;
+            int lim1 = expect + Math.max(2, expect / 4);
+            int lim2 = expect * 3 / 2;
+            int lim3 = expect * 2;
+            int lim4 = expect * 4;
+            if (g <= lim1) b0++;
+            else if (g <= lim2) b1++;
+            else if (g <= lim3) b2++;
+            else if (g <= lim4) b3++;
+            else b4++;
+        }
+        int n = gaps.length;
+        return String.format(java.util.Locale.US,
+                "%d 帧  min %dms / 均值 %dms / max %dms\n正常 %d%%  轻抖 %d%%  小卡 %d%%  卡 %d%%  大卡/静止段 %d%%",
+                n, min, sum / n, max,
+                b0 * 100 / n, b1 * 100 / n, b2 * 100 / n, b3 * 100 / n, b4 * 100 / n);
+    }
+
+    private static int avgGap(int[] gaps) {
+        if (gaps == null || gaps.length == 0) return 0;
+        long sum = 0;
+        for (int g : gaps) sum += g;
+        return (int) (sum / gaps.length);
+    }
+
+    /** 间隔超过阈值阈值的样本占比（百分比）。 */
+    private static int overRatio(int[] gaps, int threshold) {
+        if (gaps == null || gaps.length == 0) return 0;
+        int over = 0;
+        for (int g : gaps) if (g > threshold) over++;
+        return over * 100 / gaps.length;
+    }
+
     /** 硬件直绘目标断链兜底：直接从 TextureView 取 SurfaceTexture 重建 Surface（不依赖
      *  available 回调）。TextureView 不可见时不渲染就建不出 texture——此前预览因此
      *  永远落在软件路径（每帧 safeCopy ~10ms，实测仅 40fps）。返回 null 表示尚无
@@ -940,6 +1139,14 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         placeholder.setVisibility(android.view.View.GONE);
         // 部分 ROM 帧回调后 TextureView 不自动重绘（白屏），主动触发一次
         imageView.invalidate();
+        // 卡顿诊断：记录 TextureView 实际上屏间隔（UI 线程消费节拍）
+        if (jankSampling) {
+            long n = android.os.SystemClock.elapsedRealtime();
+            synchronized (jankTexGaps) {
+                if (jankTexLastTs > 0 && jankTexGaps.size() < 2000) jankTexGaps.add((int) (n - jankTexLastTs));
+            }
+            jankTexLastTs = n;
+        }
         frames++;
         long now = System.currentTimeMillis();
         if (fpsWindowStart == 0L) fpsWindowStart = now;
