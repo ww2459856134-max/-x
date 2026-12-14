@@ -114,6 +114,15 @@ public class MirrorDisplaySession {
     public final java.util.ArrayList<Integer> diagGapSamples = new java.util.ArrayList<>();
     public final java.util.ArrayList<Long> diagGapTs = new java.util.ArrayList<>();
 
+    /** 松手缓存暂停：松手后短窗内跳过缓存快照拷贝/缩放——硬件位图回读 ~10ms 会
+     *  抢占帧线程，恰逢应用 fling 启动的渲染 hitch 窗口，雪上加霜。缓存只服务
+     *  任务截图路由，暂停几百毫秒无碍；预览直绘走 onFrame 不受影响。 */
+    private volatile long cachePauseUntil = 0L;
+
+    public void pauseCacheFor(long ms) {
+        cachePauseUntil = System.currentTimeMillis() + ms;
+    }
+
     public void clearGapSamples() {
         synchronized (diagGapSamples) {
             diagGapSamples.clear();
@@ -389,7 +398,8 @@ public class MirrorDisplaySession {
         // 收帧线程内「拷贝完成→立刻回收」严格串行，无任何并发窗口；
         // 10fps 节流下单次拷贝 ~10ms，不影响帧流，也不占 ImageReader 缓冲池
         if (anyConsumer || target) {
-            if (now - lastCacheTs >= 100L) {
+            boolean cachePaused = now < cachePauseUntil;
+            if (!cachePaused && now - lastCacheTs >= 100L) {
                 lastCacheTs = now;
                 Bitmap snap = copySnapshot(bitmap);
                 if (snap != null) {

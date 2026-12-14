@@ -1392,6 +1392,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         lastTapY = p[1];
         lastTouchMs = System.currentTimeMillis();
         jankTouchUpRealtime = android.os.SystemClock.elapsedRealtime();
+        // 松手后 600ms 暂停缓存快照拷贝：fling 启动窗口内给帧线程让路，压 hitch 幅度
+        if (session != null) session.pauseCacheFor(600L);
         touchExecutor.execute(() -> ShizukuVirtualDisplayManager.touchUp(id, p[0], p[1]));
     }
 
