@@ -479,6 +479,10 @@ public class VirtualMirrorActivity extends AppCompatActivity {
     private long jankTexLastTs = 0L;
     private final java.util.ArrayList<Integer> jankTexGaps = new java.util.ArrayList<>();
     private final java.util.ArrayList<Integer> jankVsyncGaps = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Long> jankTexTs = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Long> jankVsyncTs = new java.util.ArrayList<>();
+    /** 松手（注入 UP）时刻，elapsedRealtime 时钟——分段对比松手前后节拍用。 */
+    private volatile long jankTouchUpRealtime = 0L;
     private volatile boolean jankVsyncActive = false;
 
     /** P2：帧线程硬件 Canvas 直绘预览——帧位图直接 GPU blit 到 TextureView，零拷贝、
@@ -935,8 +939,8 @@ public class VirtualMirrorActivity extends AppCompatActivity {
 
                 // 启动三层采样
                 sess.clearGapSamples();
-                synchronized (jankTexGaps) { jankTexGaps.clear(); }
-                synchronized (jankVsyncGaps) { jankVsyncGaps.clear(); }
+                synchronized (jankTexGaps) { jankTexGaps.clear(); jankTexTs.clear(); }
+                synchronized (jankVsyncGaps) { jankVsyncGaps.clear(); jankVsyncTs.clear(); }
                 jankTexLastTs = 0;
                 jankVsyncActive = true;
                 jankSampling = true;
@@ -951,7 +955,10 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                             long n = android.os.SystemClock.elapsedRealtime();
                             if (jankSampling) {
                                 synchronized (jankVsyncGaps) {
-                                    if (last[0] > 0 && jankVsyncGaps.size() < 2000) jankVsyncGaps.add((int) (n - last[0]));
+                                    if (last[0] > 0 && jankVsyncGaps.size() < 2000) {
+                                        jankVsyncGaps.add((int) (n - last[0]));
+                                        jankVsyncTs.add(n);
+                                    }
                                 }
                                 last[0] = n;
                                 ch.postFrameCallback(this);
@@ -969,66 +976,73 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                 int mainHz1 = mainHz.getAsInt();
 
                 int[] sessGaps = sess.snapshotGapSamples();
-                int texCount, vsyncCount;
+                long[] sessTs = sess.snapshotGapTs();
                 int[] texGaps, vsyncGaps;
+                long[] texTs, vsyncTs;
                 synchronized (jankTexGaps) {
-                    texCount = jankTexGaps.size();
-                    texGaps = new int[texCount];
-                    for (int i = 0; i < texCount; i++) texGaps[i] = jankTexGaps.get(i);
+                    texGaps = new int[jankTexGaps.size()];
+                    texTs = new long[jankTexTs.size()];
+                    for (int i = 0; i < texGaps.length; i++) { texGaps[i] = jankTexGaps.get(i); texTs[i] = jankTexTs.get(i); }
                 }
                 synchronized (jankVsyncGaps) {
-                    vsyncCount = jankVsyncGaps.size();
-                    vsyncGaps = new int[vsyncCount];
-                    for (int i = 0; i < vsyncCount; i++) vsyncGaps[i] = jankVsyncGaps.get(i);
+                    vsyncGaps = new int[jankVsyncGaps.size()];
+                    vsyncTs = new long[jankVsyncTs.size()];
+                    for (int i = 0; i < vsyncGaps.length; i++) { vsyncGaps[i] = jankVsyncGaps.get(i); vsyncTs[i] = jankVsyncTs.get(i); }
                 }
+                long upTs = jankTouchUpRealtime;
+
+                int expect = cap > 0 ? 1000 / cap : 8;
+                int vsExpect = mainHz0 > 0 ? 1000 / mainHz0 : 8;
 
                 sb.append(String.format(java.util.Locale.US,
-                        "预览档位 maxFps=%d  副屏=%dHz  主屏采样前=%dHz 采样后=%dHz%s\n\n",
+                        "预览档位 maxFps=%d  副屏=%dHz  主屏采样前=%dHz 采样后=%dHz  松手时刻%s\n\n",
                         cap, vdHz, mainHz0, mainHz1,
-                        mainHz1 < mainHz0 ? "（⚠ 采样期间主屏降档）" : ""));
+                        upTs > 0 ? "已记录（下方分段对比松手前后）" : "未落在采样窗口内"));
 
+                // 分段直方图：松手前（按下+滑动）vs 松手后（惯性+静止）
                 sb.append("—— 层1 会话出帧（帧线程，有画面变化才有样本）——\n");
-                sb.append(histLine(sessGaps, cap > 0 ? cap : Math.max(1, Math.min(vdHz, mainHz0)))).append('\n');
+                sb.append(segHist("层1", sessGaps, sessTs, upTs, expect)).append('\n');
                 sb.append("—— 层2 TextureView 上屏（UI 线程实际消费）——\n");
-                sb.append(histLine(texGaps, cap > 0 ? cap : Math.max(1, Math.min(vdHz, mainHz0)))).append('\n');
-                // vsync 期望值单位是 ms（1000/Hz），此前误传 Hz 导致分桶全部落入"正常"
+                sb.append(segHist("层2", texGaps, texTs, upTs, expect)).append('\n');
                 sb.append("—— 层3 主屏 vsync（Choreographer，全程都有）——\n");
-                sb.append(histLine(vsyncGaps, mainHz0 > 0 ? 1000 / mainHz0 : 8)).append('\n');
+                sb.append(segHist("层3", vsyncGaps, vsyncTs, upTs, vsExpect)).append('\n');
                 long drawAvg = drawCostAvgMs();
                 sb.append(String.format("预览绘制耗时 平均 %dms / 最大 %dms（%d 帧）\n", drawAvg, drawCostMax, drawCostCount));
 
                 sb.append("\n—— 判定 ——\n");
-                int sessN = sessGaps.length, texN = texGaps.length, vsN = vsyncGaps.length;
                 try {
-                    if (sessN == 0 && texN == 0) {
+                    if (sessGaps.length == 0 && texGaps.length == 0) {
                         sb.append("采样窗口内没有画面变化：请重启诊断后立刻滑动\n");
                     } else {
-                    int sessAvg = avgGap(sessGaps), texAvg = avgGap(texGaps), vsAvg = avgGap(vsyncGaps);
-                    int expect = cap > 0 ? 1000 / cap : (Math.min(vdHz, mainHz0) > 0 ? 1000 / Math.min(vdHz, mainHz0) : 8);
-                    int sessJank = overRatio(sessGaps, expect * 3 / 2);
-                    int texJank = overRatio(texGaps, expect * 3 / 2);
-                    int vsJank = overRatio(vsyncGaps, mainHz0 > 0 ? (1000000 / mainHz0 * 3 / 2 / 1000) : 12);
-                    sb.append(String.format("出帧 %d 间隔均值 %dms（期望 %dms，超 1.5 倍 %d%%）\n", sessN, sessAvg, expect, sessJank));
-                    sb.append(String.format("上屏 %d 间隔均值 %dms（超 1.5 倍 %d%%）\n", texN, texAvg, texJank));
-                    sb.append(String.format("vsync %d 间隔均值 %dms（超 1.5 倍 %d%%）\n", vsN, vsAvg, vsJank));
-                    if (vsAvg >= 9 && mainHz0 >= 120) {
-                        sb.append("⚠ 主屏在采样期整体低于 120Hz：MIUI 合成节拍被分频，滑动必卡——先解决主屏降档\n");
-                    } else if (vsJank > 10) {
-                        sb.append("⚠ 主线程存在成片掉帧（vsync 间隔尖峰）：主线程被阻塞（GC/消息拥堵），与链路无关\n");
-                    }
-                    if (sessAvg <= expect + 2 && texAvg > sessAvg * 3 / 2 && texJank > 10) {
-                        sb.append("⚠ 出帧均匀但上屏节拍稀疏：产能超主屏消费（节拍错配），确认已装本修复包且重建预览\n");
-                    } else if (sessJank > 15) {
-                        sb.append("⚠ 会话出帧本身抖动：源端（副屏应用渲染/合成器）节拍不匀，看帧率诊断的投票段\n");
-                    }
-                    if (sessAvg <= expect + 2 && texAvg <= expect + 2 && vsAvg <= (mainHz0 >= 120 ? 9 : 1000 / Math.max(60, mainHz0) + 2)) {
-                        sb.append("三层节拍均同拍且均匀：预览链路无卡顿，卡感来自副屏应用自身（松手后应用投票回落是系统行为）\n");
-                    }
+                        int[][] sessSeg = splitGaps(sessGaps, sessTs, upTs);
+                        int[][] texSeg = splitGaps(texGaps, texTs, upTs);
+                        int[][] vsSeg = splitGaps(vsyncGaps, vsyncTs, upTs);
+                        int sessAfterJank = overRatio(sessSeg[1], expect * 3 / 2);
+                        int texAfterJank = overRatio(texSeg[1], expect * 3 / 2);
+                        int vsAfterJank = overRatio(vsSeg[1], vsExpect * 3 / 2);
+                        int sessBeforeJank = overRatio(sessSeg[0], expect * 3 / 2);
+                        boolean dropped = mainHz1 < mainHz0;
+                        if (dropped) {
+                            sb.append("⚠ 采样期间主屏刷新率降档（").append(mainHz0).append("→").append(mainHz1)
+                                    .append("）：MIUI 合成节拍跟随主屏，松手段合成被分频——这是松手卡的主因\n");
+                        }
+                        if (sessSeg[1].length >= 8 && sessAfterJank >= 15 && sessAfterJank > sessBeforeJank + 8) {
+                            sb.append("⚠ 层1 松手后出帧成片变稀（松手前 ").append(sessBeforeJank).append("% → 松手后 ")
+                                    .append(sessAfterJank).append("%）：副屏应用/合成器在松手后降节拍（touch boost 回落）\n");
+                        } else if (texSeg[1].length >= 8 && texAfterJank >= 15 && sessAfterJank < 10) {
+                            sb.append("⚠ 层1 均匀但层2 松手后变稀：上屏消费掉帧（主线程/TextureView 调度）\n");
+                        } else if (vsSeg[1].length >= 8 && vsAfterJank >= 15 && texAfterJank < 10 && sessAfterJank < 10) {
+                            sb.append("⚠ 层1/2 均匀但 vsync 松手后尖峰：主线程短暂阻塞，未影响预览链路\n");
+                        }
+                        if (!dropped && sessAfterJank < 10 && texAfterJank < 10 && sessSeg[1].length >= 8) {
+                            sb.append("松手后段三层节拍均均匀：预览链路与源端都没有卡顿。\n")
+                                    .append("卡感大概率是应用惯性动画本身（scroll friction 减速曲线/减速段帧率感知），或未落在采样窗口\n");
+                        }
                     }
                 } catch (Throwable t) {
                     sb.append("（判定段异常：").append(t).append("，下方投票段仍有效）\n");
                 }
-                // 主屏降档证据 + 副屏图层投票
+                // 副屏图层投票
                 String votes = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
                         .run("dumpsys SurfaceFlinger | grep -iE \"requestedFrameRate\" | head -10");
                 if (votes != null && !votes.isEmpty()) {
@@ -1051,6 +1065,36 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                     .setNegativeButton("关闭", null)
                     .show());
         }, "vd-jank-diag").start();
+    }
+
+    /** 按松手时刻把间隔样本切成 松手前/松手后 两段（gap 归属由其结束时刻决定）。
+     *  返回 [0]=松手前段，[1]=松手后段；upTs<=0 或无时间戳时全部归前段。 */
+    private static int[][] splitGaps(int[] gaps, long[] ts, long upTs) {
+        java.util.List<Integer> before = new java.util.ArrayList<>(), after = new java.util.ArrayList<>();
+        if (gaps == null) return new int[][]{new int[0], new int[0]};
+        for (int i = 0; i < gaps.length; i++) {
+            long t = (ts != null && i < ts.length) ? ts[i] : 0;
+            if (upTs > 0 && t > upTs) after.add(gaps[i]);
+            else before.add(gaps[i]);
+        }
+        int[][] seg = new int[2][];
+        seg[0] = new int[before.size()];
+        for (int i = 0; i < seg[0].length; i++) seg[0][i] = before.get(i);
+        seg[1] = new int[after.size()];
+        for (int i = 0; i < seg[1].length; i++) seg[1][i] = after.get(i);
+        return seg;
+    }
+
+    /** 分段直方图输出：有松手时刻时输出「松手前段 / 松手后段」两行。 */
+    private static String segHist(String label, int[] gaps, long[] ts, long upTs, int expect) {
+        if (upTs <= 0 || ts == null || ts.length == 0) {
+            return "全程: " + histLine(gaps, expect);
+        }
+        int[][] seg = splitGaps(gaps, ts, upTs);
+        StringBuilder b = new StringBuilder();
+        b.append("松手前段: ").append(histLine(seg[0], expect)).append('\n');
+        b.append("松手后段: ").append(histLine(seg[1], expect));
+        return b.toString();
     }
 
     /** 间隔样本直方图行：按期望间隔的倍数分桶 + min/avg/max。 */
@@ -1148,7 +1192,10 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         if (jankSampling) {
             long n = android.os.SystemClock.elapsedRealtime();
             synchronized (jankTexGaps) {
-                if (jankTexLastTs > 0 && jankTexGaps.size() < 2000) jankTexGaps.add((int) (n - jankTexLastTs));
+                if (jankTexLastTs > 0 && jankTexGaps.size() < 2000) {
+                    jankTexGaps.add((int) (n - jankTexLastTs));
+                    jankTexTs.add(n);
+                }
             }
             jankTexLastTs = n;
         }
@@ -1302,6 +1349,7 @@ public class VirtualMirrorActivity extends AppCompatActivity {
         lastTapX = p[0];
         lastTapY = p[1];
         lastTouchMs = System.currentTimeMillis();
+        jankTouchUpRealtime = android.os.SystemClock.elapsedRealtime();
         touchExecutor.execute(() -> ShizukuVirtualDisplayManager.touchUp(id, p[0], p[1]));
     }
 

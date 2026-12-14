@@ -112,10 +112,14 @@ public class MirrorDisplaySession {
     /** 卡顿诊断：帧线程出帧间隔采样开关 + 样本池（诊断窗口期间收集，取完清空）。 */
     public volatile boolean diagCollectGaps = false;
     public final java.util.ArrayList<Integer> diagGapSamples = new java.util.ArrayList<>();
+    public final java.util.ArrayList<Long> diagGapTs = new java.util.ArrayList<>();
 
     public void clearGapSamples() {
         synchronized (diagGapSamples) {
             diagGapSamples.clear();
+        }
+        synchronized (diagGapTs) {
+            diagGapTs.clear();
         }
     }
 
@@ -129,6 +133,14 @@ public class MirrorDisplaySession {
         synchronized (diagGapSamples) {
             int[] arr = new int[diagGapSamples.size()];
             for (int i = 0; i < arr.length; i++) arr[i] = diagGapSamples.get(i);
+            return arr;
+        }
+    }
+
+    public long[] snapshotGapTs() {
+        synchronized (diagGapTs) {
+            long[] arr = new long[diagGapTs.size()];
+            for (int i = 0; i < arr.length; i++) arr[i] = diagGapTs.get(i);
             return arr;
         }
     }
@@ -621,7 +633,10 @@ public class MirrorDisplaySession {
                 // 卡顿诊断：诊断窗口打开时收集每帧间隔样本（直方图用，最多 2000 个防膨胀）
                 if (diagCollectGaps) {
                     synchronized (diagGapSamples) {
-                        if (diagGapSamples.size() < 2000) diagGapSamples.add(diagGap);
+                        if (diagGapSamples.size() < 2000) {
+                            diagGapSamples.add(diagGap);
+                            diagGapTs.add(diagNow);
+                        }
                     }
                 }
             }
