@@ -586,13 +586,32 @@ public class MirrorDisplaySession {
         return Math.max(1, fps);
     }
 
+    /** 帧线程的 Choreographer（帧线程有 Looper，可注册自己的 vsync 回调）。
+     *  postDelayed 调度与主屏 vsync 不锁相：生产 ~9ms vs 消费 8.3ms 的拍频让
+     *  TextureView 消费周期性跳帧（慢速惯性尾段的"卡住跳动"）。vsync 对齐后
+     *  出帧与上屏消费 1:1 同拍，拍频消失。 */
+    private volatile android.view.Choreographer vsyncChoreographer;
+    private final android.view.Choreographer.FrameCallback frameVsyncCallback =
+            new android.view.Choreographer.FrameCallback() {
+                @Override
+                public void doFrame(long frameTimeNanos) {
+                    processLatestFrame();
+                }
+            };
+
     private void scheduleFrameWork() {
         if (framePending || !running || frameHandler == null) return;
         long now = System.currentTimeMillis();
-        long minInterval = 1000L / currentEffectiveFps();
+        long minInterval = Math.round(1000.0 / currentEffectiveFps());
         long wait = Math.max(0L, lastFrameTs + minInterval - now);
         framePending = true;
-        frameHandler.postDelayed(frameProcessor, wait);
+        // 时间槽落进下一个 vsync（≤8ms）时走 vsync 对齐；低帧率档（心跳/缩略图）仍走 postDelayed
+        android.view.Choreographer ch = vsyncChoreographer;
+        if (wait <= 8L && ch != null) {
+            ch.postFrameCallback(frameVsyncCallback);
+        } else {
+            frameHandler.postDelayed(frameProcessor, wait);
+        }
     }
 
     /** 帧线程上取最新一帧并分发（两处 ImageReader 共用）。
@@ -706,6 +725,14 @@ public class MirrorDisplaySession {
             callbackThread = new HandlerThread("vd-frames");
             callbackThread.start();
             frameHandler = new Handler(callbackThread.getLooper());
+            // 帧线程上初始化自己的 Choreographer（Choreographer.getInstance 绑定当前线程 Looper）
+            frameHandler.post(() -> {
+                try {
+                    vsyncChoreographer = android.view.Choreographer.getInstance();
+                } catch (Throwable ignored) {
+                    vsyncChoreographer = null;
+                }
+            });
             // #4：收帧线程提优先级，防主屏 UI 繁忙时被排后。
             int[] priorities = {android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY,
                     android.os.Process.THREAD_PRIORITY_DISPLAY,
@@ -931,6 +958,15 @@ public class MirrorDisplaySession {
         if (frameHandler != null) {
             frameHandler.removeCallbacks(frameProcessor);
             frameHandler = null;
+        }
+        // vsync 回调在帧线程上注销：线程即将退出，挂着的 vsync 回调不会再触发
+        android.view.Choreographer ch = vsyncChoreographer;
+        if (ch != null) {
+            try {
+                ch.removeFrameCallback(frameVsyncCallback);
+            } catch (Throwable ignored) {
+            }
+            vsyncChoreographer = null;
         }
         framePending = false;
         try {
