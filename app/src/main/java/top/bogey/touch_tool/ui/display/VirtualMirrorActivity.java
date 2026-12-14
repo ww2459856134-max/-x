@@ -732,13 +732,32 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                         sampleMs / 1000f, srcFps, acquireNull, actualFps,
                         (previewSurface != null && previewSurface.isValid()) ? "有效（硬件直绘）" : "断链",
                         drawAvg, drawMax, drawSamples));
-                // 3. ROM 合成层：副屏实际刷新率
+                // 3. ROM 合成层：当前屏实际刷新率 + 副屏应用图层帧率投票
+                int curId = sess.getDisplayId();
                 String dump = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
-                        .run("dumpsys display | grep -A3 \"TouchToolVD\" | grep refreshRate | head -2");
+                        .run("dumpsys display | grep \"TouchToolVD\" | grep \"displayId " + curId + "\" | head -1");
+                if (dump == null || dump.isEmpty()) {
+                    dump = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                            .run("dumpsys display | grep -A3 \"TouchToolVD\" | grep refreshRate | head -2");
+                }
+                sb.append("\n—— ROM 合成层 ——\n");
                 if (dump != null && !dump.isEmpty()) {
-                    sb.append("\n—— ROM 合成层 ——\n").append(dump.trim()).append('\n');
+                    // 只截取关键信息，避免整段 DisplayInfo 刷屏
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("displayId (\\d+).*renderFrameRate ([\\d.]+).*refreshRateOverride ([\\d.]+)")
+                            .matcher(dump);
+                    if (m.find()) {
+                        sb.append(String.format("当前屏 #%d renderFrameRate=%s override=%s\n", curId, m.group(2), m.group(3)));
+                    } else {
+                        sb.append(dump.trim()).append('\n');
+                    }
                 } else {
-                    sb.append("\n—— ROM 合成层 ——\n（读不到副屏刷新率）\n");
+                    sb.append("（读不到副屏刷新率）\n");
+                }
+                String votes = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                        .run("dumpsys SurfaceFlinger | grep -iE \"requestedFrameRate|composeFrameRate\" | head -20");
+                if (votes != null && !votes.isEmpty()) {
+                    sb.append("\n应用图层帧率投票（看副屏应用按多少渲染）：\n").append(votes.trim()).append('\n');
                 }
                 // 4. 瓶颈判定
                 sb.append("\n—— 判定 ——\n");
