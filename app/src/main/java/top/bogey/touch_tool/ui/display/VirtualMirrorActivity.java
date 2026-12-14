@@ -710,22 +710,26 @@ public class VirtualMirrorActivity extends AppCompatActivity {
             try {
                 // 1. 会话配置快照（采样前取，静止降帧状态要结合滑动场景解读）
                 sb.append(sess.frameDiagSnapshot()).append('\n');
-                // 2. 实测采样：重置绘制统计，采 2 秒内帧线程出帧数与绘制耗时
+                // 2. 实测采样：重置统计，采 2 秒内帧线程出帧数、绘制耗时与源端投帧数
                 int count0 = sess.getFrameCount();
+                sess.resetAcquireStats();
                 resetDrawCost();
                 long sampleStart = android.os.SystemClock.elapsedRealtime();
                 Thread.sleep(2000L);
                 long sampleMs = android.os.SystemClock.elapsedRealtime() - sampleStart;
                 int actualFps = Math.round((sess.getFrameCount() - count0) * 1000f / sampleMs);
+                int srcFps = Math.round(sess.getAcquireHitCount() * 1000f / sampleMs);
+                int acquireNull = sess.getAcquireNullCount();
                 long drawAvg = drawCostAvgMs();
                 long drawMax = drawCostMax;
                 int drawSamples = drawCostCount;
                 sb.append(String.format(java.util.Locale.US,
                         "\n—— 实测（采样 %.1f 秒）——\n"
+                                + "合成器投帧 %d fps（acquire 空手 %d 次）\n"
                                 + "帧线程出帧 %d fps\n"
                                 + "预览直绘目标=%s（断链=走软件拷贝路径，帧率上限约 55）\n"
                                 + "预览绘制耗时 平均 %dms / 最大 %dms（%d 帧样本，>12ms 即绘制瓶颈）\n",
-                        sampleMs / 1000f, actualFps,
+                        sampleMs / 1000f, srcFps, acquireNull, actualFps,
                         (previewSurface != null && previewSurface.isValid()) ? "有效（硬件直绘）" : "断链",
                         drawAvg, drawMax, drawSamples));
                 // 3. ROM 合成层：副屏实际刷新率
@@ -752,8 +756,10 @@ public class VirtualMirrorActivity extends AppCompatActivity {
                     sb.append(String.format("实测 %d fps ≈ 生效档位 %d fps：帧线程满负荷运行，上限来自档位/降帧，非卡顿\n", actualFps, effective));
                 } else if (drawAvg > 12 && drawSamples > 10) {
                     sb.append(String.format("实测 %d fps 低于生效档位 %d fps：瓶颈在预览绘制（见上方耗时）\n", actualFps, effective));
+                } else if (srcFps <= actualFps + 3) {
+                    sb.append(String.format("合成器只投了 %d fps：源端（副屏应用渲染/帧率投票）不足 120，不是预览链路问题。可在副屏滑动时看应用自身的帧率投票\n", srcFps));
                 } else {
-                    sb.append(String.format("实测 %d fps 低于生效档位 %d fps 且绘制不慢：源端（副屏应用渲染/合成器）出帧不足\n", actualFps, effective));
+                    sb.append(String.format("源端投了 %d fps 但只出帧 %d：被档位/节流限制（生效档位 %d）\n", srcFps, actualFps, effective));
                 }
                 if (sess.getMaxFps() < 120) {
                     sb.append("提示：预览画质当前为流畅档（30fps），可切「预览画质」到高清\n");

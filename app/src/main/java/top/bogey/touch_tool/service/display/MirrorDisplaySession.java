@@ -209,6 +209,23 @@ public class MirrorDisplaySession {
         return frameCount;
     }
 
+    /** 帧率诊断计数：acquire 总次数 / 空手次数（源端没投帧）。 */
+    private int acquireHitCount = 0;
+    private int acquireNullCount = 0;
+
+    public int getAcquireHitCount() {
+        return acquireHitCount;
+    }
+
+    public int getAcquireNullCount() {
+        return acquireNullCount;
+    }
+
+    public void resetAcquireStats() {
+        acquireHitCount = 0;
+        acquireNullCount = 0;
+    }
+
     /** 当前生效帧率档位（预览=maxFps / 仅缩略图=3 / 挂机=2，受上限与静止降帧约束）。 */
     public int getEffectiveFps() {
         return currentEffectiveFps();
@@ -524,6 +541,13 @@ public class MirrorDisplaySession {
         Image image = null;
         try {
             image = reader.acquireLatestImage();
+            // 帧率诊断：区分「源端投帧不足」和「我们调度/节流丢帧」
+            if (image == null) {
+                acquireNullCount++;
+                if (!running) return;
+            } else {
+                acquireHitCount++;
+            }
             if (image == null || !running) return;
             boolean target = ShizukuVirtualDisplayManager.isTaskTarget(displayId);
             if (listener == null && auxListeners.isEmpty() && !target) {
