@@ -107,9 +107,10 @@ public class SettingSaver {
     /// 关闭副屏时是否同时关闭（force-stop）该屏上的应用：关屏销毁 display 时任务
     /// 默认会被系统迁回主屏（表现为"一关屏应用跑到主屏上了"），开启后改为直接结束应用
     public final static SettingSave<Boolean> VD_CLOSE_STOP_APPS = new SettingSave<>("VD_CLOSE_STOP_APPS", false);
-    /// 主屏镜像截图：Shizuku SurfaceControl 把主屏内容持续投到 ImageReader，作为主屏
-    /// 识别取图的最快来源（无弹窗/无频控/帧率跟随主屏合成）。失败自动回退录屏→无障碍截屏
-    public final static SettingSave<Boolean> VD_MAIN_MIRROR = new SettingSave<>("VD_MAIN_MIRROR", true);
+    /// 主屏截图模式：0=镜像（Shizuku SurfaceControl 帧流，失败回退录屏→无障碍，
+    /// 默认）；1=录屏（MediaProjection，需授权，回退无障碍）；2=无障碍截屏
+    /// （takeScreenshot，约 1s 频控）。用于在镜像被 ROM 拦截时手动切换来源
+    public final static SettingSave<Integer> VD_MAIN_SHOT_MODE = new SettingSave<>("VD_MAIN_SHOT_MODE", 0);
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);
     public final static SettingSave<android.graphics.Point> VD_FLOAT_POS = new SettingSave<>("VD_FLOAT_POS", new android.graphics.Point(0, 0));

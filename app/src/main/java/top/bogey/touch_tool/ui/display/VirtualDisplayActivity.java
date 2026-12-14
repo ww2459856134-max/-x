@@ -92,12 +92,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 toast(now ? "已开启：关闭副屏时同时关闭该屏上的应用"
                         : "已关闭：关闭副屏后应用任务迁回主屏");
             } else if (id == R.id.action_main_mirror) {
-                boolean now = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.get();
-                top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.set(now);
-                item.setChecked(now);
-                if (!now) top.bogey.touch_tool.service.display.MainScreenMirror.stop();
-                toast(now ? "已开启：主屏截图优先走镜像帧（更快）"
-                        : "已关闭：主屏截图回退录屏/无障碍截屏");
+                showMainShotModeDialog(item);
             } else if (id == R.id.action_close_all) {
                 closeAll();
             }
@@ -107,7 +102,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         toolBar.getMenu().findItem(R.id.action_close_stop_apps)
                 .setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get());
         toolBar.getMenu().findItem(R.id.action_main_mirror)
-                .setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.get());
+                .setTitle("主屏截图模式 · " + mainShotModeLabel(
+                        top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get()));
 
         sessionBox = findViewById(R.id.sessionBox);
         txtQuota = findViewById(R.id.txtQuota);
@@ -752,5 +748,31 @@ public class VirtualDisplayActivity extends AppCompatActivity {
 
     private void toast(String text) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    private static String mainShotModeLabel(int mode) {
+        switch (mode) {
+            case 1: return "录屏";
+            case 2: return "无障碍截屏";
+            default: return "镜像";
+        }
+    }
+
+    private void showMainShotModeDialog(android.view.MenuItem item) {
+        int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
+        String[] modes = {"镜像（Shizuku 帧流，最快，失败回退录屏/无障碍）",
+                "录屏（MediaProjection，需授权）",
+                "无障碍截屏（约 1 秒频控）"};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("主屏截图模式")
+                .setSingleChoiceItems(modes, current, (d, which) -> {
+                    top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.set(which);
+                    if (which != 0) top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+                    item.setTitle("主屏截图模式 · " + mainShotModeLabel(which));
+                    toast("已切换：" + mainShotModeLabel(which));
+                    d.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 }

@@ -1172,16 +1172,19 @@ public class MainAccessibilityService extends AccessibilityService {
         return tryGetMainScreenShot();
     }
 
-    /** 主屏截图：主屏镜像帧（Shizuku，最快）→ 录屏授权 → 无障碍截屏。 */
+    /** 主屏截图：按 VD_MAIN_SHOT_MODE 三种模式取图。 */
     public Bitmap tryGetMainScreenShot() {
-        if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.get()) {
+        int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
+        // 模式 0 镜像：主屏镜像帧（Shizuku，最快）→ 录屏 → 无障碍截屏
+        if (mode == 0) {
             String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
             if (err == null) {
                 Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                 if (mirrored != null) return mirrored;
             }
         }
-        if (isCaptureEnabled()) {
+        // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
+        if (mode != 2 && isCaptureEnabled()) {
             return getScreenShotByCapture();
         }
 
