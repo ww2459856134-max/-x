@@ -69,6 +69,20 @@ public class BranchRule {
     public BranchRule() {
     }
 
+    // Gson 反序列化不走构造函数：旧存档/异常存档缺字段时对象类型会为 null，这里兜底补默认值
+    private Object readResolve() {
+        if (image == null) image = new PinImage();
+        if (area == null) area = new PinArea();
+        if (text == null) text = "";
+        if (id == null) id = "";
+        if (path == null) path = "";
+        if (varName == null) varName = "";
+        if (resultVar == null) resultVar = "";
+        if (similarity <= 0) similarity = 80;
+        if (timeout < 0) timeout = 5000;
+        return this;
+    }
+
     public BranchRule copy() {
         return GsonUtil.copy(this, BranchRule.class);
     }

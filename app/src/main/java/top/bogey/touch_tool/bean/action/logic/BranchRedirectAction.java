@@ -237,9 +237,14 @@ public class BranchRedirectAction extends ExecuteAction implements DynamicPinsAc
     }
 
     private Variable findVariableByTitle(Task task, String title) {
-        if (task == null || title == null || title.isEmpty()) return null;
-        for (Variable variable : task.getVariables()) {
-            if (title.equals(variable.getTitle())) return variable;
+        if (title == null || title.isEmpty()) return null;
+        // 沿父任务链向上找，子任务也能引用主流程的变量（与 upFindVariable 语义一致）
+        Task current = task;
+        while (current != null) {
+            for (Variable variable : current.getVariables()) {
+                if (title.equals(variable.getTitle())) return variable;
+            }
+            current = current.getParent();
         }
         return null;
     }
