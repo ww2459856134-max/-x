@@ -400,9 +400,9 @@ public class MirrorDisplaySession {
         if (anyConsumer || target) {
             boolean cachePaused = now < cachePauseUntil;
             // 任务目标屏维持 100ms 缓存（截图路由实时性）；
-            // 纯预览（无任务）降到 500ms——按需抓帧（getLastFrame 优先从 ImageReader 同步取）
-            // 已兜底，拷贝次数砍 4/5，帧线程在滑动中段少做 10ms 级回读
-            if (!cachePaused && now - lastCacheTs >= (target ? 100L : 500L)) {
+            // 纯预览（无任务）降到 2000ms——按需抓帧（getLastFrame 优先从 ImageReader 同步取）
+            // 已兜底，拷贝只在静止/挂机段发生（交互期另有 pauseCacheFor 2500ms 暂停）
+            if (!cachePaused && now - lastCacheTs >= (target ? 100L : 2000L)) {
                 lastCacheTs = now;
                 Bitmap snap = copySnapshot(bitmap);
                 if (snap != null) {
