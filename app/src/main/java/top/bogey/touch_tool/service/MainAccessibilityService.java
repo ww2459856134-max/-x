@@ -211,6 +211,7 @@ public class MainAccessibilityService extends AccessibilityService {
             virtualFloat = null;
         }
         connected.setValue(false);
+        top.bogey.touch_tool.service.display.MainScreenMirror.stop();
         setEnabled(false);
         MainApplication.getInstance().setService(null);
         FloatWindow.reset();
@@ -1171,8 +1172,15 @@ public class MainAccessibilityService extends AccessibilityService {
         return tryGetMainScreenShot();
     }
 
-    /** 主屏截图：录屏授权（MediaProjection）或无障碍截屏。 */
+    /** 主屏截图：主屏镜像帧（Shizuku，最快）→ 录屏授权 → 无障碍截屏。 */
     public Bitmap tryGetMainScreenShot() {
+        if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.get()) {
+            String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
+            if (err == null) {
+                Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                if (mirrored != null) return mirrored;
+            }
+        }
         if (isCaptureEnabled()) {
             return getScreenShotByCapture();
         }

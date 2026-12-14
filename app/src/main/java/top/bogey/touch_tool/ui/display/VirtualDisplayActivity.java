@@ -91,6 +91,13 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 item.setChecked(now);
                 toast(now ? "已开启：关闭副屏时同时关闭该屏上的应用"
                         : "已关闭：关闭副屏后应用任务迁回主屏");
+            } else if (id == R.id.action_main_mirror) {
+                boolean now = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.get();
+                top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.set(now);
+                item.setChecked(now);
+                if (!now) top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+                toast(now ? "已开启：主屏截图优先走镜像帧（更快）"
+                        : "已关闭：主屏截图回退录屏/无障碍截屏");
             } else if (id == R.id.action_close_all) {
                 closeAll();
             }
@@ -99,6 +106,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         // 进入页面同步勾选态
         toolBar.getMenu().findItem(R.id.action_close_stop_apps)
                 .setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get());
+        toolBar.getMenu().findItem(R.id.action_main_mirror)
+                .setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_MIRROR.get());
 
         sessionBox = findViewById(R.id.sessionBox);
         txtQuota = findViewById(R.id.txtQuota);

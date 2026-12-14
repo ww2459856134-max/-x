@@ -105,6 +105,26 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    /** 主屏镜像：SurfaceControl 层把默认屏内容投到传入 Surface（无弹窗、无频控）。 */
+    public String createMainMirror(int width, int height, android.view.Surface surface) {
+        if (shizukuService == null) return "Shizuku 服务未连接";
+        try {
+            return shizukuService.createMainMirror(width, height, surface) == 0 ? null : "SurfaceControl 建立镜像失败（ROM 可能限制 createDisplay）";
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+            return throwable.getMessage();
+        }
+    }
+
+    public void releaseMainMirror() {
+        if (shizukuService == null) return;
+        try {
+            shizukuService.releaseMainMirror();
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+        }
+    }
+
     public boolean injectTap(int displayId, float x, float y) {
         if (shizukuService == null) return false;
         try {
