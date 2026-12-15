@@ -39,6 +39,9 @@ public class ShellFrameStream {
     private static long cacheTs = 0;
     private static long lastCopyTs = 0;
     private static String lastError = "";
+    // 分段探针：定位「无解码帧」卡在哪一环（读流/NAL 解析/AU 喂入/解码输出）
+    private static volatile long statBytes = 0, statNal = 0, statAu = 0, statOut = 0;
+    private static volatile String feedStage = "";
     private static volatile boolean bannedForSession = false;
 
     public static boolean isRunning() {
@@ -99,6 +102,8 @@ public class ShellFrameStream {
                 cacheTs = 0;
                 lastCopyTs = 0;
                 lastError = "";
+                statBytes = statNal = statAu = statOut = 0;
+                feedStage = "";
                 top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", width + "x" + height);
                 // 无帧看门狗：screenrecord 首帧要 1~3 秒（MIUI 更慢），8 秒仍无帧才判死回退
                 frameHandler.postDelayed(() -> {
@@ -177,6 +182,7 @@ public class ShellFrameStream {
                 if (n < 0) {
                     eof = true;
                 } else if (n > 0) {
+                    statBytes += n;
                     acc.write(chunk, 0, n);
                     byte[] data = acc.toByteArray();
                     int pos = 0;
@@ -190,6 +196,7 @@ public class ShellFrameStream {
                         byte[] nal = new byte[nalEnd - nalStart];
                         System.arraycopy(data, nalStart, nal, 0, nal.length);
                         int type = nal[0] & 0x1F;
+                        statNal++;
                         if (type == 7) { // SPS：新帧边界
                             flushAu(pendingAu, info);
                             prevVcl = false;
@@ -215,6 +222,7 @@ public class ShellFrameStream {
                         acc.reset();
                         acc.write(rest, 0, rest.length);
                     }
+                    feedStage = "读流 " + (statBytes / 1024) + "KB / NAL " + statNal + " / AU " + statAu + " / 解码输出 " + statOut;
                 }
             }
             flushAu(pendingAu, info);
@@ -225,6 +233,7 @@ public class ShellFrameStream {
         } catch (Throwable t) {
             if (running) {
                 lastError = "喂流中断: " + t;
+                feedStage = "喂流中断(" + (statBytes / 1024) + "KB/NAL " + statNal + "): " + t;
                 if (frameHandler != null) frameHandler.post(ShellFrameStream::restartSession);
             }
         }
@@ -244,6 +253,7 @@ public class ShellFrameStream {
                     in.clear();
                     in.put(au);
                     decoder.queueInputBuffer(idx, 0, au.length, 0, 0);
+                    statAu++;
                 }
             }
             // 排水输出：Surface 模式直接 render，帧进 ImageReader
@@ -251,6 +261,7 @@ public class ShellFrameStream {
                 int o = decoder.dequeueOutputBuffer(info, 0);
                 if (o < 0) break;
                 decoder.releaseOutputBuffer(o, true);
+                statOut++;
             }
         } catch (Throwable ignored) {
         }
@@ -409,7 +420,8 @@ public class ShellFrameStream {
     public static String diagSnapshot() {
         if (!running) return "H.264帧流：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
         long age = SystemClock.elapsedRealtime() - cacheTs;
-        if (cacheTs == 0) return "H.264帧流：运行中 " + width + "x" + height + "，从未收到解码帧";
+        if (cacheTs == 0)
+            return "H.264帧流：运行中 " + width + "x" + height + "，从未收到解码帧（" + feedStage + "）";
         return "H.264帧流：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
     }
 }
