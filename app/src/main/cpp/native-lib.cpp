@@ -173,19 +173,17 @@ extern "C" JNIEXPORT jobject JNICALL
 Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny) {
     int scale = speed;
 
-    Mat src = bitmap_to_cv_mat(env, bitmap);
-    Mat tmp = bitmap_to_cv_mat(env, temp);
-    if (src.empty() || tmp.empty() || tmp.cols > src.cols || tmp.rows > src.rows) {
-        return createMatchResult(env, 0, 0, 0, 0, 0);
-    }
-
     // 两阶段匹配（加速档专用）：降采样粗定位 + 原图邻域精匹配，
-    // 保留加速档的速度，同时把命中坐标恢复到像素级精度
+    // 保留加速档的速度，同时把命中坐标恢复到像素级精度。
+    // 转换顺序优化：直接从 RGBA 全帧降采样再转 BGR，粗筛转换量缩小 scale² 倍
     if (scale > 1) {
-        Mat srcSmall, tmpSmall;
         double factor = 1.0 / scale;
-        resize(src, srcSmall, Size(), factor, factor, INTER_AREA);
-        resize(tmp, tmpSmall, Size(), factor, factor, INTER_AREA);
+        Mat srcSmall = bitmap_to_cv_mat_resized(env, bitmap, factor, COLOR_RGBA2BGR);
+        Mat tmpSmall = bitmap_to_cv_mat_resized(env, temp, factor, COLOR_RGBA2BGR);
+        if (srcSmall.empty() || tmpSmall.empty()
+                || tmpSmall.cols > srcSmall.cols || tmpSmall.rows > srcSmall.rows) {
+            return createMatchResult(env, 0, 0, 0, 0, 0);
+        }
 
         if (canny) {
             cvtColor(srcSmall, srcSmall, COLOR_BGR2GRAY);
@@ -202,6 +200,13 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         coarse.release();
         srcSmall.release();
         tmpSmall.release();
+
+        // 精匹配阶段才取全帧（零拷贝包装转换，无全帧 memcpy）
+        Mat src = bitmap_to_cv_mat(env, bitmap);
+        Mat tmp = bitmap_to_cv_mat(env, temp);
+        if (src.empty() || tmp.empty()) {
+            return createMatchResult(env, 0, 0, 0, 0, 0);
+        }
 
         int cx = cMaxLoc.x * scale;
         int cy = cMaxLoc.y * scale;
@@ -238,6 +243,12 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
 
         // 邻域异常（理论上不会走到）退回粗匹配结果
         return createMatchResult(env, cMax, cx, cy, tw, th);
+    }
+
+    Mat src = bitmap_to_cv_mat(env, bitmap);
+    Mat tmp = bitmap_to_cv_mat(env, temp);
+    if (src.empty() || tmp.empty() || tmp.cols > src.cols || tmp.rows > src.rows) {
+        return createMatchResult(env, 0, 0, 0, 0, 0);
     }
 
     // 金字塔粗筛（原图模式提速）：先在 1/K 缩小图上粗筛候选点，再回原图逐一精匹配；

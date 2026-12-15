@@ -109,12 +109,15 @@ inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap) {
         return cv::Mat{};
     }
     unsigned char *srcData = nullptr;
-    AndroidBitmap_lockPixels(env, bitmap, (void **) &srcData);
-    cv::Mat mat = cv::Mat::zeros(info.height, info.width, CV_8UC4);
-    memcpy(mat.data, srcData, info.height * info.width * 4);
+    if (AndroidBitmap_lockPixels(env, bitmap, (void **) &srcData) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return cv::Mat{};
+    }
+    // 零拷贝包装像素指针，锁定窗口内直接转换（省掉原全帧 12.8MB memcpy 与一次 12.8MB 分配）
+    cv::Mat rgba(info.height, info.width, CV_8UC4, srcData);
+    cv::Mat bgr;
+    cv::cvtColor(rgba, bgr, cv::COLOR_RGBA2BGR);
     AndroidBitmap_unlockPixels(env, bitmap);
-    cv::cvtColor(mat, mat, cv::COLOR_RGBA2BGR);
-    return mat;
+    return bgr;
 }
 
 inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap, int code) {
@@ -127,10 +130,41 @@ inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap, int code) {
         return cv::Mat{};
     }
     unsigned char *srcData = nullptr;
-    AndroidBitmap_lockPixels(env, bitmap, (void **) &srcData);
-    cv::Mat mat = cv::Mat::zeros(info.height, info.width, CV_8UC4);
-    memcpy(mat.data, srcData, info.height * info.width * 4);
+    if (AndroidBitmap_lockPixels(env, bitmap, (void **) &srcData) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return cv::Mat{};
+    }
+    // 零拷贝包装像素指针，锁定窗口内直接转换（同上，省全帧 memcpy）
+    cv::Mat rgba(info.height, info.width, CV_8UC4, srcData);
+    cv::Mat out;
+    cv::cvtColor(rgba, out, code);
     AndroidBitmap_unlockPixels(env, bitmap);
-    cv::cvtColor(mat, mat, code);
-    return mat;
+    return out;
+}
+
+// 缩放优先转换：锁定像素零拷贝包装 → 先在 RGBA 上降采样（转换量缩小 1/factor² 倍）
+// → 再做颜色空间转换。加速档匹配的粗筛路径专用。
+inline cv::Mat bitmap_to_cv_mat_resized(JNIEnv *env, jobject bitmap, double factor, int code) {
+    AndroidBitmapInfo info;
+    int result = AndroidBitmap_getInfo(env, bitmap, &info);
+    if (result != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return cv::Mat{};
+    }
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
+        return cv::Mat{};
+    }
+    unsigned char *srcData = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, (void **) &srcData) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return cv::Mat{};
+    }
+    cv::Mat rgba(info.height, info.width, CV_8UC4, srcData);
+    cv::Mat small;
+    if (factor < 1.0) {
+        cv::resize(rgba, small, cv::Size(), factor, factor, cv::INTER_AREA);
+    } else {
+        small = rgba; // 不缩放时直接包装，转换时自然只分配目标 Mat
+    }
+    cv::Mat out;
+    cv::cvtColor(small, out, code);
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return out;
 }
