@@ -257,7 +257,36 @@ public class ShizukuService extends IShizukuService.Stub {
                     if (c.getSimpleName().equals("Builder")) builderClass = c;
                 }
                 if (builderClass != null) {
-                    Object builder = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(builderClass);
+                    // systemui 同款：Builder(IBinder displayToken)；token 用
+                    // SurfaceControl.getInternalDisplayToken / getPhysicalDisplayToken 获取，
+                    // 部分版本 Builder 也有无参构造，两种都试
+                    Object displayToken = getInternalDisplayToken();
+                    Object builder = null;
+                    StringBuilder ctorInfo = new StringBuilder();
+                    for (java.lang.reflect.Constructor<?> c : builderClass.getDeclaredConstructors()) {
+                        ctorInfo.append(c.getName().substring(c.getName().lastIndexOf('$') + 1))
+                                .append("(");
+                        Class<?>[] pts = c.getParameterTypes();
+                        for (int i = 0; i < pts.length; i++) {
+                            if (i > 0) ctorInfo.append(",");
+                            ctorInfo.append(pts[i].getSimpleName());
+                        }
+                        ctorInfo.append(") ");
+                        if (builder == null && pts.length == 1 && pts[0] == android.os.IBinder.class) {
+                            try {
+                                builder = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(builderClass, displayToken);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (builder == null && pts.length == 0) {
+                            try {
+                                builder = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(builderClass);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                    captureDiag = "Builder 构造器: " + ctorInfo;
+                    if (builder == null) throw new IllegalStateException("无法实例化 Builder（token=" + displayToken + "）");
                     Object args = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                             builderClass, builder, "build");
                     Object buffer = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
@@ -304,6 +333,31 @@ public class ShizukuService extends IShizukuService.Stub {
             if (b != null) return b;
         } catch (Throwable t) {
             captureDiag = captureDiag + " | (旧) " + t;
+        }
+        return null;
+    }
+
+    /** 取内置主屏的 SurfaceControl token（多版本签名兼容）。 */
+    private Object getInternalDisplayToken() {
+        try {
+            Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                    android.view.SurfaceControl.class, null, "getInternalDisplayToken");
+            if (t != null) return t;
+        } catch (Throwable ignored) {
+        }
+        try {
+            long[] ids = (long[]) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                    android.view.SurfaceControl.class, null, "getPhysicalDisplayIds");
+            if (ids != null && ids.length > 0) {
+                return org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                        android.view.SurfaceControl.class, null, "getPhysicalDisplayToken", ids[0]);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            return org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                    android.view.SurfaceControl.class, null, "getBuiltInDisplay", 0);
+        } catch (Throwable ignored) {
         }
         return null;
     }
