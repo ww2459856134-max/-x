@@ -305,19 +305,29 @@ public class ShellFrameStream {
                     statAu++;
                 }
             }
-            // Surface 直渲喂了 10 个 AU 仍 0 输出：切无 Surface 模式（getOutputImage 自取 YUV）
+            // Surface 直渲喂了 10 个 AU 仍 0 输出：切无 Surface 模式并重启取流，
+            // 新流首个 AU 就是 SPS+PPS+IDR，无 Surface 解码器立即出帧（免等 GOP）
             if (!surfacelessMode && statAu >= 10 && statOut == 0) {
                 surfacelessMode = true;
                 releaseDecoder();
                 try {
                     createDecoder();
-                    feedStage = "Surface 无输出，已切无 Surface 模式（AU " + statAu + "）";
                 } catch (Throwable t) {
                     lastError = "无 Surface 解码器创建失败: " + t;
                     bannedForSession = true;
                     stop();
                     return;
                 }
+                feedStage = "Surface 无输出，已切无 Surface 模式并重启取流（AU " + statAu + "）";
+                // 关旧流触发 EOF 路径自动重启（新进程 + 新解码器 + 立即 IDR）
+                if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
+                    ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream();
+                }
+                try {
+                    streamIn.close();
+                } catch (Throwable ignored) {
+                }
+                return;
             }
             // 排水输出
             while (true) {
@@ -396,6 +406,16 @@ public class ShellFrameStream {
     private static synchronized void restartSession() {
         if (!running) return;
         releaseDecoder();
+        // 清掉旧进程，避免每次重启泄漏一个 screenrecord
+        if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
+            ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream();
+        }
+        if (streamIn != null) {
+            try {
+                streamIn.close();
+            } catch (Throwable ignored) {
+            }
+        }
 
         synchronized (frameLock) {
             cache = null;
