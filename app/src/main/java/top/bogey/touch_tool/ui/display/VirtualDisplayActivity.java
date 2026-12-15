@@ -653,7 +653,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         .append(top.bogey.touch_tool.service.display.MainScreenMirror.isBannedForSession()
                                 ? "（已加入本会话黑名单，取图不再尝试镜像）" : "").append("\n");
             }
-            top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+            // ⓪ 镜像同样不在此处 stop：保持运行，让 ④ 端到端实测走真实的「镜像已预热」路径
 
             // 0b) H.264 帧流（screenrecord 通道）
             top.bogey.touch_tool.service.display.ShellFrameStream.resetBanForDiag();
