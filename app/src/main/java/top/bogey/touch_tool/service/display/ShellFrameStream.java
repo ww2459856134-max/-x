@@ -54,6 +54,8 @@ public class ShellFrameStream {
     private static long ptsUs = 0;
     private static byte[] lastSps, lastPps;
     private static volatile boolean surfacelessMode = false; // Surface 直渲不出帧时自动切无 Surface
+    private static volatile int restartCount = 0;             // 重启计数（诊断+循环保护）
+    private static volatile long firstRestartTs = 0;
 
     public static boolean isRunning() {
         return running;
@@ -116,6 +118,8 @@ public class ShellFrameStream {
                 probeHead = "";
                 probeTypes = "";
                 probeSps = "";
+                restartCount = 0;
+                firstRestartTs = 0;
                 top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", displayWidth + "x" + displayHeight);
                 // 无帧看门狗：要覆盖 Surface 失败→切无 Surface→重启取流→IDR 出帧全程
                 frameHandler.postDelayed(() -> {
@@ -274,8 +278,9 @@ public class ShellFrameStream {
                 }
             }
             flushAu(pendingAu, info);
-            // EOF：180 秒上限到，若会话仍在则自动重启
+            // EOF：180 秒上限到（或流被关闭），若会话仍在则自动重启
             if (running) {
+                feedStage = "EOF 重启 #" + (restartCount + 1);
                 if (frameHandler != null) frameHandler.post(ShellFrameStream::restartSession);
             }
         } catch (Throwable t) {
@@ -402,9 +407,24 @@ public class ShellFrameStream {
         }
     }
 
-    /** 180 秒 EOF 后重启会话（保留 ImageReader，重建进程与解码器）。 */
+    /** EOF/中断后重启会话（保留 ImageReader，重建进程与解码器）。 */
     private static synchronized void restartSession() {
         if (!running) return;
+        // 30 秒内重启超过 4 次：新进程秒退（如 MIUI screenrecord 单实例限制），判死回退
+        long now = SystemClock.elapsedRealtime();
+        if (firstRestartTs == 0 || now - firstRestartTs > 30_000L) {
+            firstRestartTs = now;
+            restartCount = 0;
+        }
+        restartCount++;
+        if (restartCount > 4) {
+            lastError = "重启循环（30 秒内 " + restartCount + " 次，疑似新进程秒退）";
+            bannedForSession = true;
+            top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "重启循环停机", lastError);
+            stop();
+            return;
+        }
+        feedStage = "重启中 #" + restartCount;
         releaseDecoder();
         // 清掉旧进程，避免每次重启泄漏一个 screenrecord
         if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
@@ -702,7 +722,7 @@ public class ShellFrameStream {
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
             return "H.264帧流：运行中 " + displayWidth + "x" + displayHeight + "，从未收到解码帧（" + feedStage
-                    + "｜" + probeSps + (surfacelessMode ? "｜无Surface模式" : "") + "）";
+                    + "｜" + probeSps + (surfacelessMode ? "｜无Surface" : "") + "｜重启 " + restartCount + "）";
         return "H.264帧流：运行中，编码 " + width + "x" + height + (surfacelessMode ? "（无Surface）" : "")
                 + "，缓存帧龄 " + age + "ms";
     }
