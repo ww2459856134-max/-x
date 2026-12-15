@@ -627,7 +627,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         new Thread(() -> {
             StringBuilder sb = new StringBuilder();
             sb.append("—— 截图诊断（当前模式：").append(modeNames[mode])
-                    .append("｜app ").append(top.bogey.touch_tool.BuildConfig.VERSION_NAME)
+                    .append("｜app v").append(top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION)
                     .append("/服务 v").append(top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION)
                     .append("）——\n\n");
 
