@@ -1341,10 +1341,13 @@ public class MainAccessibilityService extends AccessibilityService {
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return getScreenShotByCapture();
         // 单飞：已有阻塞截屏在途就合并等待，避免并发请求互撞 1 秒频控
-        java.util.concurrent.CompletableFuture<Bitmap> future = v1Inflight;
-        if (future == null || future.isDone()) {
-            future = new java.util.concurrent.CompletableFuture<>();
-            v1Inflight = future;
+        java.util.concurrent.CompletableFuture<Bitmap> inflight = v1Inflight;
+        final java.util.concurrent.CompletableFuture<Bitmap> f;
+        if (inflight != null && !inflight.isDone()) {
+            f = inflight;
+        } else {
+            f = new java.util.concurrent.CompletableFuture<>();
+            v1Inflight = f;
             TakeScreenshotCallback callback = new TakeScreenshotCallback() {
                 @Override
                 public void onSuccess(@NonNull ScreenshotResult result) {
@@ -1356,19 +1359,19 @@ public class MainAccessibilityService extends AccessibilityService {
                             bitmap.recycle();
                             patrolReplace(copy);
                             lastPatrolAt = SystemClock.elapsedRealtime();
-                            future.complete(copy);
+                            f.complete(copy);
                         } else {
-                            future.complete(getCachedScreenShot());
+                            f.complete(getCachedScreenShot());
                         }
                     } catch (Exception e) {
-                        future.complete(getCachedScreenShot());
+                        f.complete(getCachedScreenShot());
                     }
                 }
 
                 @Override
                 public void onFailure(int errorCode) {
                     patrolFailStreak++;
-                    future.complete(getCachedScreenShot());
+                    f.complete(getCachedScreenShot());
                 }
             };
             try {
@@ -1380,11 +1383,11 @@ public class MainAccessibilityService extends AccessibilityService {
             // 超时保护：到点未回调则以缓存完成（complete 对已完成 future 是 no-op）
             android.os.Handler h = patrolHandler;
             if (h != null) {
-                h.postDelayed(() -> future.complete(getCachedScreenShot()), 2500L);
+                h.postDelayed(() -> f.complete(getCachedScreenShot()), 2500L);
             }
         }
-        Bitmap result = future.join();
-        if (v1Inflight == future) v1Inflight = null;
+        Bitmap result = f.join();
+        if (v1Inflight == f) v1Inflight = null;
         return result;
     }
 
