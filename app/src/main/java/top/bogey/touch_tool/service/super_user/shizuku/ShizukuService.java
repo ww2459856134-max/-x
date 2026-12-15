@@ -662,6 +662,18 @@ public class ShizukuService extends IShizukuService.Stub {
             }, "proc-pump-" + key);
             pump.setDaemon(true);
             pump.start();
+            // stderr 排水：不读的话 screencap/命令报错写满 64KB 管道后会阻塞子进程不退出
+            Thread errDrain = new Thread(() -> {
+                try (java.io.InputStream err = proc.getErrorStream()) {
+                    byte[] eb = new byte[4096];
+                    while (err.read(eb) > 0) {
+                        // 丢弃，仅防管道满阻塞
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "proc-err-" + key);
+            errDrain.setDaemon(true);
+            errDrain.start();
             procProcesses.put(key, proc);
             procPumps.put(key, pump);
             procDiag = "";
