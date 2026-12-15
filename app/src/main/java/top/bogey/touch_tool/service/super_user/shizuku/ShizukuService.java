@@ -34,8 +34,10 @@ public class ShizukuService extends IShizukuService.Stub {
     private Object displayManagerProxy;
     private String lastDisplayError = "";
     private CommandShellSession commandShellSession;
-    /** 主屏镜像（DisplayManager 虚拟屏，shell uid 通道），releaseMainMirror 用。 */
-    private android.hardware.display.VirtualDisplay mainMirrorVD;
+    /** 主屏镜像 display token（SurfaceControl.createDisplay，scrcpy 同款），releaseMainMirror 用。 */
+    private IBinder mainMirrorToken;
+    /** 回退通道：DisplayManager 虚拟屏（部分 ROM 允许 shell 建镜像屏）。 */
+    private android.hardware.display.VirtualDisplay mainMirrorFallbackVD;
     /** Shizuku 用户服务的 Context（shell uid），DisplayManager 镜像通道用它建屏。 */
     private Context serviceContext;
 
@@ -191,37 +193,113 @@ public class ShizukuService extends IShizukuService.Stub {
     @Override
     public int createMainMirror(int width, int height, Surface surface) {
         try {
-            Context ctx = serviceContext;
-            if (ctx == null) return -1;
             releaseMainMirror();
-            android.hardware.display.DisplayManager dm =
-                    (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
-            android.hardware.display.VirtualDisplay vd = dm.createVirtualDisplay(
-                    "TouchToolMainMirror", width, height, 480, surface,
-                    android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
-                            | android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
-                    (android.hardware.display.VirtualDisplay.Callback) null, null);
-            if (vd == null) return -1;
-            mainMirrorVD = vd;
-            int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
-            Log.i(TAG, "主屏镜像已建立 displayId=" + id + " " + width + "x" + height);
-            return id;
+            Class<?> sc = Class.forName("android.view.SurfaceControl");
+            // scrcpy 同款：SurfaceFlinger 层直建虚拟显示（screenrecord 同一通道，shell uid
+            // 天然有权，不受 DisplayManager/ROM 应用层拦截），再把主屏内容挂到应用传入的 Surface
+            Object token = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                    sc, null, "createDisplay", "TouchToolMainMirror", false);
+            if (token != null) {
+                android.graphics.Rect layerRect =
+                        new android.graphics.Rect(0, 0, Math.max(1, width), Math.max(1, height));
+                boolean attached = attachMirrorSurface(sc, token, surface, layerRect);
+                if (attached) {
+                    mainMirrorToken = (IBinder) token;
+                    Log.i(TAG, "主屏镜像已建立（SurfaceControl 直建）" + width + "x" + height);
+                    return 1;
+                }
+                // 事务设置失败：销毁刚建的 display，防止泄漏
+                try {
+                    org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "destroyDisplay", token);
+                } catch (Throwable ignored) {
+                }
+            } else {
+                Log.e(TAG, "SurfaceControl.createDisplay 返回 null");
+            }
+            // 回退：DisplayManager 通道（部分 ROM 允许 shell 建镜像虚拟屏）
+            Context ctx = serviceContext;
+            if (ctx != null) {
+                android.hardware.display.DisplayManager dm =
+                        (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+                android.hardware.display.VirtualDisplay vd = dm.createVirtualDisplay(
+                        "TouchToolMainMirror", width, height, 480, surface,
+                        android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                                | android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
+                        (android.hardware.display.VirtualDisplay.Callback) null, null);
+                if (vd != null) {
+                    mainMirrorToken = null;
+                    mainMirrorFallbackVD = vd;
+                    int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
+                    Log.i(TAG, "主屏镜像已建立（DisplayManager 回退）displayId=" + id);
+                    return Math.max(1, id);
+                }
+            }
+            return -1;
         } catch (Throwable throwable) {
             Log.e(TAG, "createMainMirror 失败", throwable);
-            mainMirrorVD = null;
             return -1;
+        }
+    }
+
+    /**
+     * 把应用 Surface 挂到 display token：优先 Transaction（Android 10+ 标准路径），
+     * 失败再走静态 openTransaction/setDisplaySurface/closeTransaction（旧版路径）。
+     */
+    private boolean attachMirrorSurface(Class<?> sc, Object token, Surface surface, android.graphics.Rect rect) {
+        // 路径 A：SurfaceControl.Transaction
+        try {
+            Class<?> txnClass = null;
+            for (Class<?> c : sc.getDeclaredClasses()) {
+                if (c.getSimpleName().equals("Transaction")) txnClass = c;
+            }
+            if (txnClass != null) {
+                Object txn = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(txnClass);
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "setDisplayLayerStack", token, 0);
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "setDisplayProjection",
+                        token, 0, rect, rect);
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "setDisplaySurface", token, surface);
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "apply");
+                return true;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Transaction 挂 Surface 失败，回退静态事务: " + t);
+        }
+        // 路径 B：静态 openTransaction/closeTransaction（scrcpy 旧版同款）
+        try {
+            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "openTransaction");
+            try {
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayLayerStack", token, 0);
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayProjection",
+                        token, 0, rect, rect);
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplaySurface", token, surface);
+            } finally {
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "closeTransaction");
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.e(TAG, "静态事务挂 Surface 失败", t);
+            return false;
         }
     }
 
     @Override
     public void releaseMainMirror() {
-        if (mainMirrorVD == null) return;
-        try {
-            mainMirrorVD.release();
-        } catch (Throwable ignored) {
+        if (mainMirrorToken != null) {
+            try {
+                Class<?> sc = Class.forName("android.view.SurfaceControl");
+                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "destroyDisplay", mainMirrorToken);
+            } catch (Throwable ignored) {
+            }
+            mainMirrorToken = null;
+            Log.i(TAG, "主屏镜像已释放（SurfaceControl destroyDisplay）");
         }
-        mainMirrorVD = null;
-        Log.i(TAG, "主屏镜像已释放");
+        if (mainMirrorFallbackVD != null) {
+            try {
+                mainMirrorFallbackVD.release();
+            } catch (Throwable ignored) {
+            }
+            mainMirrorFallbackVD = null;
+        }
     }
 
     /**

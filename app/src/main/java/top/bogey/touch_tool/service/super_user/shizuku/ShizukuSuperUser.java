@@ -257,7 +257,7 @@ public class ShizukuSuperUser implements ISuperUser {
         if (shizukuService == null) return "Shizuku 服务未连接";
         try {
             int id = shizukuService.createMainMirror(width, height, surface);
-            return id >= 0 ? null : "DisplayManager 建立镜像失败（ROM 可能拒绝 shell 虚拟屏）";
+            return id >= 0 ? null : "主屏镜像建立失败（SurfaceControl 直建与 DisplayManager 均被拒绝）";
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return throwable.getMessage();
