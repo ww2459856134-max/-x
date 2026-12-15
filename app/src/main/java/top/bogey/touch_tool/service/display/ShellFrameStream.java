@@ -5,6 +5,8 @@ import android.graphics.PixelFormat;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -55,6 +57,8 @@ public class ShellFrameStream {
     private static byte[] lastSps, lastPps;
     private static volatile boolean surfacelessMode = false; // 当前解码器是否无 Surface
     private static volatile boolean surfaceBroken = false;   // Surface 直渲已判死：后续启动直接无 Surface
+    private static volatile boolean softwareMode = false;    // 硬件解码器无输出时切软件解码器
+    private static volatile String decoderName = "";         // 当前解码器名（诊断）
     private static volatile int restartCount = 0;             // 重启计数（诊断+循环保护）
     private static volatile long firstRestartTs = 0;
 
@@ -312,6 +316,20 @@ public class ShellFrameStream {
                     statAu++;
                 }
             }
+            // 硬件解码器无 Surface 也无输出（喂 20 个 AU 含 IDR 仍 0）：切软件解码器
+            if (surfacelessMode && !softwareMode && statAu >= 20 && statOut == 0) {
+                softwareMode = true;
+                releaseDecoder();
+                try {
+                    createDecoder();
+                } catch (Throwable t) {
+                    lastError = "软件解码器创建失败: " + t;
+                    bannedForSession = true;
+                    stop();
+                    return;
+                }
+                feedStage = "硬解无输出，已切软件解码器（AU " + statAu + "）";
+            }
             // Surface 直渲喂了 6 个 AU 仍 0 输出：就地切无 Surface 模式（不重启进程，
             // 避免 MIUI screenrecord 单实例秒退），等流内下一个 IDR 关键帧即出帧
             if (!surfacelessMode && statAu >= 6 && statOut == 0) {
@@ -382,9 +400,32 @@ public class ShellFrameStream {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         format.setByteBuffer("csd-0", ByteBuffer.wrap(lastSps));
         format.setByteBuffer("csd-1", ByteBuffer.wrap(lastPps));
-        decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        if (softwareMode) {
+            String name = findSoftwareDecoder();
+            if (name == null) throw new IllegalStateException("设备无软件 AVC 解码器");
+            decoderName = name;
+            decoder = MediaCodec.createByCodecName(name);
+        } else {
+            decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            decoderName = decoder.getName();
+        }
         decoder.configure(format, (!surfacelessMode && reader != null) ? reader.getSurface() : null, null, 0);
         decoder.start();
+    }
+
+    /** 找 Android 自带软件 AVC 解码器（c2.android.avc.decoder / OMX.google.h264.decoder）。 */
+    private static String findSoftwareDecoder() {
+        MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+        for (MediaCodecInfo info : list.getCodecInfos()) {
+            if (info.isEncoder()) continue;
+            for (String type : info.getSupportedTypes()) {
+                if (MediaFormat.MIMETYPE_VIDEO_AVC.equals(type)) {
+                    String n = info.getName().toLowerCase();
+                    if (n.contains("google") || n.contains("sw") || n.startsWith("c2.android")) return info.getName();
+                }
+            }
+        }
+        return null;
     }
 
     private static void releaseDecoder() {
@@ -716,7 +757,8 @@ public class ShellFrameStream {
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
             return "H.264帧流：运行中 " + displayWidth + "x" + displayHeight + "，从未收到解码帧（" + feedStage
-                    + "｜" + probeSps + (surfacelessMode ? "｜无Surface" : "") + "｜重启 " + restartCount + "）";
+                    + "｜" + probeSps + (surfacelessMode ? "｜无Surface" : "") + (softwareMode ? "｜软解" : "")
+                    + (decoderName.isEmpty() ? "" : "｜解码器 " + decoderName) + "｜重启 " + restartCount + "）";
         return "H.264帧流：运行中，编码 " + width + "x" + height + (surfacelessMode ? "（无Surface）" : "")
                 + "，缓存帧龄 " + age + "ms";
     }
