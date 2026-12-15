@@ -100,6 +100,11 @@ public class ToolView extends Fragment {
                 .setSingleChoiceItems(modes, current, (d, which) -> {
                     top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.set(which);
                     android.widget.Toast.makeText(context, "已切换：" + labels[which], android.widget.Toast.LENGTH_SHORT).show();
+                    // 切到无障碍1模式时立即启动巡逻预热（第一帧落缓存后取图即 ~0ms）
+                    if (which == 7) {
+                        MainAccessibilityService service = MainApplication.getInstance().getService();
+                        if (service != null && service.isEnabled()) service.startShotPatrol();
+                    }
                     // 切到录屏模式时主动弹 MediaProjection 授权
                     if (which == 1) {
                         MainAccessibilityService service = MainApplication.getInstance().getService();

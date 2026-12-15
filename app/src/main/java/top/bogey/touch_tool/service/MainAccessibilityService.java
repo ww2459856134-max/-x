@@ -1159,31 +1159,57 @@ public class MainAccessibilityService extends AccessibilityService {
         }
     }
 
-    // ===== 无障碍1（预截巡逻版，模式 7）：后台每秒预截填缓存，取图命中 ≤1.5s 新鲜帧，等效 ~0ms =====
+    // ===== 无障碍1（预截巡逻版，模式 7）：后台预截填缓存，取图命中新鲜帧，等效 ~0ms =====
 
     private static android.os.Handler patrolHandler;
     private static boolean patrolScheduled = false;
-    /** 巡逻间隔：1 秒（贴着系统频控节奏，若被频控跳过则本次保留旧缓存，无害）。 */
-    private static final long PATROL_INTERVAL_MS = 1000L;
-    /** 取图命中判定：缓存龄 < 1.5s 视为新鲜（巡逻 1s 一拍，最旧也只旧 1 拍多一点）。 */
-    private static final long PATROL_FRESH_MS = 1500L;
+    /** 当前巡逻间隔（自适应：有人取图 1s 全速，闲置 2s 省电，连续频控失败再退避）。 */
+    private static volatile long patrolInterval = 1000L;
+    private static final long PATROL_BASE_MS = 1000L;
+    private static final long PATROL_IDLE_MS = 2000L;
+    /** 连续被系统频控拒绝的次数（≥2 时巡逻间隔 ×1.5 退避，成功即清零）。 */
+    private static volatile int patrolFailStreak = 0;
+    /** 最近一次有人调 V1 取图的时间（判定巡逻全速/省电）。 */
+    private static volatile long lastV1FetchAt = 0L;
+    /** 巡逻缓存保留代数：4 代（replaceScreenShot 只留 2 代，1s 巡逻下取出的位图 ~2s 就被回收，
+     *  长任务持有会崩），第 5 代才回收，给任务侧 ~4s 的安全持有窗。 */
+    private static final java.util.ArrayDeque<Bitmap> patrolHistory = new java.util.ArrayDeque<>();
     /** 巡逻预截最近一次结果（诊断用）。 */
     public static volatile long lastPatrolAt = 0L;
 
-    /** 后台异步预截：不阻塞、不抛错，成功即更新共享缓存（replaceScreenShot）。 */
+    /** 巡逻路径的缓存替换：4 代保留池，防取图方持有期间被回收。 */
+    private void patrolReplace(Bitmap bitmap) {
+        if (bitmap == null) return;
+        Bitmap recycle = null;
+        synchronized (screenShotLock) {
+            if (bitmap == screenShotBitmap) return;
+            screenShotBitmap = bitmap;
+            patrolHistory.addLast(bitmap);
+            while (patrolHistory.size() > 4) {
+                Bitmap old = patrolHistory.pollFirst();
+                // 现役或两代槽（无障碍/录屏通道共用）里的不回收
+                if (old != screenShotBitmap && old != staleScreenShot) recycle = old;
+            }
+        }
+        screenShotAt = SystemClock.elapsedRealtime();
+        if (recycle != null && !recycle.isRecycled()) recycle.recycle();
+    }
+
+    /** 后台异步预截：不阻塞、不抛错，成功即更新共享缓存。 */
     private void takeScreenshotAsync() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
         try {
             takeScreenshot(0, ThreadUtil.getExecutorService(), new TakeScreenshotCallback() {
                 @Override
                 public void onSuccess(@NonNull ScreenshotResult result) {
+                    patrolFailStreak = 0;
                     try (HardwareBuffer hb = result.getHardwareBuffer()) {
                         Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
                         if (bitmap != null) {
                             // mutable=false 比 true 拷贝快（无需可写分配），缓存位图只读使用
                             Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
                             bitmap.recycle();
-                            replaceScreenShot(copy);
+                            patrolReplace(copy);
                             lastPatrolAt = SystemClock.elapsedRealtime();
                         }
                     } catch (Exception ignored) {
@@ -1192,14 +1218,16 @@ public class MainAccessibilityService extends AccessibilityService {
 
                 @Override
                 public void onFailure(int errorCode) {
-                    // 频控/失败：保留旧缓存即可，巡逻下一拍再试
+                    // 频控/失败：保留旧缓存，连续失败计数供巡逻退避
+                    patrolFailStreak++;
                 }
             });
         } catch (Throwable ignored) {
         }
     }
 
-    private synchronized void ensureShotPatrol() {
+    /** 主动启动巡逻（选模式 7 / 首次 V1 取图时调用，立即拍第一帧预热缓存）。 */
+    public synchronized void startShotPatrol() {
         if (patrolHandler == null) {
             android.os.HandlerThread ht = new android.os.HandlerThread("shot-patrol");
             ht.start();
@@ -1216,23 +1244,35 @@ public class MainAccessibilityService extends AccessibilityService {
                         return;
                     }
                     takeScreenshotAsync();
-                    if (patrolHandler != null) patrolHandler.postDelayed(this, PATROL_INTERVAL_MS);
+                    // 自适应节拍：5 秒内有人取图 → 1s 全速；闲置 → 2s 省电；连续频控失败 → 再 ×1.5 退避
+                    long sinceFetch = SystemClock.elapsedRealtime() - lastV1FetchAt;
+                    long interval = sinceFetch < 5000L ? PATROL_BASE_MS : PATROL_IDLE_MS;
+                    if (patrolFailStreak >= 2) {
+                        interval = Math.min((long) (interval * 1.5), 2500L);
+                    }
+                    patrolInterval = interval;
+                    if (patrolHandler != null) patrolHandler.postDelayed(this, interval);
                 }
             });
         }
     }
 
     /**
-     * 无障碍1（预截巡逻版）：巡逻每秒预截，取图直接命中新鲜缓存（~0ms）；
+     * 无障碍1（预截巡逻版）：巡逻预截填缓存，取图直接命中新鲜缓存（~0ms）；
      * 缓存缺失/过期（巡逻刚启动）时做一次带超时保护的阻塞截屏兜底。
      * 与旧 getScreenShotByAccessibility 的区别：① 巡逻预消频控（命中 ~0ms）；
-     * ② 2.5s 超时保护（旧实现 join() 无超时，回调丢失会永久阻塞调用线程）。
+     * ② 2.5s 超时保护（旧实现 join() 无超时，回调丢失会永久阻塞调用线程）；
+     * ③ 4 代保留池（旧路径 2 代回收，巡逻下取出的位图 2s 后即被回收，长任务会崩）；
+     * ④ 自适应巡逻（闲置省电 + 频控退避）。
      */
     public Bitmap getScreenShotByAccessibilityV1() {
-        ensureShotPatrol();
+        lastV1FetchAt = SystemClock.elapsedRealtime();
+        startShotPatrol();
         Bitmap cached = getCachedScreenShot();
+        // 新鲜阈值跟随当前巡逻节奏（间隔 + 700ms 余量），自适应降速后不会误判过期
+        long fresh = patrolInterval + 700L;
         if (cached != null && !cached.isRecycled()
-                && SystemClock.elapsedRealtime() - screenShotAt < PATROL_FRESH_MS) {
+                && SystemClock.elapsedRealtime() - screenShotAt < fresh) {
             return cached;
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return getScreenShotByCapture();
@@ -1240,12 +1280,14 @@ public class MainAccessibilityService extends AccessibilityService {
         TakeScreenshotCallback callback = new TakeScreenshotCallback() {
             @Override
             public void onSuccess(@NonNull ScreenshotResult result) {
+                patrolFailStreak = 0;
                 try (HardwareBuffer hb = result.getHardwareBuffer()) {
                     Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
                     if (bitmap != null) {
                         Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
                         bitmap.recycle();
-                        replaceScreenShot(copy);
+                        patrolReplace(copy);
+                        lastPatrolAt = SystemClock.elapsedRealtime();
                         future.complete(copy);
                     } else {
                         future.complete(getCachedScreenShot());
@@ -1257,6 +1299,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
             @Override
             public void onFailure(int errorCode) {
+                patrolFailStreak++;
                 future.complete(getCachedScreenShot());
             }
         };
