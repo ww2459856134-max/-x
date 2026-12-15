@@ -461,77 +461,128 @@ public class ShizukuService extends IShizukuService.Stub {
         return sb.toString();
     }
 
-    @Override
-    public android.graphics.Bitmap captureScreenHidden() {
-        ensureHiddenApiExemptions();
-        captureDiag = "";
-        // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——Args 构造器
-        // 包级私有，必须走其 Builder（Builder 同为隐藏类，用 HiddenApiBypass 实例化）
+    // —— captureScreenHidden 句柄缓存：反射探测与 token 获取只在首次做，热路径零探测。
+    // 旧实现每次取图都全扫类/构造器 + getInternalDisplayToken（binder）+ 拼诊断串，白耗 10-20ms
+    private static volatile Object cachedDisplayToken;
+    private static volatile java.lang.reflect.Constructor<?> cachedTokenCtor;
+    private static volatile java.lang.reflect.Method cachedBuild;
+    private static volatile java.lang.reflect.Method cachedCaptureDisplay;
+    private static volatile java.lang.reflect.Method cachedAsBitmap;
+    private static volatile java.lang.reflect.Method cachedSetCaptureMode;
+    private static volatile Integer cachedDpuMode; // Android 16+ DPU 回读模式值（不可用为 null）
+
+    /** 一次性解析 ScreenCapture 链路全部句柄（失败字段保持 null，走旧签名回退）。 */
+    private synchronized void resolveCaptureHandles() {
         try {
             Class<?> sc = Class.forName("android.window.ScreenCapture");
             Class<?> argsClass = null;
             for (Class<?> c : sc.getDeclaredClasses()) {
                 if (c.getSimpleName().equals("DisplayCaptureArgs")) argsClass = c;
             }
-            if (argsClass != null) {
-                Class<?> builderClass = null;
-                for (Class<?> c : argsClass.getDeclaredClasses()) {
-                    if (c.getSimpleName().equals("Builder")) builderClass = c;
-                }
-                if (builderClass != null) {
-                    // systemui 同款：Builder(IBinder displayToken)；token 用
-                    // SurfaceControl.getInternalDisplayToken / getPhysicalDisplayToken 获取，
-                    // 部分版本 Builder 也有无参构造，两种都试
-                    StringBuilder ctorInfo = new StringBuilder();
-                    captureDiag = "Builder 构造器: ";
-                    Object displayToken = getInternalDisplayToken();
-                    captureDiag += "token=" + (displayToken == null ? "null" : "OK(" + displayToken.toString().substring(0, Math.min(20, displayToken.toString().length())) + ")");
-                    Object builder = null;
-                    for (java.lang.reflect.Constructor<?> c : builderClass.getDeclaredConstructors()) {
-                        ctorInfo.append(c.getName().substring(c.getName().lastIndexOf('$') + 1))
-                                .append("(");
-                        Class<?>[] pts = c.getParameterTypes();
-                        for (int i = 0; i < pts.length; i++) {
-                            if (i > 0) ctorInfo.append(",");
-                            ctorInfo.append(pts[i].getSimpleName());
-                        }
-                        ctorInfo.append(") ");
-                        if (builder == null && pts.length == 1 && pts[0] == android.os.IBinder.class) {
-                            try {
-                                builder = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(builderClass, displayToken);
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                        if (builder == null && pts.length == 0) {
-                            try {
-                                builder = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(builderClass);
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                    }
-                    captureDiag += " | 构造器: " + ctorInfo;
-                    if (builder == null) throw new IllegalStateException("无法实例化 Builder（token=" + displayToken + "）");
-                    Object args = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                            builderClass, builder, "build");
-                    Object buffer = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                            sc, null, "captureDisplay", args);
-                    if (buffer != null) {
-                        android.graphics.Bitmap b = (android.graphics.Bitmap)
-                                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                                        buffer.getClass(), buffer, "asBitmap");
-                        if (b != null) {
-                            // hardware bitmap 跨 binder 兼容性不确定，统一拷成软件位图
-                            android.graphics.Bitmap soft = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
-                            if (!b.isRecycled()) b.recycle();
-                            if (soft != null) return soft;
-                        }
-                    }
-                    captureDiag = "captureDisplay 返回 " + buffer;
-                } else {
-                    captureDiag = "未找到 DisplayCaptureArgs.Builder";
-                }
-            } else {
+            if (argsClass == null) {
                 captureDiag = "未找到 DisplayCaptureArgs 类";
+                return;
+            }
+            Class<?> builderClass = null;
+            for (Class<?> c : argsClass.getDeclaredClasses()) {
+                if (c.getSimpleName().equals("Builder")) builderClass = c;
+            }
+            if (builderClass == null) {
+                captureDiag = "未找到 DisplayCaptureArgs.Builder";
+                return;
+            }
+            StringBuilder ctorInfo = new StringBuilder("Builder 构造器: ");
+            for (java.lang.reflect.Constructor<?> c : builderClass.getDeclaredConstructors()) {
+                ctorInfo.append(c.getName().substring(c.getName().lastIndexOf('$') + 1)).append("(");
+                Class<?>[] pts = c.getParameterTypes();
+                for (int i = 0; i < pts.length; i++) {
+                    if (i > 0) ctorInfo.append(",");
+                    ctorInfo.append(pts[i].getSimpleName());
+                }
+                ctorInfo.append(") ");
+                // 全量豁免已设（ensureHiddenApiExemptions），按签名直接选：
+                // 优先 Builder(IBinder displayToken)（systemui 同款），无参构造兜底
+                if (cachedTokenCtor == null && pts.length == 1 && pts[0] == android.os.IBinder.class) {
+                    cachedTokenCtor = c;
+                }
+                if (cachedTokenCtor == null && pts.length == 0) cachedTokenCtor = c;
+            }
+            if (cachedTokenCtor == null) {
+                captureDiag = ctorInfo + "｜无法实例化 Builder";
+                return;
+            }
+            cachedBuild = builderClass.getDeclaredMethod("build");
+            cachedCaptureDisplay = sc.getDeclaredMethod("captureDisplay",
+                    Class.forName("android.window.ScreenCapture$DisplayCaptureArgs"));
+            cachedAsBitmap = null;
+            // asBitmap 在 ScreenshotHardwareBuffer 上，captureDisplay 返回值类型即它
+            Class<?> ret = cachedCaptureDisplay.getReturnType();
+            for (java.lang.reflect.Method m : ret.getMethods()) {
+                if (m.getName().equals("asBitmap")) cachedAsBitmap = m;
+            }
+            cachedDisplayToken = getInternalDisplayToken();
+            if (cachedDisplayToken == null) {
+                captureDiag = "getInternalDisplayToken 为 null";
+                return;
+            }
+            // Android 16 QPR2+ DPU 回读：CAPTURE_MODE_REQUIRE_OPTIMIZED 让截图走显示
+            // 处理器硬件读回（GPU 读回 ~70ms 的官方解法）。存在就缓存，OTA 后自动提速
+            try {
+                java.lang.reflect.Field f = org.lsposed.hiddenapibypass.HiddenApiBypass
+                        .getDeclaredFields(argsClass).stream()
+                        .filter(x -> "CAPTURE_MODE_REQUIRE_OPTIMIZED".equals(x.getName()))
+                        .findFirst().orElse(null);
+                if (f != null) {
+                    f.setAccessible(true);
+                    Integer mode = (Integer) f.get(null);
+                    java.lang.reflect.Method setMode = null;
+                    for (java.lang.reflect.Method m : org.lsposed.hiddenapibypass.HiddenApiBypass
+                            .getDeclaredMethods(builderClass)) {
+                        if ("setCaptureMode".equals(m.getName())) { setMode = (java.lang.reflect.Method) m; break; }
+                    }
+                    if (setMode != null) {
+                        cachedDpuMode = mode;
+                        cachedSetCaptureMode = setMode;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            captureDiag = "句柄已缓存" + (cachedDpuMode != null ? "｜DPU回读可用" : "");
+        } catch (Throwable t) {
+            captureDiag = "(12+) " + deep(t);
+        }
+    }
+
+    @Override
+    public android.graphics.Bitmap captureScreenHidden() {
+        ensureHiddenApiExemptions();
+        // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——句柄全缓存，
+        // 热路径只剩 newInstance→build→captureDisplay→asBitmap→copy 五次调用
+        try {
+            if (cachedCaptureDisplay == null || cachedDisplayToken == null) resolveCaptureHandles();
+            if (cachedTokenCtor != null && cachedBuild != null && cachedCaptureDisplay != null
+                    && cachedAsBitmap != null && cachedDisplayToken != null) {
+                Object builder = cachedTokenCtor.getParameterCount() == 1
+                        ? cachedTokenCtor.newInstance(cachedDisplayToken)
+                        : cachedTokenCtor.newInstance();
+                if (cachedSetCaptureMode != null && cachedDpuMode != null) {
+                    try {
+                        cachedSetCaptureMode.invoke(builder, cachedDpuMode);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                Object args = cachedBuild.invoke(builder);
+                Object buffer = cachedCaptureDisplay.invoke(null, args);
+                if (buffer != null) {
+                    android.graphics.Bitmap b = (android.graphics.Bitmap) cachedAsBitmap.invoke(buffer);
+                    if (b != null) {
+                        // hardware bitmap 跨 binder 兼容性不确定，统一拷成软件位图
+                        android.graphics.Bitmap soft = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                        if (!b.isRecycled()) b.recycle();
+                        if (soft != null) return soft;
+                    }
+                }
+                captureDiag = "captureDisplay 返回 " + buffer;
             }
         } catch (Throwable t) {
             captureDiag = captureDiag + " | (12+) " + deep(t);
