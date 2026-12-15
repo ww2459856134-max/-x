@@ -675,7 +675,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         .append(top.bogey.touch_tool.service.display.ShellFrameStream.isBannedForSession()
                                 ? "（已加入本会话黑名单）" : "").append("\n");
             }
-            top.bogey.touch_tool.service.display.ShellFrameStream.stop();
+            // ⓪b 不在此处 stop：保持运行，让 ④ 端到端实测走真实的「流已预热」路径，
+            // 与任务运行时一致（常驻流取最新帧）；诊断结束后随会话由服务管理生命周期
 
             // 1) 隐藏 API 直取 + shell 截屏（screencap）：诊断重置缓存强制实测
             top.bogey.touch_tool.service.MainAccessibilityService.hiddenCaptureOk = null;

@@ -601,7 +601,8 @@ public class ShellFrameStream {
             }
         }
         synchronized (frameLock) {
-            if (cache != null && SystemClock.elapsedRealtime() - cacheTs < 1000L) return cache;
+            // 心跳 1fps 写缓存，临界时刻帧龄可能刚好过 1s；放宽到 2s 避免误判无帧
+            if (cache != null && SystemClock.elapsedRealtime() - cacheTs < 2000L) return cache;
         }
         return null;
     }
