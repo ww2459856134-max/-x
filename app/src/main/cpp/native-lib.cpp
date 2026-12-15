@@ -385,8 +385,62 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     return createMatchResult(env, best.score, best.x, best.y, best.w, best.h);
 }
 
+// 特征点匹配公共管线（方案 #3）：检测器无关的 KNN→RANSAC→投影→相关匹配流程。
+// 返回真实相似度分数（与像素匹配同量纲），失败返回 false
+static bool featureMatchPipeline(const Mat &srcGray, const Mat &tmpGray,
+                                 const vector<KeyPoint> &tmpKps, const Mat &tmpDesc,
+                                 const Ptr<Feature2D> &srcDetector,
+                                 double &outScore, Rect &outBox) {
+    vector<KeyPoint> srcKps;
+    Mat srcDesc;
+    srcDetector->detectAndCompute(srcGray, noArray(), srcKps, srcDesc);
+    if (srcKps.size() < 8 || tmpKps.size() < 8 || tmpDesc.empty()) return false;
+
+    BFMatcher matcher(NORM_HAMMING);
+    vector<vector<DMatch>> knn;
+    matcher.knnMatch(tmpDesc, srcDesc, knn, 2);
+    vector<DMatch> good;
+    for (const auto &m: knn) {
+        if (m.size() == 2 && m[0].distance < 0.75f * m[1].distance) good.push_back(m[0]);
+    }
+    if (good.size() < 6) return false;
+
+    vector<Point2f> ptsTmp, ptsSrc;
+    for (const auto &m: good) {
+        ptsTmp.push_back(tmpKps[m.queryIdx].pt);
+        ptsSrc.push_back(srcKps[m.trainIdx].pt);
+    }
+    Mat H = findHomography(ptsTmp, ptsSrc, RANSAC, 5.0);
+    if (H.empty()) return false;
+
+    // 模板四角映射回原图，得到目标包围盒
+    vector<Point2f> corners = {
+            Point2f(0, 0), Point2f((float) tmpGray.cols, 0),
+            Point2f((float) tmpGray.cols, (float) tmpGray.rows), Point2f(0, (float) tmpGray.rows)
+    };
+    vector<Point2f> mapped;
+    perspectiveTransform(corners, mapped, H);
+    Rect box = boundingRect(mapped);
+    box &= Rect(0, 0, srcGray.cols, srcGray.rows);
+    if (box.width < 8 || box.height < 8) return false;
+
+    // 模板按单应性投影到原图，与覆盖区域做一次相关匹配得到真实相似度
+    Mat warped;
+    warpPerspective(tmpGray, warped, H, Size(srcGray.cols, srcGray.rows));
+    Mat result;
+    matchTemplate(srcGray(box), warped(box), result, TM_CCOEFF_NORMED);
+    double minValue = 0, maxValue = 0;
+    Point minLoc, maxLoc;
+    minMaxLoc(result, &minValue, &maxValue, &minLoc, &maxLoc);
+    outScore = maxValue;
+    outBox = box;
+    return true;
+}
+
 // ORB 特征点匹配：对缩放、旋转、轻微形变鲁棒，用于会变形的目标；
-// 相似度用「投影回原图后的相关匹配」计算，与像素匹配的分数量纲一致
+// 相似度用「投影回原图后的相关匹配」计算，与像素匹配的分数量纲一致。
+// 方案 #3 串联兜底：ORB（最快，但无尺度不变）分数不足时自动换 BRISK
+// （有尺度不变性、精度高一档）再试一次，取两者更优结果。
 extern "C" JNIEXPORT jobject JNICALL
 Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jlong cache) {
     Mat src = bitmap_to_cv_mat(env, bitmap);
@@ -406,53 +460,42 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
 
     cvtColor(src, src, COLOR_BGR2GRAY);
 
-    Ptr<ORB> orb = ORB::create(1000, 1.2f, 8, 31, 0, 2, ORB::HARRIS_SCORE, 31, 20);
-    vector<KeyPoint> srcKps;
-    Mat srcDesc;
-    orb->detectAndCompute(src, noArray(), srcKps, srcDesc);
     static vector<KeyPoint> emptyKps;
     static Mat emptyDesc;
     vector<KeyPoint> &tmpKps = (entry && !entry->kps.empty()) ? entry->kps : emptyKps;
     Mat &tmpDesc = (entry && !entry->desc.empty()) ? entry->desc : emptyDesc;
-    if (srcKps.size() < 8 || tmpKps.size() < 8 || tmpDesc.empty()) return createMatchResult(env, 0, 0, 0, 0, 0);
 
-    BFMatcher matcher(NORM_HAMMING);
-    vector<vector<DMatch>> knn;
-    matcher.knnMatch(tmpDesc, srcDesc, knn, 2);
-    vector<DMatch> good;
-    for (const auto &m: knn) {
-        if (m.size() == 2 && m[0].distance < 0.75f * m[1].distance) good.push_back(m[0]);
+    double bestScore = -1.0;
+    Rect bestBox;
+
+    // 第一趟：ORB（模板端描述子走缓存，屏幕端每帧重提）
+    {
+        Ptr<ORB> orb = ORB::create(1000, 1.2f, 8, 31, 0, 2, ORB::HARRIS_SCORE, 31, 20);
+        if (tmpKps.empty() || tmpDesc.empty()) {
+            orb->detectAndCompute(tmp, noArray(),
+                                  const_cast<vector<KeyPoint> &>(tmpKps), tmpDesc);
+        }
+        double s; Rect box;
+        if (featureMatchPipeline(src, tmp, tmpKps, tmpDesc, orb, s, box) && s > bestScore) {
+            bestScore = s;
+            bestBox = box;
+        }
     }
-    if (good.size() < 6) return createMatchResult(env, 0, 0, 0, 0, 0);
 
-    vector<Point2f> ptsTmp, ptsSrc;
-    for (const auto &m: good) {
-        ptsTmp.push_back(tmpKps[m.queryIdx].pt);
-        ptsSrc.push_back(srcKps[m.trainIdx].pt);
+    // 第二趟兜底：ORB 分数不足（<0.6）时换 BRISK（带尺度不变性）再试
+    if (bestScore < 0.6 && tmp.cols >= 24 && tmp.rows >= 24) {
+        Ptr<BRISK> brisk = BRISK::create();
+        vector<KeyPoint> tk; Mat td;
+        brisk->detectAndCompute(tmp, noArray(), tk, td);
+        double s; Rect box;
+        if (featureMatchPipeline(src, tmp, tk, td, brisk, s, box) && s > bestScore) {
+            bestScore = s;
+            bestBox = box;
+        }
     }
-    Mat H = findHomography(ptsTmp, ptsSrc, RANSAC, 5.0);
-    if (H.empty()) return createMatchResult(env, 0, 0, 0, 0, 0);
 
-    // 模板四角映射回原图，得到目标包围盒
-    vector<Point2f> corners = {
-            Point2f(0, 0), Point2f((float) tmp.cols, 0),
-            Point2f((float) tmp.cols, (float) tmp.rows), Point2f(0, (float) tmp.rows)
-    };
-    vector<Point2f> mapped;
-    perspectiveTransform(corners, mapped, H);
-    Rect box = boundingRect(mapped);
-    box &= Rect(0, 0, src.cols, src.rows);
-    if (box.width < 8 || box.height < 8) return createMatchResult(env, 0, 0, 0, 0, 0);
-
-    // 模板按单应性投影到原图，与覆盖区域做一次相关匹配得到真实相似度
-    Mat warped;
-    warpPerspective(tmp, warped, H, Size(src.cols, src.rows));
-    Mat result;
-    matchTemplate(src(box), warped(box), result, TM_CCOEFF_NORMED);
-    double minValue = 0, maxValue = 0;
-    Point minLoc, maxLoc;
-    minMaxLoc(result, &minValue, &maxValue, &minLoc, &maxLoc);
-    return createMatchResult(env, maxValue, box.x, box.y, box.width, box.height);
+    if (bestScore < 0) return createMatchResult(env, 0, 0, 0, 0, 0);
+    return createMatchResult(env, bestScore, bestBox.x, bestBox.y, bestBox.width, bestBox.height);
 }
 
 // 模板预生成（性能优化 #1）：一次生成灰度版/自动蒙版/ORB特征，之后每次匹配直接复用
