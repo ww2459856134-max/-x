@@ -196,8 +196,13 @@ public class ShellFrameStream {
                         if (sc < 0) break;
                         int nalStart = sc + (data[sc + 2] == 1 ? 3 : 4);
                         int next = findStartCode(data, nalStart);
-                        int nalEnd = next < 0 ? data.length : next;
-                        if (next < 0 && nalEnd - nalStart < 2) break; // 半个 NAL，等下次
+                        if (next < 0) {
+                            // NAL 跨 chunk 未收完：保留从起始码起的字节等下一块，
+                            // 绝不能把残缺 NAL 当完整的喂给解码器（会把流打烂）
+                            pos = sc;
+                            break;
+                        }
+                        int nalEnd = next;
                         byte[] nal = new byte[nalEnd - nalStart];
                         System.arraycopy(data, nalStart, nal, 0, nal.length);
                         int type = nal[0] & 0x1F;
@@ -456,15 +461,30 @@ public class ShellFrameStream {
             int profileIdc = r.u(8);
             r.u(8); // constraint flags
             r.u(8); // level_idc
+            r.ue(); // seq_parameter_set_id
             if (profileIdc == 100 || profileIdc == 110 || profileIdc == 122 || profileIdc == 244
                     || profileIdc == 44 || profileIdc == 83 || profileIdc == 86 || profileIdc == 118
                     || profileIdc == 128 || profileIdc == 138 || profileIdc == 139 || profileIdc == 134
                     || profileIdc == 135) {
                 int chromaIdc = r.ue();
                 if (chromaIdc == 3) r.u(1); // separate_colour_plane
-                r.ue(); // bit_depth_luma
-                r.ue(); // bit_depth_chroma
-                r.ue(); // log2_max_frame_num
+                r.ue(); // bit_depth_luma_minus8
+                r.ue(); // bit_depth_chroma_minus8
+                r.u(1); // qpprime_y_zero_transform_bypass_flag
+                if (r.u(1) == 1) { // seq_scaling_matrix_present
+                    int lists = chromaIdc != 3 ? 8 : 12;
+                    for (int i = 0; i < lists; i++) {
+                        if (r.u(1) == 1) {
+                            int size = i < 6 ? 16 : 64;
+                            int last = 8, nextL = 8;
+                            for (int j = 0; j < size && nextL != 0; j++) {
+                                nextL = (last != 0) ? r.ueDelta() : r.u(1);
+                                last = nextL;
+                            }
+                        }
+                    }
+                }
+                r.ue(); // log2_max_frame_num_minus4
                 int pocType = r.ue();
                 if (pocType == 0) r.ue();
                 else if (pocType == 1) {
@@ -533,6 +553,12 @@ public class ShellFrameStream {
             }
             if (zeros == 0) return 0;
             return (1 << zeros) - 1 + u(zeros);
+        }
+
+        /** se(v)：带符号 exp-Golomb（缩放列表 delta_scale 用）。 */
+        int ueDelta() {
+            int k = ue();
+            return ((k + 1) / 2) * ((k & 1) == 1 ? 1 : -1);
         }
     }
 
