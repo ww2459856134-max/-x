@@ -85,6 +85,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         .show();
             } else if (id == R.id.action_crash_diag) {
                 showCrashDiag();
+            } else if (id == R.id.action_shot_diag) {
+                showShotDiag();
             } else if (id == R.id.action_close_stop_apps) {
                 boolean now = !top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get();
                 top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.set(now);
@@ -609,6 +611,96 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                     .setNegativeButton("关闭", null)
                     .show();
         }, ShizukuVirtualDisplayManager::buildCrashReport);
+    }
+
+    /** 截图诊断：逐项实测主屏镜像 / 录屏 / 无障碍截屏，报告可用性与耗时。 */
+    private void showShotDiag() {
+        top.bogey.touch_tool.service.MainAccessibilityService svc =
+                top.bogey.touch_tool.MainApplication.getInstance().getService();
+        if (svc == null || !svc.isEnabled()) {
+            toast("需要先开启无障碍服务");
+            return;
+        }
+        toast("正在逐项实测截图来源…");
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            sb.append("—— 截图诊断 ——\n");
+
+            // 1) 主屏镜像
+            long t0 = android.os.SystemClock.elapsedRealtime();
+            String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
+            if (err == null) {
+                android.graphics.Bitmap b = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                long cost = android.os.SystemClock.elapsedRealtime() - t0;
+                if (b != null) {
+                    sb.append("① 主屏镜像：✅ 正常，取帧 ").append(cost).append("ms，")
+                            .append(b.getWidth()).append("x").append(b.getHeight()).append("\n");
+                } else {
+                    sb.append("① 主屏镜像：⚠️ 建屏成功但取不到帧（").append(cost).append("ms），")
+                            .append(top.bogey.touch_tool.service.display.MainScreenMirror.diagSnapshot()).append("\n");
+                }
+            } else {
+                sb.append("① 主屏镜像：❌ 建屏失败：").append(err)
+                        .append("（ROM 可能拦截 SurfaceControl.createDisplay）\n");
+            }
+
+            // 2) 录屏
+            if (svc.isCaptureEnabled()) {
+                long t1 = android.os.SystemClock.elapsedRealtime();
+                android.graphics.Bitmap b = svc.getScreenShotByCapture();
+                long cost = android.os.SystemClock.elapsedRealtime() - t1;
+                if (b != null) {
+                    sb.append("② 录屏：✅ 正常，取图 ").append(cost).append("ms，")
+                            .append(b.getWidth()).append("x").append(b.getHeight()).append("\n");
+                } else {
+                    sb.append("② 录屏：⚠️ 已授权但取图失败（").append(cost).append("ms）\n");
+                }
+            } else {
+                sb.append("② 录屏：⏭️ 未授权，跳过（可在工具页开启录屏或跑一次任务补授权）\n");
+            }
+
+            // 3) 无障碍截屏
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                long t2 = android.os.SystemClock.elapsedRealtime();
+                android.graphics.Bitmap b = svc.getScreenShotByAccessibility();
+                long cost = android.os.SystemClock.elapsedRealtime() - t2;
+                if (b != null && !b.isRecycled()) {
+                    sb.append("③ 无障碍截屏：✅ 正常，取图 ").append(cost).append("ms，")
+                            .append(b.getWidth()).append("x").append(b.getHeight())
+                            .append("（有约 1 秒系统频控）\n");
+                } else {
+                    sb.append("③ 无障碍截屏：⚠️ 未取到图（").append(cost)
+                            .append("ms，可能触发 1 秒频控）\n");
+                }
+            } else {
+                sb.append("③ 无障碍截屏：⏭️ 系统版本低于 Android 11，不支持\n");
+            }
+
+            sb.append("当前模式：").append(
+                    new String[]{"镜像", "录屏", "无障碍截屏"}[
+                            Math.max(0, Math.min(2, top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get()))]);
+            String text = sb.toString();
+            top.bogey.touch_tool.utils.AppLog.add("截图诊断", "结果", text);
+            runOnUiThread(() -> {
+                android.widget.TextView view = new android.widget.TextView(this);
+                view.setText(text);
+                view.setTextIsSelectable(true);
+                view.setTextSize(12);
+                view.setPadding(48, 32, 48, 32);
+                android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                scroll.addView(view);
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle("截图诊断")
+                        .setView(scroll)
+                        .setPositiveButton("复制", (d, w) -> {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("shot-diag", text));
+                            toast("已复制");
+                        })
+                        .setNegativeButton("关闭", null)
+                        .show();
+            });
+        }, "shot-diag").start();
     }
 
     private void closeOne(int displayId) {        ShizukuVirtualDisplayManager.async(this, (value, error) -> {

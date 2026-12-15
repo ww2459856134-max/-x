@@ -44,6 +44,11 @@
         android:title="崩溃诊断"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_shot_diag"
+        android:title="截图诊断"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_restart_service"
         android:title="重启用户服务（更新内核）"
         app:showAsAction="never" />
