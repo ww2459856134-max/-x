@@ -927,6 +927,12 @@
     <string name="find_image_action_similarity">相似度</string>
     <string name="find_image_action_result_similarity">匹配相似度</string>
 
+    <string name="find_image1_action">识别图片1（灰度多尺度）</string>
+    <string name="find_image1_action_desc">灰度引擎提速约3倍，多尺度链对分辨率/缩放差异更鲁棒</string>
+    <string name="touch_image1_action">点击图片1（灰度多尺度）</string>
+    <string name="touch_image1_action_desc">灰度多尺度识别后点击，支持点击后复核未生效自动重试</string>
+    <string name="touch_image1_verify">点击后复核（未生效自动重试）</string>
+
     <string name="find_images_action">识别所有匹配图片</string>
     <string name="find_images_action_desc">识别目标图片在图片中的所有区域</string>
     <string name="find_images_action_template">目标</string>

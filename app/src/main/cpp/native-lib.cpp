@@ -36,6 +36,11 @@ static void downsampleIfNeeded(Mat &src, Mat &tmp, int scale) {
     }
 }
 
+// 灰度引擎（图片识别1）：已是单通道则跳过，避免对灰度图重复 cvtColor 报错
+static void toGrayIfNeeded(Mat &m) {
+    if (m.channels() == 3) cvtColor(m, m, COLOR_BGR2GRAY);
+}
+
 static float calculateIoU(const Rect &a, const Rect &b) {
     int inner_x1 = max(a.x, b.x);
     int inner_y1 = max(a.y, b.y);
@@ -156,8 +161,8 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny) {
     Mat a = src.clone();
     Mat b = tmp.clone();
     if (canny) {
-        cvtColor(a, a, COLOR_BGR2GRAY);
-        cvtColor(b, b, COLOR_BGR2GRAY);
+        toGrayIfNeeded(a);
+        toGrayIfNeeded(b);
         Canny(a, a, 50, 150);
         Canny(b, b, 50, 150);
     }
@@ -170,24 +175,25 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny) {
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray) {
     int scale = speed;
 
     // 两阶段匹配（加速档专用）：降采样粗定位 + 原图邻域精匹配，
     // 保留加速档的速度，同时把命中坐标恢复到像素级精度。
-    // 转换顺序优化：直接从 RGBA 全帧降采样再转 BGR，粗筛转换量缩小 scale² 倍
+    // 转换顺序优化：直接从 RGBA 全帧降采样再转 BGR，粗筛转换量缩小 scale² 倍；
+    // 灰度引擎（图片识别1）：降采样直出灰度，粗筛/精匹配全链单通道（约 3 倍提速）
     if (scale > 1) {
         double factor = 1.0 / scale;
-        Mat srcSmall = bitmap_to_cv_mat_resized(env, bitmap, factor, COLOR_RGBA2BGR);
-        Mat tmpSmall = bitmap_to_cv_mat_resized(env, temp, factor, COLOR_RGBA2BGR);
+        Mat srcSmall = bitmap_to_cv_mat_resized(env, bitmap, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
+        Mat tmpSmall = bitmap_to_cv_mat_resized(env, temp, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
         if (srcSmall.empty() || tmpSmall.empty()
                 || tmpSmall.cols > srcSmall.cols || tmpSmall.rows > srcSmall.rows) {
             return createMatchResult(env, 0, 0, 0, 0, 0);
         }
 
         if (canny) {
-            cvtColor(srcSmall, srcSmall, COLOR_BGR2GRAY);
-            cvtColor(tmpSmall, tmpSmall, COLOR_BGR2GRAY);
+            toGrayIfNeeded(srcSmall);
+            toGrayIfNeeded(tmpSmall);
             Canny(srcSmall, srcSmall, 50, 150);
             Canny(tmpSmall, tmpSmall, 50, 150);
         }
@@ -207,6 +213,10 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         if (src.empty() || tmp.empty()) {
             return createMatchResult(env, 0, 0, 0, 0, 0);
         }
+        if (gray) {
+            toGrayIfNeeded(src);
+            toGrayIfNeeded(tmp);
+        }
 
         int cx = cMaxLoc.x * scale;
         int cy = cMaxLoc.y * scale;
@@ -223,8 +233,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
             Mat roiSrc = src(Rect(x0, y0, x1 - x0, y1 - y0)).clone();
             Mat roiTmp = tmp.clone();
             if (canny) {
-                cvtColor(roiSrc, roiSrc, COLOR_BGR2GRAY);
-                cvtColor(roiTmp, roiTmp, COLOR_BGR2GRAY);
+                toGrayIfNeeded(roiSrc);
+                toGrayIfNeeded(roiTmp);
                 Canny(roiSrc, roiSrc, 50, 150);
                 Canny(roiTmp, roiTmp, 50, 150);
             }
@@ -249,6 +259,10 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     Mat tmp = bitmap_to_cv_mat(env, temp);
     if (src.empty() || tmp.empty() || tmp.cols > src.cols || tmp.rows > src.rows) {
         return createMatchResult(env, 0, 0, 0, 0, 0);
+    }
+    if (gray) {
+        toGrayIfNeeded(src);
+        toGrayIfNeeded(tmp);
     }
 
     // 金字塔粗筛（原图模式提速）：先在 1/K 缩小图上粗筛候选点，再回原图逐一精匹配；

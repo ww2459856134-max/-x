@@ -75,6 +75,7 @@ public class ActionMap {
                     ActionType.TOUCH_POINT,
                     ActionType.NODE_TOUCH,
                     ActionType.TOUCH_IMAGE,
+                    ActionType.TOUCH_IMAGE1,
                     ActionType.DRAG_IMAGE,
                     ActionType.TOUCH_COLOR
             ));
@@ -233,8 +234,10 @@ public class ActionMap {
                     ActionType.SAVE_IMAGE,
                     ActionType.FIND_IMAGE,
                     ActionType.FIND_IMAGES,
+                    ActionType.FIND_IMAGE1,
                     ActionType.IS_IMAGE_EXIST,
                     ActionType.TOUCH_IMAGE,
+                    ActionType.TOUCH_IMAGE1,
                     ActionType.DRAG_IMAGE,
                     ActionType.CREATE_QRCODE,
                     ActionType.PARSE_QRCODE,
