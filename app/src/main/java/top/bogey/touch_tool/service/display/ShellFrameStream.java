@@ -596,10 +596,8 @@ public class ShellFrameStream {
                     Bitmap fresh = toSoftwareBitmap(image);
                     image.close();
                     if (fresh != null) {
-                        synchronized (frameLock) {
-                            cache = fresh;
-                            cacheTs = SystemClock.elapsedRealtime();
-                        }
+                        // 新帧直接返回、不进缓存：调用方（replaceScreenShot 链）会 recycle，
+                        // 若与缓存同对象会污染缓存（镜像通道同款修复）
                         return fresh;
                     }
                 }
@@ -616,7 +614,13 @@ public class ShellFrameStream {
         return null;
     }
 
-    /** 无 Surface 模式：解码输出 Image(YUV_420_888) → ARGB 位图（兼容各 stride 布局）。 */
+    /** YUV bulk 缓冲（复用，避免每帧分配 4MB+ 数组）。 */
+    private static byte[] yBuf, uBuf, vBuf;
+    private static int[] outBuf;
+
+    /** 无 Surface 模式：解码输出 Image(YUV_420_888) → ARGB 位图（兼容各 stride 布局）。
+     *  性能关键：三个平面整块 bulk 拷进 byte[]（一次 JNI 批量搬运），内循环走纯数组访问——
+     *  逐像素 ByteBuffer.get() 每次都是一次 JNI 调用，1200x2670 每帧 320 万+次，单帧 100ms+。 */
     private static Bitmap yuvImageToBitmap(Image img) {
         try {
             int w = img.getWidth(), h = img.getHeight();
@@ -625,23 +629,31 @@ public class ShellFrameStream {
             int yRow = py.getRowStride(), yPix = py.getPixelStride();
             int uRow = pu.getRowStride(), uPix = pu.getPixelStride();
             int vRow = pv.getRowStride(), vPix = pv.getPixelStride();
-            int[] out = new int[w * h];
+            int yLen = yb.remaining(), uLen = ub.remaining(), vLen = vb.remaining();
+            if (yBuf == null || yBuf.length < yLen) yBuf = new byte[yLen];
+            if (uBuf == null || uBuf.length < uLen) uBuf = new byte[uLen];
+            if (vBuf == null || vBuf.length < vLen) vBuf = new byte[vLen];
+            if (outBuf == null || outBuf.length < w * h) outBuf = new int[w * h];
+            yb.get(yBuf, 0, yLen);
+            ub.get(uBuf, 0, uLen);
+            vb.get(vBuf, 0, vLen);
+            int[] out = outBuf;
             for (int row = 0; row < h; row++) {
                 int yBase = row * yRow;
                 int uvRow = (row >> 1) * uRow;
                 int vvRow = (row >> 1) * vRow;
                 int o = row * w;
                 for (int col = 0; col < w; col++) {
-                    int yy = (yb.get(yBase + col * yPix) & 0xFF) - 16;
-                    int uu = (ub.get(uvRow + (col >> 1) * uPix) & 0xFF) - 128;
-                    int vv = (vb.get(vvRow + (col >> 1) * vPix) & 0xFF) - 128;
-                    int r = (int) ((1192 * yy + 1634 * vv) >> 10);
-                    int g = (int) ((1192 * yy - 833 * vv - 400 * uu) >> 10);
-                    int b = (int) ((1192 * yy + 2066 * uu) >> 10);
+                    int yy = (yBuf[yBase + col * yPix] & 0xFF) - 16;
+                    int uu = (uBuf[uvRow + (col >> 1) * uPix] & 0xFF) - 128;
+                    int vv = (vBuf[vvRow + (col >> 1) * vPix] & 0xFF) - 128;
+                    int r = (1192 * yy + 1634 * vv) >> 10;
+                    int g = (1192 * yy - 833 * vv - 400 * uu) >> 10;
+                    int b = (1192 * yy + 2066 * uu) >> 10;
                     out[o + col] = 0xFF000000
-                            | (Math.min(Math.max(r, 0), 255) << 16)
-                            | (Math.min(Math.max(g, 0), 255) << 8)
-                            | Math.min(Math.max(b, 0), 255);
+                            | (r < 0 ? 0 : r > 255 ? 255 : r) << 16
+                            | (g < 0 ? 0 : g > 255 ? 255 : g) << 8
+                            | (b < 0 ? 0 : b > 255 ? 255 : b);
                 }
             }
             return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
