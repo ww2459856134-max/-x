@@ -86,7 +86,7 @@ public class ToolView extends Fragment {
     /** 主屏截图模式三选一：智能（无障碍优先+screencap 兜底）/ 录屏 / 无障碍截屏。 */
     private static void showMainShotModeDialog(android.content.Context context) {
         int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
-        String[] modes = {"智能（无障碍截屏优先，频控时回退 shell 截屏，推荐）",
+        String[] modes = {"智能（主屏镜像→H.264帧流→无障碍→shell→录屏，毫秒级，推荐）",
                 "录屏（MediaProjection，需授权）",
                 "无障碍截屏（仅此来源，约 1 秒频控）"};
         String[] labels = {"智能", "录屏", "无障碍截屏"};
