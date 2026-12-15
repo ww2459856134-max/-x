@@ -390,6 +390,37 @@ public class ShizukuService extends IShizukuService.Stub {
         } catch (Throwable t) {
             err.append("SC: ").append(t.getClass().getSimpleName()).append("; ");
         }
+        // 3.5) Display 隐藏方法 getPhysicalDisplayId（Display 是公开类，MIUI 裁不到）
+        // → SurfaceControl.getPhysicalDisplayToken(long)
+        try {
+            Context ctx = serviceContext;
+            android.hardware.display.DisplayManager dm = ctx != null
+                    ? (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE) : null;
+            android.view.Display d = dm != null ? dm.getDisplay(android.view.Display.DEFAULT_DISPLAY) : null;
+            if (d != null) {
+                long pid = -1L;
+                try {
+                    pid = (Long) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                            android.view.Display.class, d, "getPhysicalDisplayId");
+                } catch (Throwable t) {
+                    err.append("Display.getPhysicalDisplayId: ").append(t.getClass().getSimpleName()).append("; ");
+                }
+                if (pid >= 0) {
+                    try {
+                        Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                                android.view.SurfaceControl.class, null, "getPhysicalDisplayToken", pid);
+                        if (t != null) return t;
+                        err.append("token(id=").append(pid).append(")=null; ");
+                    } catch (Throwable t) {
+                        err.append("getPhysicalDisplayToken: ").append(t.getClass().getSimpleName()).append("; ");
+                    }
+                }
+            } else {
+                err.append("主屏 Display=null; ");
+            }
+        } catch (Throwable t) {
+            err.append("Display: ").append(t.getClass().getSimpleName()).append("; ");
+        }
         // 4) SurfaceControl.getBuiltInDisplay(BUILT_IN_DISPLAY_ID_MAIN)
         try {
             Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
