@@ -188,6 +188,32 @@ public class ShizukuService extends IShizukuService.Stub {
     /** 主屏镜像建屏失败的分步诊断。 */
     private String mirrorDiag = "";
 
+    /** 服务进程是否已设隐藏 API 全量豁免（MIUI 上 HiddenApiBypass.invoke 曾查不到隐藏方法）。 */
+    private static volatile boolean hiddenApiExempted = false;
+
+    /** 隐藏 API 全量豁免（"L" 前缀覆盖所有类），豁免后普通反射即可访问隐藏方法。 */
+    private void ensureHiddenApiExemptions() {
+        if (hiddenApiExempted) return;
+        try {
+            org.lsposed.hiddenapibypass.HiddenApiBypass.setHiddenApiExemptions(new String[]{"L"});
+            hiddenApiExempted = true;
+            Log.i(TAG, "已设置隐藏 API 全量豁免");
+        } catch (Throwable t) {
+            Log.w(TAG, "setHiddenApiExemptions 失败: " + t);
+        }
+    }
+
+    /** 普通反射优先（豁免后可用），失败退回 HiddenApiBypass。 */
+    private Object invokeHidden(Class<?> clazz, Object thiz, String name, Class<?>[] types, Object... args) throws Throwable {
+        try {
+            java.lang.reflect.Method m = clazz.getDeclaredMethod(name, types);
+            m.setAccessible(true);
+            return m.invoke(thiz, args);
+        } catch (Throwable t) {
+            return org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(clazz, thiz, name, args);
+        }
+    }
+
     @Override
     public String getMainMirrorDiag() {
         return mirrorDiag;
@@ -196,18 +222,28 @@ public class ShizukuService extends IShizukuService.Stub {
     public int createMainMirror(int width, int height, Surface surface) {
         mirrorDiag = "";
         try {
+            ensureHiddenApiExemptions();
             releaseMainMirror();
             Class<?> sc = Class.forName("android.view.SurfaceControl");
+            // 探针：这个 ROM 的 SurfaceControl 到底有哪些可用方法（决定建屏路线）
+            StringBuilder avail = new StringBuilder();
+            for (java.lang.reflect.Method m : sc.getDeclaredMethods()) {
+                String n = m.getName();
+                if (n.contains("createDisplay") || n.contains("DisplayToken") || n.contains("setDisplaySurface")
+                        || n.contains("setDisplayLayerStack") || n.contains("setDisplayProjection"))
+                    avail.append(n).append(" ");
+            }
+            mirrorDiag = "可用方法: " + (avail.length() == 0 ? "（无匹配）" : avail.toString());
             // scrcpy 同款：SurfaceFlinger 层直建虚拟显示（screenrecord 同一通道，shell uid
             // 天然有权，不受 DisplayManager/ROM 应用层拦截），再把主屏内容挂到应用传入的 Surface
-            Object token = null;
+            Object token;
             try {
-                token = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                        sc, null, "createDisplay", "TouchToolMainMirror", false);
+                token = invokeHidden(sc, null, "createDisplay",
+                        new Class<?>[]{String.class, boolean.class}, "TouchToolMainMirror", false);
             } catch (Throwable t) {
-                mirrorDiag = "createDisplay 异常: " + t;
+                mirrorDiag += "｜createDisplay 异常: " + t;
+                token = null;
             }
-            if (token == null && mirrorDiag.isEmpty()) mirrorDiag = "createDisplay 返回 null";
             if (token != null) {
                 android.graphics.Rect layerRect =
                         new android.graphics.Rect(0, 0, Math.max(1, width), Math.max(1, height));
@@ -262,32 +298,38 @@ public class ShizukuService extends IShizukuService.Stub {
             }
             if (txnClass != null) {
                 Object txn = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(txnClass);
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "setDisplayLayerStack", token, 0);
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "setDisplayProjection",
+                invokeHidden(txnClass, txn, "setDisplayLayerStack",
+                        new Class<?>[]{IBinder.class, int.class}, token, 0);
+                invokeHidden(txnClass, txn, "setDisplayProjection",
+                        new Class<?>[]{IBinder.class, int.class, android.graphics.Rect.class, android.graphics.Rect.class},
                         token, 0, rect, rect);
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "setDisplaySurface", token, surface);
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "apply");
+                invokeHidden(txnClass, txn, "setDisplaySurface",
+                        new Class<?>[]{IBinder.class, Surface.class}, token, surface);
+                invokeHidden(txnClass, txn, "apply", new Class<?>[]{});
                 return true;
             }
-            mirrorDiag += "Transaction类未找到 ";
+            mirrorDiag += "｜Transaction类未找到";
         } catch (Throwable t) {
-            mirrorDiag += "Transaction挂载失败: " + t + " ";
+            mirrorDiag += "｜Transaction挂载失败: " + t;
             Log.w(TAG, "Transaction 挂 Surface 失败，回退静态事务: " + t);
         }
         // 路径 B：静态 openTransaction/closeTransaction（scrcpy 旧版同款）
         try {
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "openTransaction");
+            invokeHidden(sc, null, "openTransaction", new Class<?>[]{});
             try {
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayLayerStack", token, 0);
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayProjection",
+                invokeHidden(sc, null, "setDisplayLayerStack",
+                        new Class<?>[]{IBinder.class, int.class}, token, 0);
+                invokeHidden(sc, null, "setDisplayProjection",
+                        new Class<?>[]{IBinder.class, int.class, android.graphics.Rect.class, android.graphics.Rect.class},
                         token, 0, rect, rect);
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplaySurface", token, surface);
+                invokeHidden(sc, null, "setDisplaySurface",
+                        new Class<?>[]{IBinder.class, Surface.class}, token, surface);
             } finally {
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "closeTransaction");
+                invokeHidden(sc, null, "closeTransaction", new Class<?>[]{});
             }
             return true;
         } catch (Throwable t) {
-            mirrorDiag += "静态事务挂载失败: " + t;
+            mirrorDiag += "｜静态事务挂载失败: " + t;
             Log.e(TAG, "静态事务挂 Surface 失败", t);
             return false;
         }
@@ -336,6 +378,7 @@ public class ShizukuService extends IShizukuService.Stub {
 
     @Override
     public android.graphics.Bitmap captureScreenHidden() {
+        ensureHiddenApiExemptions();
         captureDiag = "";
         // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——Args 构造器
         // 包级私有，必须走其 Builder（Builder 同为隐藏类，用 HiddenApiBypass 实例化）

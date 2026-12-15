@@ -229,7 +229,9 @@ public class MainScreenMirror {
         } catch (Throwable ignored) {
         }
         synchronized (frameLock) {
-            return cache;
+            // 同 ShellFrameStream：返回防御性副本，防外部 recycle 污染共享缓存
+            return (cache != null && !cache.isRecycled())
+                    ? cache.copy(Bitmap.Config.ARGB_8888, false) : null;
         }
     }
 

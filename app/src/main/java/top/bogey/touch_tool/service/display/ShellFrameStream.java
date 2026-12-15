@@ -608,8 +608,13 @@ public class ShellFrameStream {
         }
         synchronized (frameLock) {
             // MIUI screenrecord 静止画面时出帧稀疏（可能数秒一帧），缓存放宽到 10s——
-            // 静止期间旧帧与当前屏幕本就一致；内容一变 screenrecord 会立即出新帧刷新缓存
-            if (cache != null && SystemClock.elapsedRealtime() - cacheTs < 10_000L) return cache;
+            // 静止期间旧帧与当前屏幕本就一致；内容一变 screenrecord 会立即出新帧刷新缓存。
+            // 返回防御性副本：缓存对象绝不能直接交给外部（replaceScreenShot 会回收两代前的
+            // 位图，共享对象被回收后缓存就永远 miss 了，曾致已出帧却总是回退无障碍）
+            if (cache != null && !cache.isRecycled()
+                    && SystemClock.elapsedRealtime() - cacheTs < 10_000L) {
+                return cache.copy(Bitmap.Config.ARGB_8888, false);
+            }
         }
         return null;
     }

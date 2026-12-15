@@ -47,7 +47,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * 是否复用旧服务进程；用 APK versionCode 会导致装新包后旧服务一直被复用，改动不生效）。
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      */
-    private static final int USER_SERVICE_VERSION = 2;
+    private static final int USER_SERVICE_VERSION = 3;
 
     @Keep
     public ShizukuSuperUser() {
