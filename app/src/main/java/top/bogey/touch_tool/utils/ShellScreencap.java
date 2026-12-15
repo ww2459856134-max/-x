@@ -16,8 +16,9 @@ import top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser;
  * fork 进程、app 端直读 stdout 的未压缩 RGBA 帧，省掉 PNG 编码与多次 binder 往返，
  * 单次约 150~300ms（PNG 方案 300~700ms）。无弹窗、无频控，帧率上限约 5 FPS。
  *
- * screencap 无参输出格式：头 = uint32 宽 + uint32 高 + uint32 像素格式（12 字节，
- * 部分版本为 16 字节），随后是 w*h*4 的 RGBA_8888 像素，主机字节序（小端）。
+ * screencap 无参输出格式（Android 10+，见 screencap.cpp）：头 = uint32 宽 + uint32 高 +
+ * uint32 像素格式 + uint32 dataspace（16 字节），随后像素按每行 w*Bpp 紧凑写出
+ * （无 stride padding），RGBA_8888，主机字节序（小端）。老版本为 12 字节头。
  */
 public class ShellScreencap {
 
@@ -34,21 +35,12 @@ public class ShellScreencap {
             return null;
         }
         try (InputStream in = process.getInputStream()) {
-            byte[] header = readFully(in, 12);
+            byte[] header = readFully(in, 16);
             if (header == null) return null;
-            int w = le(header, 0), h = le(header, 4);
-            // 头参数异常说明版本差异（16 字节头），重读
-            if (w <= 0 || h <= 0 || w > 8192 || h > 8192) {
-                byte[] h16 = readFully(in, 4);
-                if (h16 == null) return null;
-                byte[] merged = new byte[16];
-                System.arraycopy(header, 0, merged, 0, 12);
-                System.arraycopy(h16, 0, merged, 12, 4);
-                w = le(merged, 0);
-                h = le(merged, 4);
-                if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null;
-                // 16 字节头时宽高在偏移 0/4 未变，仅格式字段多一个，无需再动
-            }
+            int w = le(header, 0), h = le(header, 4), format = le(header, 8);
+            if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null;
+            // 仅 RGBA_8888(1)/RGBX_8888(2) 按 4Bpp 处理，其他格式交回退链
+            if (format != 1 && format != 2) return null;
             long pixels = (long) w * h * 4;
             if (pixels > 96L * 1024 * 1024) return null;
             byte[] data = readFully(in, (int) pixels);

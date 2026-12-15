@@ -34,6 +34,10 @@ public class ShizukuService extends IShizukuService.Stub {
     private Object displayManagerProxy;
     private String lastDisplayError = "";
     private CommandShellSession commandShellSession;
+    /** 主屏镜像（DisplayManager 虚拟屏，shell uid 通道），releaseMainMirror 用。 */
+    private android.hardware.display.VirtualDisplay mainMirrorVD;
+    /** Shizuku 用户服务的 Context（shell uid），DisplayManager 镜像通道用它建屏。 */
+    private Context serviceContext;
 
     public ShizukuService() {
         try {
@@ -46,6 +50,7 @@ public class ShizukuService extends IShizukuService.Stub {
     @Keep
     public ShizukuService(Context context) {
         this();
+        this.serviceContext = context;
     }
 
     @Override
@@ -176,6 +181,47 @@ public class ShizukuService extends IShizukuService.Stub {
             Log.w(TAG, "切换 Surface 失败", throwable);
             return String.valueOf(throwable);
         }
+    }
+
+    /**
+     * 主屏镜像：在 Shizuku 用户服务（shell uid）里用 DisplayManager.createVirtualDisplay
+     * 建自动镜像屏（不走 SurfaceControl.createDisplay——MIUI 对其拒绝合成），投到传入
+     * Surface 持续收帧。返回虚拟屏 displayId（>=0 成功），-1 失败。
+     */
+    @Override
+    public int createMainMirror(int width, int height, Surface surface) {
+        try {
+            Context ctx = serviceContext;
+            if (ctx == null) return -1;
+            releaseMainMirror();
+            android.hardware.display.DisplayManager dm =
+                    (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+            android.hardware.display.VirtualDisplay vd = dm.createVirtualDisplay(
+                    "TouchToolMainMirror", width, height, 480, surface,
+                    android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                            | android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
+                    (android.hardware.display.VirtualDisplay.Callback) null, null);
+            if (vd == null) return -1;
+            mainMirrorVD = vd;
+            int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
+            Log.i(TAG, "主屏镜像已建立 displayId=" + id + " " + width + "x" + height);
+            return id;
+        } catch (Throwable throwable) {
+            Log.e(TAG, "createMainMirror 失败", throwable);
+            mainMirrorVD = null;
+            return -1;
+        }
+    }
+
+    @Override
+    public void releaseMainMirror() {
+        if (mainMirrorVD == null) return;
+        try {
+            mainMirrorVD.release();
+        } catch (Throwable ignored) {
+        }
+        mainMirrorVD = null;
+        Log.i(TAG, "主屏镜像已释放");
     }
 
     @Override

@@ -211,6 +211,7 @@ public class MainAccessibilityService extends AccessibilityService {
             virtualFloat = null;
         }
         connected.setValue(false);
+        top.bogey.touch_tool.service.display.MainScreenMirror.stop();
         setEnabled(false);
         MainApplication.getInstance().setService(null);
         FloatWindow.reset();
@@ -1177,6 +1178,13 @@ public class MainAccessibilityService extends AccessibilityService {
         // 模式 0 智能：无障碍截屏最快（实测 ~70ms），优先；触发系统 1 秒频控时
         // 回退 shell screencap（无频控，可连续调用）；最后才是录屏
         if (mode == 0) {
+            // 镜像帧流最优先（DisplayManager 通道，毫秒级）；建屏失败/无帧看门狗会
+            // 自动停机回退，不影响后续来源
+            String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
+            if (err == null) {
+                Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                if (mirrored != null && !mirrored.isRecycled()) return mirrored;
+            }
             long t0 = SystemClock.elapsedRealtime();
             Bitmap shot = getScreenShotByAccessibility();
             // screenShotAt >= t0-100ms 说明是本次新截（或 100ms 内缓存），可直接用；

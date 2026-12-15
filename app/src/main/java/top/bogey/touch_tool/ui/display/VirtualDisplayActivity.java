@@ -626,6 +626,27 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             StringBuilder sb = new StringBuilder();
             sb.append("—— 截图诊断 ——\n");
 
+            // 0) 主屏镜像（DisplayManager 通道）
+            String mErr = top.bogey.touch_tool.service.display.MainScreenMirror.start();
+            if (mErr == null) {
+                android.graphics.Bitmap mB = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                if (mB == null) {
+                    try { Thread.sleep(1200L); } catch (InterruptedException ignored) { }
+                    mB = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                }
+                if (mB != null && !mB.isRecycled()) {
+                    sb.append("⓪ 主屏镜像（DisplayManager）：✅ 正常，已出帧 ")
+                            .append(mB.getWidth()).append("x").append(mB.getHeight()).append("\n");
+                } else {
+                    sb.append("⓪ 主屏镜像（DisplayManager）：⚠️ 建屏成功但暂无帧，")
+                            .append(top.bogey.touch_tool.service.display.MainScreenMirror.diagSnapshot())
+                            .append("（2.5 秒后仍无帧会自动停机回退）\n");
+                }
+            } else {
+                sb.append("⓪ 主屏镜像（DisplayManager）：❌ 建屏失败：").append(mErr).append("\n");
+            }
+            top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+
             // 1) shell 截屏（screencap）
             long t0 = android.os.SystemClock.elapsedRealtime();
             android.graphics.Bitmap cap = svc.getScreenShotByShellCap();

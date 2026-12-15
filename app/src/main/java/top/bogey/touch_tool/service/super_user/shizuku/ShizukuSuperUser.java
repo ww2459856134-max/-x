@@ -252,6 +252,27 @@ public class ShizukuSuperUser implements ISuperUser {
         return null;
     }
 
+    /** 主屏镜像：DisplayManager.createVirtualDisplay（shell uid，无弹窗、无频控）。 */
+    public String createMainMirror(int width, int height, android.view.Surface surface) {
+        if (shizukuService == null) return "Shizuku 服务未连接";
+        try {
+            int id = shizukuService.createMainMirror(width, height, surface);
+            return id >= 0 ? null : "DisplayManager 建立镜像失败（ROM 可能拒绝 shell 虚拟屏）";
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+            return throwable.getMessage();
+        }
+    }
+
+    public void releaseMainMirror() {
+        if (shizukuService == null) return;
+        try {
+            shizukuService.releaseMainMirror();
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+        }
+    }
+
     private void bindShizukuService() {
         if (shizukuService == null) {
             if (Shizuku.getVersion() < 12) {
