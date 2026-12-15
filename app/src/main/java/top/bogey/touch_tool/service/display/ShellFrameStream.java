@@ -63,6 +63,7 @@ public class ShellFrameStream {
     private static volatile long firstRestartTs = 0;
     private static volatile long sessionGen = 0;             // 会话代际：旧读流线程凭此识别自己已被替代，不再触发重启
     private static volatile int statInDrops = 0;             // input buffer 拿不到而保留待重试的次数（诊断）
+    private static volatile int statImgFail = 0;             // 解码输出拿不到 YUV Image 的次数（诊断）
     private static volatile int lastAuSize = 0;              // 最近一次尝试喂入 AU 的字节数（诊断）
     private static String[] softDecoderNames;                // 设备上全部软件 AVC 解码器（软解链）
     private static volatile int softDecoderIdx = 0;          // 当前用的第几个软解
@@ -238,29 +239,25 @@ public class ShellFrameStream {
                         // 抓第一组 SPS/PPS：解析真实尺寸，作为 csd 注入解码器
                         if (type == 7 && sps == null) sps = nal;
                         if (type == 8 && pps == null && sps != null) pps = nal;
-                        if (sps != null && pps != null && decoder == null && running) {
+        if (sps != null && pps != null && decoder == null && running) {
             lastSps = sps;
             lastPps = pps;
-            // Surface 直渲曾判死则直接无 Surface 启动：流首 AU 带 IDR，立即出帧
-            surfacelessMode = surfaceBroken;
-                            int[] size = parseSpsSize(sps);
-                            if (reader == null) {
-                                if (size != null) {
-                                    width = size[0];
-                                    height = size[1];
-                                    probeSps = "SPS " + width + "x" + height;
-                                } else { // 解析失败按屏幕尺寸兜底
-                                    width = displayWidth;
-                                    height = displayHeight;
-                                    probeSps = "SPS 解析失败，按屏幕尺寸";
-                                }
-                                ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
-                                newReader.setOnImageAvailableListener(ShellFrameStream::onImageAvailable, frameHandler);
-                                reader = newReader;
-                            }
-                            try {
-                                createDecoder(sps, pps);
-                            } catch (Throwable t) {
+            // 统一无 Surface 解码：不走 ImageReader（MIUI 上硬解渲进 RGBA ImageReader
+            // 曾静默不出帧、时好时坏），直接从解码器取 YUV 转 Bitmap，链路确定可探针
+            surfacelessMode = true;
+            int[] size = parseSpsSize(sps);
+            if (size != null) {
+                width = size[0];
+                height = size[1];
+                probeSps = "SPS " + width + "x" + height;
+            } else { // 解析失败按屏幕尺寸兜底
+                width = displayWidth;
+                height = displayHeight;
+                probeSps = "SPS 解析失败，按屏幕尺寸";
+            }
+            try {
+                createDecoder(sps, pps);
+            } catch (Throwable t) {
                                 if (running) {
                                     lastError = "解码器创建失败: " + t;
                                     bannedForSession = true;
@@ -410,7 +407,13 @@ public class ShellFrameStream {
                         img = decoder.getOutputImage(o);
                     } catch (Throwable ignored) {
                     }
-                    if (img != null && now - lastCopyTs >= 300L) {
+                    if (img == null) {
+                        // 拿不到 YUV（vendor 私有格式等）：不算有效输出，凑够次数触发软解兜底
+                        statImgFail++;
+                        decoder.releaseOutputBuffer(o, false);
+                        continue;
+                    }
+                    if (now - lastCopyTs >= 150L) {
                         lastCopyTs = now;
                         Bitmap fresh = yuvImageToBitmap(img);
                         if (fresh != null) {
@@ -420,7 +423,7 @@ public class ShellFrameStream {
                             }
                         }
                     }
-                    if (img != null) img.close();
+                    img.close();
                     decoder.releaseOutputBuffer(o, false);
                 } else {
                     decoder.releaseOutputBuffer(o, true);
@@ -444,6 +447,9 @@ public class ShellFrameStream {
         format.setByteBuffer("csd-1", ByteBuffer.wrap(lastPps));
         // IDR 帧 1200x2670 可达数 MB，输入 buffer 给足，避免 put 溢出丢首帧
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(2 * 1024 * 1024, width * height));
+        // 无 Surface 解码必须显式要灵活 YUV 输出，getOutputImage 才能拿到标准 YUV_420_888
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
         if (softwareMode) {
             if (softDecoderNames == null) softDecoderNames = findSoftwareDecoders();
             if (softDecoderNames == null || softDecoderIdx >= softDecoderNames.length)
@@ -809,7 +815,7 @@ public class ShellFrameStream {
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
             return "H.264帧流：运行中 " + displayWidth + "x" + displayHeight + "，从未收到解码帧（" + feedStage
-                    + " / 丢入 " + statInDrops + " / AU " + lastAuSize + "B，" + probeSps
+                    + " / 丢入 " + statInDrops + " / YUV失败 " + statImgFail + " / AU " + lastAuSize + "B，" + probeSps
                     + (surfacelessMode ? "｜无Surface" : "") + (softwareMode ? "｜软解" : "")
                     + (decoderName.isEmpty() ? "" : "｜解码器 " + decoderName) + "｜重启 " + restartCount
                     + (probeTypes.isEmpty() ? "" : "｜类型 " + probeTypes) + "）";
