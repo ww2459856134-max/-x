@@ -404,7 +404,8 @@ public class ShellFrameStream {
 
     /** 找 Annex-B 起始码（0,0,0,1 或 0,0,1），返回起始码首字节下标，没有返回 -1。 */
     private static int findStartCode(byte[] data, int from) {
-        for (int i = Math.max(from, 2); i < data.length - 2; i++) {
+        // 从 0 起扫：流最开头的 00000001，其 000001 模式在 i=1，从 2 起扫会漏掉首个 SPS
+        for (int i = Math.max(from, 0); i < data.length - 2; i++) {
             if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) {
                 if (i > 0 && data[i - 1] == 0) return i - 1;
                 return i;
