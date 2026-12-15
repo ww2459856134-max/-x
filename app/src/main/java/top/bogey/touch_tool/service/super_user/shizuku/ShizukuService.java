@@ -470,6 +470,10 @@ public class ShizukuService extends IShizukuService.Stub {
     private static volatile java.lang.reflect.Method cachedAsBitmap;
     private static volatile java.lang.reflect.Method cachedSetCaptureMode;
     private static volatile Integer cachedDpuMode; // Android 16+ DPU 回读模式值（不可用为 null）
+    /** 负缓存：ScreenCapture 链路已判定不可用，不再每次取图重探（老设备热路径保护）。 */
+    private static volatile boolean captureResolveFailed = false;
+    /** 连续失败计数：缓存句柄可能 stale（ROM 状态变化），连续失败 3 次清缓存自愈。 */
+    private static volatile int captureFailStreak = 0;
 
     /** 一次性解析 ScreenCapture 链路全部句柄（失败字段保持 null，走旧签名回退）。 */
     private synchronized void resolveCaptureHandles() {
@@ -552,7 +556,13 @@ public class ShizukuService extends IShizukuService.Stub {
         // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——句柄全缓存，
         // 热路径只剩 newInstance→build→captureDisplay→asBitmap→copy 五次调用
         try {
-            if (cachedCaptureDisplay == null || cachedDisplayToken == null) resolveCaptureHandles();
+            if (cachedCaptureDisplay == null || cachedDisplayToken == null) {
+                // 负缓存生效：已判定 ScreenCapture 不可用就不再重探（老设备每次取图白扫一遍），直接走旧签名回退
+                if (!captureResolveFailed) {
+                    resolveCaptureHandles();
+                    if (cachedCaptureDisplay == null) captureResolveFailed = true;
+                }
+            }
             if (cachedTokenCtor != null && cachedBuild != null && cachedCaptureDisplay != null
                     && cachedAsBitmap != null && cachedDisplayToken != null) {
                 Object builder = cachedTokenCtor.getParameterCount() == 1
@@ -572,7 +582,10 @@ public class ShizukuService extends IShizukuService.Stub {
                         // hardware bitmap 跨 binder 兼容性不确定，统一拷成软件位图
                         android.graphics.Bitmap soft = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
                         if (!b.isRecycled()) b.recycle();
-                        if (soft != null) return soft;
+                        if (soft != null) {
+                            captureFailStreak = 0;
+                            return soft;
+                        }
                     }
                 }
                 captureDiag = "captureDisplay 返回 " + buffer;
@@ -580,6 +593,19 @@ public class ShizukuService extends IShizukuService.Stub {
         } catch (Throwable t) {
             captureDiag = captureDiag + " | (12+) " + deep(t);
             Log.w(TAG, "ScreenCapture.captureDisplay 不可用", t);
+        }
+        // 缓存句柄连续失败 3 次：可能 stale（ROM 状态变化），清缓存让下次取图重新解析自愈
+        captureFailStreak++;
+        if (cachedCaptureDisplay != null && captureFailStreak >= 3) {
+            cachedDisplayToken = null;
+            cachedTokenCtor = null;
+            cachedBuild = null;
+            cachedCaptureDisplay = null;
+            cachedAsBitmap = null;
+            cachedSetCaptureMode = null;
+            captureResolveFailed = false;
+            captureFailStreak = 0;
+            captureDiag += "｜连续失败，句柄已清缓存待重解析";
         }
         // 2) Android 10/11：SurfaceControl.screenshot(Rect, int, int, int rotation)
         try {
