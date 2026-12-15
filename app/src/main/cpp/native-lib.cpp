@@ -190,13 +190,19 @@ struct BestMatch {
 };
 
 static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, const Mat &mask = Mat()) {
-    Mat a = src.clone();
-    Mat b = tmp.clone();
+    // 性能优化 #5：matchTemplate 只读输入，非 Canny 路径无需克隆——
+    // 原先全图路径每次白做 12.8MB 屏幕图 memcpy；Canny 需要可写输出才克隆
+    Mat a, b;
     if (canny) {
+        a = src.clone();
+        b = tmp.clone();
         toGrayIfNeeded(a);
         toGrayIfNeeded(b);
         Canny(a, a, 50, 150);
         Canny(b, b, 50, 150);
+    } else {
+        a = src;
+        b = tmp;
     }
     Mat result;
     // 蒙版匹配：尺寸与通道匹配时启用（OpenCV 4.11 支持 TM_CCOEFF_NORMED + mask）
@@ -346,22 +352,27 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         if (!kept.empty()) {
             // 候选精匹配阶段启用自动蒙版（防干扰，与加速档精匹配同策略）
             Mat fineMask = automask ? (entry ? entry->mask : buildAutoMask(tmp)) : Mat();
+            // 性能优化 #3：候选精匹配多线程并行（通常 1~8 个候选，多核近似线性加速）
+            vector<BestMatch> results(kept.size(), BestMatch{-1.0, 0, 0, tmp.cols, tmp.rows});
+            cv::parallel_for_(Range(0, (int) kept.size()), [&](const Range &r) {
+                for (int i = r.start; i < r.end; i++) {
+                    int cx = kept[i].loc.x * K;
+                    int cy = kept[i].loc.y * K;
+                    int margin = K;
+                    int x0 = max(0, cx - margin);
+                    int y0 = max(0, cy - margin);
+                    int x1 = min(src.cols, cx + tmp.cols + margin);
+                    int y1 = min(src.rows, cy + tmp.rows + margin);
+                    if (x1 - x0 < tmp.cols || y1 - y0 < tmp.rows) continue;
+                    BestMatch m = matchRegionValue(src(Rect(x0, y0, x1 - x0, y1 - y0)), tmp, canny, fineMask);
+                    m.x += x0;
+                    m.y += y0;
+                    results[i] = m;
+                }
+            });
             BestMatch best{-1.0, 0, 0, tmp.cols, tmp.rows};
-            for (const auto &c : kept) {
-                int cx = c.loc.x * K;
-                int cy = c.loc.y * K;
-                int margin = K;
-                int x0 = max(0, cx - margin);
-                int y0 = max(0, cy - margin);
-                int x1 = min(src.cols, cx + tmp.cols + margin);
-                int y1 = min(src.rows, cy + tmp.rows + margin);
-                if (x1 - x0 < tmp.cols || y1 - y0 < tmp.rows) continue;
-                BestMatch r = matchRegionValue(src(Rect(x0, y0, x1 - x0, y1 - y0)), tmp, canny, fineMask);
-                r.x += x0;
-                r.y += y0;
-                if (r.score > best.score) best = r;
-                // 高置信早停：精匹配分数已 >= 0.95，跳过剩余候选
-                if (best.score >= 0.95) break;
+            for (const auto &m : results) {
+                if (m.score > best.score) best = m;
             }
             if (best.score >= 0) {
                 return createMatchResult(env, best.score, best.x, best.y, best.w, best.h);
