@@ -94,9 +94,11 @@ public class ShellScreencap {
             if (pixels > 96L * 1024 * 1024) return null;
             byte[] data = readFully(in, (int) pixels);
             if (data == null) return null;
-            try {
-                process.waitFor();
-            } catch (InterruptedException ignored) {
+            if (process != null) {
+                try {
+                    process.waitFor();
+                } catch (InterruptedException ignored) {
+                }
             }
 
             Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);

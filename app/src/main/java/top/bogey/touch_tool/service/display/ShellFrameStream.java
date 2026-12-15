@@ -100,15 +100,15 @@ public class ShellFrameStream {
                 lastCopyTs = 0;
                 lastError = "";
                 top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", width + "x" + height);
-                // 无帧看门狗：screenrecord 命令被拦或解码失败时自动停机回退
+                // 无帧看门狗：screenrecord 首帧要 1~3 秒（MIUI 更慢），8 秒仍无帧才判死回退
                 frameHandler.postDelayed(() -> {
                     if (running && cacheTs == 0) {
-                        lastError = "启动后 3 秒无解码帧";
+                        lastError = "启动后 8 秒无解码帧";
                         bannedForSession = true;
                         top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "无帧停机", lastError);
                         stop();
                     }
-                }, 3000L);
+                }, 8000L);
                 return null;
             }
             cleanup();
@@ -158,7 +158,18 @@ public class ShellFrameStream {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] chunk = new byte[16384];
         try (InputStream in = streamIn) {
-            createDecoder();
+            // 解码器创建失败（不支持该分辨率/格式等）不重试，直接判死回退
+            try {
+                createDecoder();
+            } catch (Throwable t) {
+                if (running) {
+                    lastError = "解码器创建失败: " + t;
+                    bannedForSession = true;
+                    top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "解码器失败", lastError);
+                    stop();
+                }
+                return;
+            }
             int n;
             boolean eof = false;
             while (running && !eof) {
@@ -224,7 +235,9 @@ public class ShellFrameStream {
         pendingAu.reset();
         if (au.length < 4 || decoder == null) return;
         try {
-            int idx = decoder.dequeueInputBuffer(10_000);
+            // 拿不到 input buffer 时重试，避免 SPS/PPS/IDR 被丢导致黑屏到下一个 I 帧
+            int idx = -1;
+            for (int i = 0; i < 3 && idx < 0; i++) idx = decoder.dequeueInputBuffer(10_000);
             if (idx >= 0) {
                 ByteBuffer in = decoder.getInputBuffer(idx);
                 if (in != null) {
