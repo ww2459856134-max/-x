@@ -31,6 +31,7 @@ import androidx.appcompat.widget.ListPopupWindow;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 
 public class DisplayUtil {
@@ -356,12 +357,53 @@ public class DisplayUtil {
         return maxWidth;
     }
 
-    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask);
+    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, long cache);
 
     // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
     public static final int FEATURE_MATCH_SPEED = 3;
 
-    public static native MatchResult nativeMatchFeature(Bitmap bitmap, Bitmap template);
+    public static native MatchResult nativeMatchFeature(Bitmap bitmap, Bitmap template, long cache);
+
+    // 模板缓存（性能优化 #1）：native 侧预生成灰度/自动蒙版/ORB特征，按模板对象跨帧复用；
+    // 模板 bitmap 由 Action 持有，此处强引用同一对象不额外占内存；超限全清重建
+    private static final HashMap<Bitmap, Long> tplCache = new HashMap<>();
+
+    public static synchronized long prepareTemplate(Bitmap template) {
+        Long h = tplCache.get(template);
+        if (h == null || h == 0) {
+            h = nativePrepareTemplate(template);
+            if (tplCache.size() >= 64) {
+                for (Long v : tplCache.values()) {
+                    if (v != null && v != 0) nativeReleaseTemplate(v);
+                }
+                tplCache.clear();
+            }
+            tplCache.put(template, h);
+        }
+        return h;
+    }
+
+    // 多尺度档的缩放模板也缓存（避免每帧 createScaledBitmap），按 scale 下标存
+    private static final HashMap<Bitmap, Bitmap[]> scaledCache = new HashMap<>();
+
+    private static synchronized Bitmap scaledTemplate(Bitmap template, int index, int w, int h) {
+        Bitmap[] arr = scaledCache.get(template);
+        if (arr == null) {
+            arr = new Bitmap[MULTI_SCALES.length];
+            if (scaledCache.size() >= 64) scaledCache.clear();
+            scaledCache.put(template, arr);
+        }
+        Bitmap b = arr[index];
+        if (b == null || b.isRecycled() || b.getWidth() != w || b.getHeight() != h) {
+            b = Bitmap.createScaledBitmap(template, w, h, true);
+            arr[index] = b;
+        }
+        return b;
+    }
+
+    public static native long nativePrepareTemplate(Bitmap template);
+
+    public static native void nativeReleaseTemplate(long cache);
 
     // 动态 ROI：把上次命中区域围绕中心放大 factor 倍（2.0 = 长宽各翻倍）并夹回图片边界，
     // 用于「先在附近找、找不到再全图」的加速搜索
@@ -421,14 +463,14 @@ public class DisplayUtil {
 
         // 特征点匹配（ORB）：不参与降采样加速与 Canny，引擎内自带尺度和旋转鲁棒性
         if (speed == FEATURE_MATCH_SPEED) {
-            MatchResult matchResult = nativeMatchFeature(bitmap, template);
+            MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             if (tmp != null) tmp.recycle();
             if (matchResult == null || matchResult.value * 100 < similarity) return null;
             matchResult.area.offset(area.left, area.top);
             return matchResult;
         }
 
-        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask);
+        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
         if (tmp != null) tmp.recycle();
         if (matchResult == null) return null;
         if (matchResult.value * 100 < similarity) return null;
@@ -446,20 +488,19 @@ public class DisplayUtil {
 
     public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
-        for (float scale : MULTI_SCALES) {
+        for (int i = 0; i < MULTI_SCALES.length; i++) {
+            float scale = MULTI_SCALES[i];
             Bitmap t = template;
-            Bitmap scaled = null;
             if (Math.abs(scale - 1f) > 0.01f) {
                 int w = Math.round(template.getWidth() * scale);
                 int h = Math.round(template.getHeight() * scale);
                 if (w < 8 || h < 8 || w >= bitmap.getWidth() || h >= bitmap.getHeight()) continue;
-                scaled = Bitmap.createScaledBitmap(template, w, h, true);
-                if (scaled == null || scaled == template) continue;
-                t = scaled;
+                // 缩放模板走缓存（性能优化 #1）：同一模板每帧复用，不再重复 createScaledBitmap
+                t = scaledTemplate(template, i, w, h);
+                if (t == null || t == template) continue;
             }
             // speed=2（K=4 金字塔粗筛+精匹配），灰度单通道
             MatchResult r = matchTemplateResult(bitmap, t, area, similarity, 2, canny, true, automask);
-            if (scaled != null && scaled != template) scaled.recycle();
             if (r != null) return r;
         }
         return null;

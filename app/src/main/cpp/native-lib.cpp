@@ -63,6 +63,16 @@ static Mat buildAutoMask(const Mat &tmp) {
     return mask;
 }
 
+// 模板缓存条目（性能优化 #1）：模板跨帧不变，其派生物（灰度版/自动蒙版/ORB特征）
+// 只需生成一次，供每次匹配直接复用。屏幕图每帧变化不缓存。
+struct TplEntry {
+    Mat bgr;                  // 原色模板（非灰度精匹配 / canny 分支用）
+    Mat gray;                 // 灰度模板（灰度引擎精匹配 / ORB 输入）
+    Mat mask;                 // 自动蒙版（可能为空 = 放弃蒙版）
+    vector<KeyPoint> kps;     // ORB 模板特征点
+    Mat desc;                 // ORB 模板描述子
+};
+
 static float calculateIoU(const Rect &a, const Rect &b) {
     int inner_x1 = max(a.x, b.x);
     int inner_y1 = max(a.y, b.y);
@@ -205,8 +215,10 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, co
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jlong cache) {
     int scale = speed;
+    // 模板缓存（性能优化 #1）：模板派生物（灰度/蒙版/ORB）跨帧复用
+    TplEntry *entry = cache ? reinterpret_cast<TplEntry *>(cache) : nullptr;
 
     // 两阶段匹配（加速档专用）：降采样粗定位 + 原图邻域精匹配，
     // 保留加速档的速度，同时把命中坐标恢复到像素级精度。
@@ -233,22 +245,32 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         double cMin = 0, cMax = 0;
         Point cMinLoc, cMaxLoc;
         minMaxLoc(coarse, &cMin, &cMax, &cMinLoc, &cMaxLoc);
+
+        // 高置信早停（性能优化 #2）：粗筛分数 >= 0.95 时精匹配几乎不可能推翻结论，
+        // 直接采用粗筛结果（坐标误差 ≤ scale 像素，高置信下可接受）
+        if (cMax >= 0.95) {
+            int tw0 = tmpSmall.cols * scale, th0 = tmpSmall.rows * scale;
+            return createMatchResult(env, cMax, cMaxLoc.x * scale, cMaxLoc.y * scale, tw0, th0);
+        }
         coarse.release();
         srcSmall.release();
         tmpSmall.release();
 
-        // 精匹配阶段才取全帧（零拷贝包装转换，无全帧 memcpy）
+        // 精匹配阶段才取全帧（零拷贝包装转换，无全帧 memcpy）；模板从缓存取
         Mat src = bitmap_to_cv_mat(env, bitmap);
-        Mat tmp = bitmap_to_cv_mat(env, temp);
+        Mat tmp;
+        if (entry && !entry->gray.empty()) {
+            tmp = gray ? entry->gray : entry->bgr;
+        } else {
+            tmp = bitmap_to_cv_mat(env, temp);
+            if (gray) toGrayIfNeeded(tmp);
+        }
         if (src.empty() || tmp.empty()) {
             return createMatchResult(env, 0, 0, 0, 0, 0);
         }
-        if (gray) {
-            toGrayIfNeeded(src);
-            toGrayIfNeeded(tmp);
-        }
+        if (gray) toGrayIfNeeded(src);
         // 自动蒙版：只在精匹配阶段启用（工业避坑指南：粗筛无蒙版提速，精匹配带蒙版防干扰）
-        Mat fineMask = automask ? buildAutoMask(tmp) : Mat();
+        Mat fineMask = automask ? (entry ? entry->mask : buildAutoMask(tmp)) : Mat();
 
         int cx = cMaxLoc.x * scale;
         int cy = cMaxLoc.y * scale;
@@ -272,14 +294,17 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     }
 
     Mat src = bitmap_to_cv_mat(env, bitmap);
-    Mat tmp = bitmap_to_cv_mat(env, temp);
+    Mat tmp;
+    if (entry && !entry->gray.empty()) {
+        tmp = gray ? entry->gray : entry->bgr;
+    } else {
+        tmp = bitmap_to_cv_mat(env, temp);
+        if (gray) toGrayIfNeeded(tmp);
+    }
     if (src.empty() || tmp.empty() || tmp.cols > src.cols || tmp.rows > src.rows) {
         return createMatchResult(env, 0, 0, 0, 0, 0);
     }
-    if (gray) {
-        toGrayIfNeeded(src);
-        toGrayIfNeeded(tmp);
-    }
+    if (gray) toGrayIfNeeded(src);
 
     // 金字塔粗筛（原图模式提速）：先在 1/K 缩小图上粗筛候选点，再回原图逐一精匹配；
     // 无候选或小图场景直接回退全图精确匹配，保证结果与直接全图匹配一致
@@ -320,7 +345,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
 
         if (!kept.empty()) {
             // 候选精匹配阶段启用自动蒙版（防干扰，与加速档精匹配同策略）
-            Mat fineMask = automask ? buildAutoMask(tmp) : Mat();
+            Mat fineMask = automask ? (entry ? entry->mask : buildAutoMask(tmp)) : Mat();
             BestMatch best{-1.0, 0, 0, tmp.cols, tmp.rows};
             for (const auto &c : kept) {
                 int cx = c.loc.x * K;
@@ -335,6 +360,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
                 r.x += x0;
                 r.y += y0;
                 if (r.score > best.score) best = r;
+                // 高置信早停：精匹配分数已 >= 0.95，跳过剩余候选
+                if (best.score >= 0.95) break;
             }
             if (best.score >= 0) {
                 return createMatchResult(env, best.score, best.x, best.y, best.w, best.h);
@@ -343,29 +370,40 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         // 粗筛无候选：回退全图精确匹配
     }
 
-    BestMatch best = matchRegionValue(src, tmp, canny, automask ? buildAutoMask(tmp) : Mat());
+    BestMatch best = matchRegionValue(src, tmp, canny, automask ? (entry ? entry->mask : buildAutoMask(tmp)) : Mat());
     return createMatchResult(env, best.score, best.x, best.y, best.w, best.h);
 }
 
 // ORB 特征点匹配：对缩放、旋转、轻微形变鲁棒，用于会变形的目标；
 // 相似度用「投影回原图后的相关匹配」计算，与像素匹配的分数量纲一致
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jlong cache) {
     Mat src = bitmap_to_cv_mat(env, bitmap);
-    Mat tmp = bitmap_to_cv_mat(env, temp);
-    if (src.empty() || tmp.empty() || tmp.cols > src.cols || tmp.rows > src.rows || tmp.cols < 24 || tmp.rows < 24) {
+    // 模板端（特征点+描述子）从缓存取（性能优化 #1）：省掉每帧重复的 detectAndCompute
+    TplEntry *entry = cache ? reinterpret_cast<TplEntry *>(cache) : nullptr;
+    Mat tmp;
+    if (entry && !entry->gray.empty()) {
+        tmp = entry->gray;
+    } else {
+        tmp = bitmap_to_cv_mat(env, temp);
+        if (tmp.empty()) return createMatchResult(env, 0, 0, 0, 0, 0);
+        cvtColor(tmp, tmp, COLOR_BGR2GRAY);
+    }
+    if (src.empty() || tmp.cols > src.cols || tmp.rows > src.rows || tmp.cols < 24 || tmp.rows < 24) {
         return createMatchResult(env, 0, 0, 0, 0, 0);
     }
 
     cvtColor(src, src, COLOR_BGR2GRAY);
-    cvtColor(tmp, tmp, COLOR_BGR2GRAY);
 
     Ptr<ORB> orb = ORB::create(1000, 1.2f, 8, 31, 0, 2, ORB::HARRIS_SCORE, 31, 20);
-    vector<KeyPoint> srcKps, tmpKps;
-    Mat srcDesc, tmpDesc;
+    vector<KeyPoint> srcKps;
+    Mat srcDesc;
     orb->detectAndCompute(src, noArray(), srcKps, srcDesc);
-    orb->detectAndCompute(tmp, noArray(), tmpKps, tmpDesc);
-    if (srcKps.size() < 8 || tmpKps.size() < 8) return createMatchResult(env, 0, 0, 0, 0, 0);
+    static vector<KeyPoint> emptyKps;
+    static Mat emptyDesc;
+    vector<KeyPoint> &tmpKps = (entry && !entry->kps.empty()) ? entry->kps : emptyKps;
+    Mat &tmpDesc = (entry && !entry->desc.empty()) ? entry->desc : emptyDesc;
+    if (srcKps.size() < 8 || tmpKps.size() < 8 || tmpDesc.empty()) return createMatchResult(env, 0, 0, 0, 0, 0);
 
     BFMatcher matcher(NORM_HAMMING);
     vector<vector<DMatch>> knn;
@@ -404,6 +442,27 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
     Point minLoc, maxLoc;
     minMaxLoc(result, &minValue, &maxValue, &minLoc, &maxLoc);
     return createMatchResult(env, maxValue, box.x, box.y, box.width, box.height);
+}
+
+// 模板预生成（性能优化 #1）：一次生成灰度版/自动蒙版/ORB特征，之后每次匹配直接复用
+extern "C" JNIEXPORT jlong JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativePrepareTemplate(JNIEnv *env, jclass clazz, jobject temp) {
+    Mat t = bitmap_to_cv_mat(env, temp);
+    if (t.empty()) return 0;
+    auto *e = new TplEntry();
+    cvtColor(t, e->gray, COLOR_BGR2GRAY);
+    e->bgr = t.clone();
+    e->mask = buildAutoMask(t);
+    if (e->gray.cols >= 24 && e->gray.rows >= 24) {
+        Ptr<ORB> orb = ORB::create(1000, 1.2f, 8, 31, 0, 2, ORB::HARRIS_SCORE, 31, 20);
+        orb->detectAndCompute(e->gray, noArray(), e->kps, e->desc);
+    }
+    return reinterpret_cast<jlong>(e);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeReleaseTemplate(JNIEnv *env, jclass clazz, jlong cache) {
+    if (cache) delete reinterpret_cast<TplEntry *>(cache);
 }
 
 extern "C" JNIEXPORT jobject JNICALL
