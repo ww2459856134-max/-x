@@ -932,6 +932,13 @@
     <string name="touch_image1_action">点击图片1（灰度多尺度）</string>
     <string name="touch_image1_action_desc">灰度多尺度识别后点击，支持点击后复核未生效自动重试</string>
     <string name="touch_image1_verify">点击后复核（未生效自动重试）</string>
+    <string name="image_action_strategy">识别策略</string>
+    <string name="image_action_auto_mask">自动蒙版（剔除模板易变区域）</string>
+    <string-array name="match_image_strategy">
+        <item>智能链（模板→多尺度→特征点）</item>
+        <item>仅模板（灰度多尺度）</item>
+        <item>仅特征点（旋转缩放鲁棒）</item>
+    </string-array>
 
     <string name="find_images_action">识别所有匹配图片</string>
     <string name="find_images_action_desc">识别目标图片在图片中的所有区域</string>

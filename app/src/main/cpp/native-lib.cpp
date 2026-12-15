@@ -41,6 +41,28 @@ static void toGrayIfNeeded(Mat &m) {
     if (m.channels() == 3) cvtColor(m, m, COLOR_BGR2GRAY);
 }
 
+// 自动蒙版（工业梯度蒙版方案）：Sobel 梯度强度保留高对比特征区域，
+// 剔除低对比/易变区域（动画、滚动数字、半透明背景）。
+// 覆盖率异常（<8% 特征过少 / >92% 蒙版无效）时返回空 Mat，回退无蒙版匹配。
+static Mat buildAutoMask(const Mat &tmp) {
+    Mat gray;
+    if (tmp.channels() == 3) cvtColor(tmp, gray, COLOR_BGR2GRAY);
+    else gray = tmp.clone();
+    if (gray.cols < 8 || gray.rows < 8) return Mat();
+    Mat sx, sy, mag;
+    Sobel(gray, sx, CV_32F, 1, 0, 3);
+    Sobel(gray, sy, CV_32F, 0, 1, 3);
+    magnitude(sx, sy, mag);
+    Mat mask;
+    threshold(mag, mask, 30.0, 255.0, THRESH_BINARY);
+    mask.convertTo(mask, CV_8U);
+    morphologyEx(mask, mask, MORPH_CLOSE, getStructuringElement(MORPH_RECT, Size(3, 3)));
+    int nz = countNonZero(mask);
+    double ratio = (double) nz / (double) (mask.rows * mask.cols);
+    if (ratio < 0.08 || ratio > 0.92) return Mat();
+    return mask;
+}
+
 static float calculateIoU(const Rect &a, const Rect &b) {
     int inner_x1 = max(a.x, b.x);
     int inner_y1 = max(a.y, b.y);
@@ -157,7 +179,7 @@ struct BestMatch {
     int x, y, w, h;
 };
 
-static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny) {
+static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, const Mat &mask = Mat()) {
     Mat a = src.clone();
     Mat b = tmp.clone();
     if (canny) {
@@ -167,7 +189,15 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny) {
         Canny(b, b, 50, 150);
     }
     Mat result;
-    matchTemplate(a, b, result, TM_CCOEFF_NORMED);
+    // 蒙版匹配：尺寸与通道匹配时启用（OpenCV 4.11 支持 TM_CCOEFF_NORMED + mask）
+    bool useMask = !mask.empty() && mask.rows == b.rows && mask.cols == b.cols;
+    if (useMask) {
+        Mat m = mask;
+        if (b.channels() == 3 && m.channels() == 1) cvtColor(m, m, COLOR_GRAY2BGR);
+        matchTemplate(a, b, result, TM_CCOEFF_NORMED, m);
+    } else {
+        matchTemplate(a, b, result, TM_CCOEFF_NORMED);
+    }
     double minValue = 0, maxValue = 0;
     Point minLoc, maxLoc;
     minMaxLoc(result, &minValue, &maxValue, &minLoc, &maxLoc);
@@ -175,7 +205,7 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny) {
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask) {
     int scale = speed;
 
     // 两阶段匹配（加速档专用）：降采样粗定位 + 原图邻域精匹配，
@@ -217,6 +247,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
             toGrayIfNeeded(src);
             toGrayIfNeeded(tmp);
         }
+        // 自动蒙版：只在精匹配阶段启用（工业避坑指南：粗筛无蒙版提速，精匹配带蒙版防干扰）
+        Mat fineMask = automask ? buildAutoMask(tmp) : Mat();
 
         int cx = cMaxLoc.x * scale;
         int cy = cMaxLoc.y * scale;
@@ -230,25 +262,9 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         int y1 = min(src.rows, cy + th + margin);
 
         if (x1 - x0 >= tw && y1 - y0 >= th) {
-            Mat roiSrc = src(Rect(x0, y0, x1 - x0, y1 - y0)).clone();
-            Mat roiTmp = tmp.clone();
-            if (canny) {
-                toGrayIfNeeded(roiSrc);
-                toGrayIfNeeded(roiTmp);
-                Canny(roiSrc, roiSrc, 50, 150);
-                Canny(roiTmp, roiTmp, 50, 150);
-            }
-            Mat fine;
-            matchTemplate(roiSrc, roiTmp, fine, TM_CCOEFF_NORMED);
-            double fMin = 0, fMax = 0;
-            Point fMinLoc, fMaxLoc;
-            minMaxLoc(fine, &fMin, &fMax, &fMinLoc, &fMaxLoc);
-            fine.release();
-            roiSrc.release();
-            roiTmp.release();
-
+            BestMatch r = matchRegionValue(src(Rect(x0, y0, x1 - x0, y1 - y0)), tmp, canny, fineMask);
             // 精匹配结果即为最终结果（相似度取原图尺度，更真实）
-            return createMatchResult(env, fMax, fMaxLoc.x + x0, fMaxLoc.y + y0, tw, th);
+            return createMatchResult(env, r.score, r.x + x0, r.y + y0, tw, th);
         }
 
         // 邻域异常（理论上不会走到）退回粗匹配结果
@@ -303,6 +319,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         }
 
         if (!kept.empty()) {
+            // 候选精匹配阶段启用自动蒙版（防干扰，与加速档精匹配同策略）
+            Mat fineMask = automask ? buildAutoMask(tmp) : Mat();
             BestMatch best{-1.0, 0, 0, tmp.cols, tmp.rows};
             for (const auto &c : kept) {
                 int cx = c.loc.x * K;
@@ -313,7 +331,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
                 int x1 = min(src.cols, cx + tmp.cols + margin);
                 int y1 = min(src.rows, cy + tmp.rows + margin);
                 if (x1 - x0 < tmp.cols || y1 - y0 < tmp.rows) continue;
-                BestMatch r = matchRegionValue(src(Rect(x0, y0, x1 - x0, y1 - y0)), tmp, canny);
+                BestMatch r = matchRegionValue(src(Rect(x0, y0, x1 - x0, y1 - y0)), tmp, canny, fineMask);
                 r.x += x0;
                 r.y += y0;
                 if (r.score > best.score) best = r;
@@ -325,7 +343,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         // 粗筛无候选：回退全图精确匹配
     }
 
-    BestMatch best = matchRegionValue(src, tmp, canny);
+    BestMatch best = matchRegionValue(src, tmp, canny, automask ? buildAutoMask(tmp) : Mat());
     return createMatchResult(env, best.score, best.x, best.y, best.w, best.h);
 }
 

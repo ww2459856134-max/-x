@@ -50,6 +50,8 @@ public class TouchImage1Action extends ExecuteAction {
     private final transient Pin intervalPin = new IntervalShowablePin(new PinInteger(100), R.string.touch_image_action_click_interval, false, false, true);
     private final transient Pin similarityPin = new Pin(new PinInteger(85), R.string.touch_image_action_similarity);
     private final transient Pin areaPin = new Pin(new PinArea(), R.string.touch_image_action_area);
+    private final transient Pin strategyPin = new Pin(new PinSingleSelect(R.array.match_image_strategy, 0), R.string.image_action_strategy);
+    private final transient Pin maskPin = new Pin(new PinBoolean(false), R.string.image_action_auto_mask);
     private final transient Pin randomPin = new Pin(new PinBoolean(), R.string.touch_image_action_offset, false, false, true);
     private final transient Pin offsetXPin = new Pin(new PinInteger(0), R.string.touch_image_action_offset_x, false, false, true);
     private final transient Pin offsetYPin = new Pin(new PinInteger(0), R.string.touch_image_action_offset_y, false, false, true);
@@ -75,7 +77,8 @@ public class TouchImage1Action extends ExecuteAction {
     private Pin[] storageOrderPins() {
         return new Pin[]{
                 templatePin, typePin, durationPin, repeatPin, intervalPin,
-                similarityPin, areaPin, randomPin, offsetXPin, offsetYPin,
+                similarityPin, areaPin, strategyPin, maskPin,
+                randomPin, offsetXPin, offsetYPin,
                 timeoutPin, retryIntervalPin, verifyPin, elsePin, channelPin
         };
     }
@@ -86,7 +89,7 @@ public class TouchImage1Action extends ExecuteAction {
         List<Pin> rest = new ArrayList<>(super.getPins());
         List<Pin> ordered = new ArrayList<>(rest.size());
         Pin[] display = new Pin[]{
-                getPreDelayPin(), templatePin, similarityPin, areaPin, verifyPin,
+                getPreDelayPin(), templatePin, similarityPin, areaPin, strategyPin, maskPin, verifyPin,
                 timeoutPin, retryIntervalPin,
                 randomPin, offsetXPin, offsetYPin,
                 typePin, durationPin, repeatPin, intervalPin,
@@ -97,6 +100,17 @@ public class TouchImage1Action extends ExecuteAction {
         }
         ordered.addAll(rest);
         return ordered;
+    }
+
+    // 识别策略：0=智能链；1=仅模板（灰度多尺度）；2=仅特征点
+    private MatchResult matchFrame(Bitmap bitmap, Bitmap template, Rect area, int sim, int strategy, boolean automask) {
+        if (strategy == 2) {
+            return DisplayUtil.matchTemplateResult(bitmap, template, area, sim, DisplayUtil.FEATURE_MATCH_SPEED, false, false, false);
+        }
+        if (strategy == 1) {
+            return DisplayUtil.matchTemplateMultiScale(bitmap, template, area, sim, false, automask);
+        }
+        return DisplayUtil.matchAutoStrategy(bitmap, template, area, sim, false, automask);
     }
 
     @Override
@@ -117,6 +131,10 @@ public class TouchImage1Action extends ExecuteAction {
         if (getPinValue(runnable, retryIntervalPin) instanceof PinInteger pinInteger) retryInterval = Math.max(50, pinInteger.getValue());
         boolean verify = false;
         if (getPinValue(runnable, verifyPin) instanceof PinBoolean pinBoolean) verify = pinBoolean.getValue();
+        int strategy = 0;
+        if (getPinValue(runnable, strategyPin) instanceof PinSingleSelect select) strategy = select.getIndex();
+        boolean automask = false;
+        if (getPinValue(runnable, maskPin) instanceof PinBoolean pinBoolean) automask = pinBoolean.getValue();
 
         long startTime = System.currentTimeMillis();
         Bitmap bitmap;
@@ -127,25 +145,25 @@ public class TouchImage1Action extends ExecuteAction {
             bitmap = service.tryGetScreenShot();
             if (bitmap != null && template != null && template.getImage() != null) {
                 Rect userArea = area.getValue();
-                // 热度 ROI：历史命中集中的区域先扫
-                if (match == null && learnKey != null) {
+                // 热度 ROI：历史命中集中的区域先扫（特征点策略不支持 ROI 快扫）
+                if (strategy != 2 && match == null && learnKey != null) {
                     Rect hotRoi = learner.hotRoi(learnKey, bitmap.getWidth(), bitmap.getHeight());
                     if (hotRoi != null) {
                         if (userArea != null && !userArea.isEmpty()) hotRoi.intersect(userArea);
                         if (!hotRoi.isEmpty()) {
-                            match = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), hotRoi, similarity.intValue(), 2, false, true);
+                            match = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), hotRoi, similarity.intValue(), 2, false, true, automask);
                         }
                     }
                 }
                 // 动态 ROI：上次命中附近
-                if (match == null && !lastMatchArea.isEmpty()) {
+                if (strategy != 2 && match == null && !lastMatchArea.isEmpty()) {
                     Rect roi = DisplayUtil.expandRoi(lastMatchArea, 2f, bitmap.getWidth(), bitmap.getHeight());
                     if (userArea != null && !userArea.isEmpty()) roi.intersect(userArea);
-                    match = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, similarity.intValue(), 2, false, true);
+                    match = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, similarity.intValue(), 2, false, true, automask);
                 }
-                // 全图多尺度（灰度引擎）
+                // 全图（按识别策略：智能链/仅模板多尺度/仅特征点）
                 if (match == null) {
-                    match = DisplayUtil.matchTemplateMultiScale(bitmap, template.getImage(), userArea, similarity.intValue(), false);
+                    match = matchFrame(bitmap, template.getImage(), userArea, similarity.intValue(), strategy, automask);
                 }
             }
             if (match != null && !match.area.isEmpty()) {
@@ -217,7 +235,7 @@ public class TouchImage1Action extends ExecuteAction {
                 runnable.sleep(300);
                 Bitmap after = service.tryGetScreenShot();
                 if (after == null) break;
-                MatchResult re = DisplayUtil.matchTemplateMultiScale(after, template.getImage(), null, similarity.intValue(), false);
+                MatchResult re = matchFrame(after, template.getImage(), null, similarity.intValue(), strategy, automask);
                 if (re == null || re.value * 100 < similarity.intValue()) break; // 目标已变化 → 点击已生效
                 runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
                         new top.bogey.touch_tool.bean.other.log.NormalLog(

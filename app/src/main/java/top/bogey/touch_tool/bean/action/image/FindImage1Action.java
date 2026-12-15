@@ -11,12 +11,14 @@ import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.ActionType;
 import top.bogey.touch_tool.bean.action.parent.FindExecuteAction;
 import top.bogey.touch_tool.bean.pin.Pin;
+import top.bogey.touch_tool.bean.pin.pin_objects.PinBoolean;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinValueArea;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinInteger;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinNumber;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinArea;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinImage;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinPoint;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleSelect;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskRunnable;import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.utils.MatchResult;
@@ -35,6 +37,8 @@ public class FindImage1Action extends FindExecuteAction {
     private final transient Pin templatePin = new Pin(new PinImage(), R.string.find_image_action_template);
     private final transient Pin delayPin = new Pin(new PinValueArea(0, 0), R.string.find_image_action_delay);
     private final transient Pin similarityPin = new Pin(new PinInteger(80), R.string.find_image_action_similarity);
+    private final transient Pin strategyPin = new Pin(new PinSingleSelect(R.array.match_image_strategy, 0), R.string.image_action_strategy);
+    private final transient Pin maskPin = new Pin(new PinBoolean(false), R.string.image_action_auto_mask);
     private final transient Pin areaPin = new Pin(new PinArea(), R.string.pin_area, true);
     private final transient Pin resultSimilarityPin = new Pin(new PinInteger(), R.string.find_image_action_result_similarity, true);
     private final transient Pin pointPin = new Pin(new PinPoint(), R.string.find_image_action_point, true);
@@ -45,12 +49,23 @@ public class FindImage1Action extends FindExecuteAction {
     public FindImage1Action() {
         super(ActionType.FIND_IMAGE1);
         intervalPin.getValue(PinInteger.class).setValue(200);
-        addPins(sourcePin, templatePin, delayPin, similarityPin, areaPin, resultSimilarityPin, pointPin);
+        addPins(sourcePin, templatePin, delayPin, similarityPin, strategyPin, maskPin, areaPin, resultSimilarityPin, pointPin);
     }
 
     public FindImage1Action(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(sourcePin, templatePin, delayPin, similarityPin, areaPin, resultSimilarityPin, pointPin);
+        reAddPins(sourcePin, templatePin, delayPin, similarityPin, strategyPin, maskPin, areaPin, resultSimilarityPin, pointPin);
+    }
+
+    // 识别策略：0=智能链（灰度多尺度模板→ORB 特征点，命中即停）；1=仅模板；2=仅特征点
+    private MatchResult matchFrame(Bitmap bitmap, Bitmap template, Rect area, int sim, int strategy, boolean automask) {
+        if (strategy == 2) {
+            return DisplayUtil.matchTemplateResult(bitmap, template, area, sim, DisplayUtil.FEATURE_MATCH_SPEED, false, false, false);
+        }
+        if (strategy == 1) {
+            return DisplayUtil.matchTemplateMultiScale(bitmap, template, area, sim, false, automask);
+        }
+        return DisplayUtil.matchAutoStrategy(bitmap, template, area, sim, false, automask);
     }
 
     @Override
@@ -75,12 +90,16 @@ public class FindImage1Action extends FindExecuteAction {
         RecognitionLearner learner = RecognitionLearner.getInstance();
         String learnKey = learner.key(template.getImage());
         int sim = similarity.intValue();
+        int strategy = 0;
+        if (getPinValue(runnable, strategyPin) instanceof PinSingleSelect select) strategy = select.getIndex();
+        boolean automask = false;
+        if (getPinValue(runnable, maskPin) instanceof PinBoolean pinBoolean) automask = pinBoolean.getValue();
 
-        // 热度 ROI：历史命中集中的区域先扫（灰度单尺度，快）
-        if (learnKey != null) {
+        // 热度 ROI：历史命中集中的区域先扫（灰度单尺度，快；特征点策略不支持 ROI 快扫）
+        if (strategy != 2 && learnKey != null) {
             Rect hotRoi = learner.hotRoi(learnKey, bitmap.getWidth(), bitmap.getHeight());
             if (hotRoi != null && !hotRoi.isEmpty()) {
-                MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), hotRoi, sim, 2, false, true);
+                MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), hotRoi, sim, 2, false, true, automask);
                 if (quick != null) {
                     applyResult(quick, learnKey, learner, bitmap);
                     return true;
@@ -89,17 +108,17 @@ public class FindImage1Action extends FindExecuteAction {
         }
 
         // 动态 ROI：上次命中附近
-        if (!lastMatchArea.isEmpty()) {
+        if (strategy != 2 && !lastMatchArea.isEmpty()) {
             Rect roi = DisplayUtil.expandRoi(lastMatchArea, 2f, bitmap.getWidth(), bitmap.getHeight());
-            MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, sim, 2, false, true);
+            MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, sim, 2, false, true, automask);
             if (quick != null) {
                 applyResult(quick, learnKey, learner, bitmap);
                 return true;
             }
         }
 
-        // 全图多尺度（灰度引擎，1.0 原尺寸优先命中即返回）
-        MatchResult matchResult = DisplayUtil.matchTemplateMultiScale(bitmap, template.getImage(), null, sim, false);
+        // 全图（按识别策略：智能链/仅模板多尺度/仅特征点）
+        MatchResult matchResult = matchFrame(bitmap, template.getImage(), null, sim, strategy, automask);
         if (matchResult == null) return false;
         applyResult(matchResult, learnKey, learner, bitmap);
         return true;

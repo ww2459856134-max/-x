@@ -356,7 +356,7 @@ public class DisplayUtil {
         return maxWidth;
     }
 
-    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray);
+    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask);
 
     // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
     public static final int FEATURE_MATCH_SPEED = 3;
@@ -400,6 +400,11 @@ public class DisplayUtil {
 
     // 灰度引擎（图片识别1）：单通道匹配提速约 3 倍，相似度标度与彩色版基本一致
     public static MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny, boolean gray) {
+        return matchTemplateResult(bitmap, template, area, similarity, speed, canny, gray, false);
+    }
+
+    // 自动蒙版（图片识别1）：native 侧按模板梯度生成蒙版，精匹配阶段剔除低对比/易变区域
+    public static MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny, boolean gray, boolean automask) {
         if (bitmap == null) return null;
         if (template == null) return null;
         // 如果图片尺寸小于模板尺寸，则不匹配
@@ -423,7 +428,7 @@ public class DisplayUtil {
             return matchResult;
         }
 
-        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray);
+        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask);
         if (tmp != null) tmp.recycle();
         if (matchResult == null) return null;
         if (matchResult.value * 100 < similarity) return null;
@@ -436,6 +441,10 @@ public class DisplayUtil {
     public static final float[] MULTI_SCALES = {1.0f, 0.9f, 1.1f, 0.8f, 1.25f};
 
     public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny) {
+        return matchTemplateMultiScale(bitmap, template, area, similarity, canny, false);
+    }
+
+    public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
         for (float scale : MULTI_SCALES) {
             Bitmap t = template;
@@ -449,11 +458,20 @@ public class DisplayUtil {
                 t = scaled;
             }
             // speed=2（K=4 金字塔粗筛+精匹配），灰度单通道
-            MatchResult r = matchTemplateResult(bitmap, t, area, similarity, 2, canny, true);
+            MatchResult r = matchTemplateResult(bitmap, t, area, similarity, 2, canny, true, automask);
             if (scaled != null && scaled != template) scaled.recycle();
             if (r != null) return r;
         }
         return null;
+    }
+
+    // 自动策略链（Airtest CVStrategy 方案）：灰度多尺度模板 → ORB 特征点，命中即停
+    public static MatchResult matchAutoStrategy(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
+        if (bitmap == null || template == null) return null;
+        MatchResult r = matchTemplateMultiScale(bitmap, template, area, similarity, canny, automask);
+        if (r != null) return r;
+        // 降级到特征点匹配（对旋转/缩放/轻微形变鲁棒）
+        return matchTemplateResult(bitmap, template, area, similarity, FEATURE_MATCH_SPEED, false, false, false);
     }
 
     public static native List<MatchResult> nativeMatchAllTemplate(Bitmap bitmap, Bitmap template, int similarity, int speed, boolean canny);
