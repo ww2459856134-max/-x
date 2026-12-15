@@ -626,7 +626,10 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         String[] modeNames = {"智能", "录屏", "无障碍截屏"};
         new Thread(() -> {
             StringBuilder sb = new StringBuilder();
-            sb.append("—— 截图诊断（当前模式：").append(modeNames[mode]).append("）——\n\n");
+            sb.append("—— 截图诊断（当前模式：").append(modeNames[mode])
+                    .append("｜app ").append(top.bogey.touch_tool.BuildConfig.VERSION_NAME)
+                    .append("/服务 v").append(top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION)
+                    .append("）——\n\n");
 
             // 0) 主屏镜像（DisplayManager 通道）：诊断时清掉会话黑名单重新实测
             top.bogey.touch_tool.service.display.MainScreenMirror.resetBanForDiag();
