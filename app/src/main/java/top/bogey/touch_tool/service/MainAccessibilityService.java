@@ -1175,6 +1175,9 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 最近一次成功取图的实际来源（诊断用）：主屏镜像/无障碍截屏/shell 截屏/录屏。 */
     public static String lastShotSource = "";
 
+    /** 隐藏 API 直取可用性缓存（null=未试过；诊断会重置）。 */
+    public static volatile Boolean hiddenCaptureOk = null;
+
     /** 主屏截图：按 VD_MAIN_SHOT_MODE 三种模式取图。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
