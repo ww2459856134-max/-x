@@ -622,9 +622,11 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             return;
         }
         toast("正在逐项实测截图来源…");
+        int mode = Math.max(0, Math.min(2, top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get()));
+        String[] modeNames = {"智能", "录屏", "无障碍截屏"};
         new Thread(() -> {
             StringBuilder sb = new StringBuilder();
-            sb.append("—— 截图诊断 ——\n");
+            sb.append("—— 截图诊断（当前模式：").append(modeNames[mode]).append("）——\n\n");
 
             // 0) 主屏镜像（DisplayManager 通道）
             String mErr = top.bogey.touch_tool.service.display.MainScreenMirror.start();
@@ -691,9 +693,22 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 sb.append("③ 无障碍截屏：⏭️ 系统版本低于 Android 11，不支持\n");
             }
 
-            sb.append("当前模式：").append(
-                    new String[]{"镜像", "录屏", "无障碍截屏"}[
-                            Math.max(0, Math.min(2, top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get()))]);
+            // 4) 端到端实测：按当前模式真实取一张图，判定实际来源与耗时
+            top.bogey.touch_tool.service.MainAccessibilityService.lastShotSource = "";
+            long t3 = android.os.SystemClock.elapsedRealtime();
+            android.graphics.Bitmap end = svc.tryGetMainScreenShot();
+            long cost3 = android.os.SystemClock.elapsedRealtime() - t3;
+            if (end != null && !end.isRecycled()) {
+                sb.append("\n④ 端到端实测（当前模式取图）：✅ ").append(cost3).append("ms，")
+                        .append(end.getWidth()).append("x").append(end.getHeight())
+                        .append("，实际来源：").append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotSource)
+                        .append("\n");
+            } else {
+                sb.append("\n④ 端到端实测（当前模式取图）：❌ ").append(cost3).append("ms 未取到图\n");
+            }
+
+            sb.append("\n提示：智能模式优先级 = 主屏镜像 → 无障碍截屏（频控 1s）→ shell 截屏 → 录屏；"
+                    + "镜像/上一级不可用时自动落到下一级，无需手动干预。");
             String text = sb.toString();
             top.bogey.touch_tool.utils.AppLog.add("截图诊断", "结果", text);
             runOnUiThread(() -> {

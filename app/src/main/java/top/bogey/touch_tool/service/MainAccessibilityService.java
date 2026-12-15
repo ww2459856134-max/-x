@@ -1172,6 +1172,9 @@ public class MainAccessibilityService extends AccessibilityService {
         return tryGetMainScreenShot();
     }
 
+    /** 最近一次成功取图的实际来源（诊断用）：主屏镜像/无障碍截屏/shell 截屏/录屏。 */
+    public static String lastShotSource = "";
+
     /** 主屏截图：按 VD_MAIN_SHOT_MODE 三种模式取图。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
@@ -1183,19 +1186,29 @@ public class MainAccessibilityService extends AccessibilityService {
             String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
             if (err == null) {
                 Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
-                if (mirrored != null && !mirrored.isRecycled()) return mirrored;
+                if (mirrored != null && !mirrored.isRecycled()) {
+                    lastShotSource = "主屏镜像";
+                    return mirrored;
+                }
             }
             long t0 = SystemClock.elapsedRealtime();
             Bitmap shot = getScreenShotByAccessibility();
             // screenShotAt >= t0-100ms 说明是本次新截（或 100ms 内缓存），可直接用；
             // 更旧的图说明无障碍被 1 秒频控挡了（返回旧缓存），换 screencap 兜底
-            if (shot != null && !shot.isRecycled() && screenShotAt >= t0 - SCREEN_SHOT_CACHE_MS) return shot;
+            if (shot != null && !shot.isRecycled() && screenShotAt >= t0 - SCREEN_SHOT_CACHE_MS) {
+                lastShotSource = "无障碍截屏";
+                return shot;
+            }
             shot = getScreenShotByShellCap();
-            if (shot != null) return shot;
+            if (shot != null) {
+                lastShotSource = "shell 截屏";
+                return shot;
+            }
         }
         // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
         if (mode != 2) {
             if (isCaptureEnabled()) {
+                lastShotSource = "录屏";
                 return getScreenShotByCapture();
             }
             // 录屏模式未授权：补弹一次授权（下次取图生效），本次先回退无障碍截屏
@@ -1207,6 +1220,7 @@ public class MainAccessibilityService extends AccessibilityService {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            lastShotSource = "无障碍截屏";
             return getScreenShotByAccessibility();
         }
 
