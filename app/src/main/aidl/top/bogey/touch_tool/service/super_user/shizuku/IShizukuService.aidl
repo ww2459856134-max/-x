@@ -32,4 +32,6 @@ interface IShizukuService {
     // 在 shell uid 服务进程内拉起命令，stdout 经管道以 ParcelFileDescriptor 跨 binder 返回
     android.os.ParcelFileDescriptor startProcessStream(in String[] cmd) = 21;
     void stopProcessStream() = 22;
+    // 主屏镜像建屏失败的分步诊断（SurfaceControl 各步结果）
+    String getMainMirrorDiag() = 23;
 }

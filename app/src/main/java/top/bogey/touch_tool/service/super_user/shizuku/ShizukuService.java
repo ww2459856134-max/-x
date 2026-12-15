@@ -185,20 +185,29 @@ public class ShizukuService extends IShizukuService.Stub {
         }
     }
 
-    /**
-     * 主屏镜像：在 Shizuku 用户服务（shell uid）里用 DisplayManager.createVirtualDisplay
-     * 建自动镜像屏（不走 SurfaceControl.createDisplay——MIUI 对其拒绝合成），投到传入
-     * Surface 持续收帧。返回虚拟屏 displayId（>=0 成功），-1 失败。
-     */
+    /** 主屏镜像建屏失败的分步诊断。 */
+    private String mirrorDiag = "";
+
     @Override
+    public String getMainMirrorDiag() {
+        return mirrorDiag;
+    }
+
     public int createMainMirror(int width, int height, Surface surface) {
+        mirrorDiag = "";
         try {
             releaseMainMirror();
             Class<?> sc = Class.forName("android.view.SurfaceControl");
             // scrcpy 同款：SurfaceFlinger 层直建虚拟显示（screenrecord 同一通道，shell uid
             // 天然有权，不受 DisplayManager/ROM 应用层拦截），再把主屏内容挂到应用传入的 Surface
-            Object token = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    sc, null, "createDisplay", "TouchToolMainMirror", false);
+            Object token = null;
+            try {
+                token = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                        sc, null, "createDisplay", "TouchToolMainMirror", false);
+            } catch (Throwable t) {
+                mirrorDiag = "createDisplay 异常: " + t;
+            }
+            if (token == null && mirrorDiag.isEmpty()) mirrorDiag = "createDisplay 返回 null";
             if (token != null) {
                 android.graphics.Rect layerRect =
                         new android.graphics.Rect(0, 0, Math.max(1, width), Math.max(1, height));
@@ -213,8 +222,6 @@ public class ShizukuService extends IShizukuService.Stub {
                     org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "destroyDisplay", token);
                 } catch (Throwable ignored) {
                 }
-            } else {
-                Log.e(TAG, "SurfaceControl.createDisplay 返回 null");
             }
             // 回退：DisplayManager 通道（部分 ROM 允许 shell 建镜像虚拟屏）
             Context ctx = serviceContext;
@@ -236,6 +243,7 @@ public class ShizukuService extends IShizukuService.Stub {
             }
             return -1;
         } catch (Throwable throwable) {
+            if (mirrorDiag.isEmpty()) mirrorDiag = "异常: " + throwable;
             Log.e(TAG, "createMainMirror 失败", throwable);
             return -1;
         }
@@ -261,7 +269,9 @@ public class ShizukuService extends IShizukuService.Stub {
                 org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(txnClass, txn, "apply");
                 return true;
             }
+            mirrorDiag += "Transaction类未找到 ";
         } catch (Throwable t) {
+            mirrorDiag += "Transaction挂载失败: " + t + " ";
             Log.w(TAG, "Transaction 挂 Surface 失败，回退静态事务: " + t);
         }
         // 路径 B：静态 openTransaction/closeTransaction（scrcpy 旧版同款）
@@ -277,6 +287,7 @@ public class ShizukuService extends IShizukuService.Stub {
             }
             return true;
         } catch (Throwable t) {
+            mirrorDiag += "静态事务挂载失败: " + t;
             Log.e(TAG, "静态事务挂 Surface 失败", t);
             return false;
         }

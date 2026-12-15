@@ -607,8 +607,9 @@ public class ShellFrameStream {
             }
         }
         synchronized (frameLock) {
-            // 心跳 1fps 写缓存，临界时刻帧龄可能刚好过 1s；放宽到 2s 避免误判无帧
-            if (cache != null && SystemClock.elapsedRealtime() - cacheTs < 2000L) return cache;
+            // MIUI screenrecord 静止画面时出帧稀疏（可能数秒一帧），缓存放宽到 10s——
+            // 静止期间旧帧与当前屏幕本就一致；内容一变 screenrecord 会立即出新帧刷新缓存
+            if (cache != null && SystemClock.elapsedRealtime() - cacheTs < 10_000L) return cache;
         }
         return null;
     }
