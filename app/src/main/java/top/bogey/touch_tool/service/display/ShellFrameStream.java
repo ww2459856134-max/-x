@@ -52,6 +52,8 @@ public class ShellFrameStream {
     private static volatile String probeSps = "";   // SPS 解析出的真实编码分辨率
     private static volatile boolean bannedForSession = false;
     private static long ptsUs = 0;
+    private static byte[] lastSps, lastPps;
+    private static volatile boolean surfacelessMode = false; // Surface 直渲不出帧时自动切无 Surface
 
     public static boolean isRunning() {
         return running;
@@ -212,6 +214,9 @@ public class ShellFrameStream {
                         if (type == 7 && sps == null) sps = nal;
                         if (type == 8 && pps == null && sps != null) pps = nal;
                         if (sps != null && pps != null && decoder == null && running) {
+                            lastSps = sps;
+                            lastPps = pps;
+                            surfacelessMode = false;
                             int[] size = parseSpsSize(sps);
                             if (reader == null) {
                                 if (size != null) {
@@ -300,10 +305,24 @@ public class ShellFrameStream {
                     statAu++;
                 }
             }
-            // 排水输出：Surface 模式直接 render，帧进 ImageReader
+            // Surface 直渲喂了 10 个 AU 仍 0 输出：切无 Surface 模式（getOutputImage 自取 YUV）
+            if (!surfacelessMode && statAu >= 10 && statOut == 0) {
+                surfacelessMode = true;
+                releaseDecoder();
+                try {
+                    createDecoder();
+                    feedStage = "Surface 无输出，已切无 Surface 模式（AU " + statAu + "）";
+                } catch (Throwable t) {
+                    lastError = "无 Surface 解码器创建失败: " + t;
+                    bannedForSession = true;
+                    stop();
+                    return;
+                }
+            }
+            // 排水输出
             while (true) {
                 int o = decoder.dequeueOutputBuffer(info, 0);
-                if (o == -2) { // INFO_OUTPUT_FORMAT_CHANGED：解码器的实际输出分辨率
+                if (o == -2) { // INFO_OUTPUT_FORMAT_CHANGED
                     try {
                         MediaFormat of = decoder.getOutputFormat();
                         probeSps = "解码输出 " + of.getInteger(MediaFormat.KEY_WIDTH) + "x"
@@ -313,7 +332,29 @@ public class ShellFrameStream {
                     continue;
                 }
                 if (o < 0) break;
-                decoder.releaseOutputBuffer(o, true);
+                if (surfacelessMode) {
+                    // 无 Surface：getOutputImage 拿 YUV 裸帧，限频转 Bitmap 进缓存
+                    long now = SystemClock.elapsedRealtime();
+                    Image img = null;
+                    try {
+                        img = decoder.getOutputImage(o);
+                    } catch (Throwable ignored) {
+                    }
+                    if (img != null && now - lastCopyTs >= 300L) {
+                        lastCopyTs = now;
+                        Bitmap fresh = yuvImageToBitmap(img);
+                        if (fresh != null) {
+                            synchronized (frameLock) {
+                                cache = fresh;
+                                cacheTs = SystemClock.elapsedRealtime();
+                            }
+                        }
+                    }
+                    if (img != null) img.close();
+                    decoder.releaseOutputBuffer(o, false);
+                } else {
+                    decoder.releaseOutputBuffer(o, true);
+                }
                 statOut++;
             }
         } catch (Throwable t) {
@@ -323,11 +364,17 @@ public class ShellFrameStream {
     }
 
     private static void createDecoder(byte[] sps, byte[] pps) throws Throwable {
+        lastSps = sps;
+        lastPps = pps;
+        createDecoder();
+    }
+
+    private static void createDecoder() throws Throwable {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-        format.setByteBuffer("csd-0", ByteBuffer.wrap(sps));
-        format.setByteBuffer("csd-1", ByteBuffer.wrap(pps));
+        format.setByteBuffer("csd-0", ByteBuffer.wrap(lastSps));
+        format.setByteBuffer("csd-1", ByteBuffer.wrap(lastPps));
         decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-        decoder.configure(format, reader.getSurface(), null, 0);
+        decoder.configure(format, (!surfacelessMode && reader != null) ? reader.getSurface() : null, null, 0);
         decoder.start();
     }
 
@@ -407,28 +454,64 @@ public class ShellFrameStream {
         }
     }
 
-    /** 任务取图入口：优先同步 acquire 最新帧，否则回退 1 秒内缓存。 */
+    /** 任务取图入口：优先同步 acquire 最新帧，否则回退缓存。 */
     public static Bitmap getLatestMainFrame() {
-        if (!running || reader == null) return null;
-        try {
-            Image image = reader.acquireLatestImage();
-            if (image != null) {
-                Bitmap fresh = toSoftwareBitmap(image);
-                image.close();
-                if (fresh != null) {
-                    synchronized (frameLock) {
-                        cache = fresh;
-                        cacheTs = SystemClock.elapsedRealtime();
+        if (!running) return null;
+        if (reader != null) {
+            try {
+                Image image = reader.acquireLatestImage();
+                if (image != null) {
+                    Bitmap fresh = toSoftwareBitmap(image);
+                    image.close();
+                    if (fresh != null) {
+                        synchronized (frameLock) {
+                            cache = fresh;
+                            cacheTs = SystemClock.elapsedRealtime();
+                        }
+                        return fresh;
                     }
-                    return fresh;
                 }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
         synchronized (frameLock) {
             if (cache != null && SystemClock.elapsedRealtime() - cacheTs < 1000L) return cache;
         }
         return null;
+    }
+
+    /** 无 Surface 模式：解码输出 Image(YUV_420_888) → ARGB 位图（兼容各 stride 布局）。 */
+    private static Bitmap yuvImageToBitmap(Image img) {
+        try {
+            int w = img.getWidth(), h = img.getHeight();
+            Image.Plane py = img.getPlanes()[0], pu = img.getPlanes()[1], pv = img.getPlanes()[2];
+            ByteBuffer yb = py.getBuffer(), ub = pu.getBuffer(), vb = pv.getBuffer();
+            int yRow = py.getRowStride(), yPix = py.getPixelStride();
+            int uRow = pu.getRowStride(), uPix = pu.getPixelStride();
+            int vRow = pv.getRowStride(), vPix = pv.getPixelStride();
+            int[] out = new int[w * h];
+            for (int row = 0; row < h; row++) {
+                int yBase = row * yRow;
+                int uvRow = (row >> 1) * uRow;
+                int vvRow = (row >> 1) * vRow;
+                int o = row * w;
+                for (int col = 0; col < w; col++) {
+                    int yy = (yb.get(yBase + col * yPix) & 0xFF) - 16;
+                    int uu = (ub.get(uvRow + (col >> 1) * uPix) & 0xFF) - 128;
+                    int vv = (vb.get(vvRow + (col >> 1) * vPix) & 0xFF) - 128;
+                    int r = (int) ((1192 * yy + 1634 * vv) >> 10);
+                    int g = (int) ((1192 * yy - 833 * vv - 400 * uu) >> 10);
+                    int b = (int) ((1192 * yy + 2066 * uu) >> 10);
+                    out[o + col] = 0xFF000000
+                            | (Math.min(Math.max(r, 0), 255) << 16)
+                            | (Math.min(Math.max(g, 0), 255) << 8)
+                            | Math.min(Math.max(b, 0), 255);
+                }
+            }
+            return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** 找 Annex-B 起始码（0,0,0,1 或 0,0,1），返回起始码首字节下标，没有返回 -1。 */
@@ -599,7 +682,8 @@ public class ShellFrameStream {
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
             return "H.264帧流：运行中 " + displayWidth + "x" + displayHeight + "，从未收到解码帧（" + feedStage
-                    + "｜" + probeSps + "）";
-        return "H.264帧流：运行中，编码 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
+                    + "｜" + probeSps + (surfacelessMode ? "｜无Surface模式" : "") + "）";
+        return "H.264帧流：运行中，编码 " + width + "x" + height + (surfacelessMode ? "（无Surface）" : "")
+                + "，缓存帧龄 " + age + "ms";
     }
 }
