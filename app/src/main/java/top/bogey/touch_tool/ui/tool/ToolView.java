@@ -88,12 +88,13 @@ public class ToolView extends Fragment {
         int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
         String[] modes = {"智能（主屏镜像→H.264帧流→无障碍→shell→录屏，毫秒级，推荐）",
                 "仅录屏（MediaProjection，需授权，失败回退无障碍）",
-                "仅无障碍截屏（约 1 秒频控）",
+                "仅无障碍截屏（约 1 秒频控，原始实现）",
                 "仅主屏镜像（Shizuku，毫秒级）",
                 "仅 H.264 帧流（screenrecord 软/硬解）",
                 "仅 shell 截屏（screencap，无频控）",
-                "仅隐藏 API 直取（SurfaceControl.screenshot，~70ms）"};
-        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "shell 截屏", "隐藏API直取"};
+                "仅隐藏 API 直取（SurfaceControl.screenshot，~70ms）",
+                "仅无障碍1（预截巡逻，命中缓存 ~0ms，后台 1 秒一拍）"};
+        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "shell 截屏", "隐藏API直取", "无障碍1"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                 .setTitle("主屏截图模式（当前：" + labels[Math.max(0, Math.min(labels.length - 1, current))] + "）")
                 .setSingleChoiceItems(modes, current, (d, which) -> {

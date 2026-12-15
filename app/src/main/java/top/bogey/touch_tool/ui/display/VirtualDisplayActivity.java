@@ -622,11 +622,12 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             return;
         }
         toast("正在逐项实测截图来源…");
-        int mode = Math.max(0, Math.min(2, top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get()));
-        String[] modeNames = {"智能", "录屏", "无障碍截屏"};
+        int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
+        String[] modeNames = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "shell 截屏", "隐藏API直取", "无障碍1"};
+        String modeName = modeNames[Math.max(0, Math.min(modeNames.length - 1, mode))];
         new Thread(() -> {
             StringBuilder sb = new StringBuilder();
-            sb.append("—— 截图诊断（当前模式：").append(modeNames[mode])
+            sb.append("—— 截图诊断（当前模式：").append(modeName)
                     .append("｜app v").append(top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION)
                     .append("/服务 v").append(top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION)
                     .append("）——\n\n");
@@ -739,6 +740,27 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 }
             } else {
                 sb.append("③ 无障碍截屏：⏭️ 系统版本低于 Android 11，不支持\n");
+            }
+
+            // 3b) 无障碍1（预截巡逻版）：巡逻需一两拍才有缓存，首测即预热
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                svc.getScreenShotByAccessibilityV1(); // 首调触发巡逻启动（兜底路径）
+                try {
+                    Thread.sleep(1200); // 等一拍预截落缓存
+                } catch (InterruptedException ignored) {
+                }
+                long t2b = android.os.SystemClock.elapsedRealtime();
+                android.graphics.Bitmap b1 = svc.getScreenShotByAccessibilityV1();
+                long cost1 = android.os.SystemClock.elapsedRealtime() - t2b;
+                if (b1 != null && !b1.isRecycled()) {
+                    sb.append("③b 无障碍1（预截巡逻）：✅ 正常，取图 ").append(cost1).append("ms，")
+                            .append(b1.getWidth()).append("x").append(b1.getHeight())
+                            .append("（命中新鲜缓存 ~0ms；巡逻最近预截 ")
+                            .append(Math.max(0, android.os.SystemClock.elapsedRealtime() - top.bogey.touch_tool.service.MainAccessibilityService.lastPatrolAt))
+                            .append("ms 前）\n");
+                } else {
+                    sb.append("③b 无障碍1（预截巡逻）：⚠️ 未取到图（").append(cost1).append("ms）\n");
+                }
             }
 
             // 4) 端到端实测：按当前模式真实取一张图，判定实际来源与耗时

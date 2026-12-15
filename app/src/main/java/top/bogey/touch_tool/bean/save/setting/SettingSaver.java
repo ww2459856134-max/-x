@@ -109,7 +109,8 @@ public class SettingSaver {
     public final static SettingSave<Boolean> VD_CLOSE_STOP_APPS = new SettingSave<>("VD_CLOSE_STOP_APPS", false);
     /// 主屏截图模式：0=智能（优先级：Shizuku 主屏镜像 → H.264 帧流 → 无障碍截屏（1 秒频控）→
     /// shell screencap → 录屏；前级不可用自动落到下一级，默认）；1=录屏（MediaProjection，需授权，回退无障碍）；
-    /// 2=无障碍截屏（仅此来源）；3~7=单选通道（仅主屏镜像/仅H.264帧流/仅screencap/仅隐藏API直取，失败不回退）。
+    /// 2=无障碍截屏（仅此来源，原始实现）；3~6=单选通道（仅主屏镜像/仅H.264帧流/仅screencap/
+    /// 仅隐藏API直取，失败不回退）；7=无障碍1（预截巡逻版：后台每秒预截填缓存，取图命中 ~0ms）。
     public final static SettingSave<Integer> VD_MAIN_SHOT_MODE = new SettingSave<>("VD_MAIN_SHOT_MODE", 0);
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);

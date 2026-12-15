@@ -1159,6 +1159,120 @@ public class MainAccessibilityService extends AccessibilityService {
         }
     }
 
+    // ===== 无障碍1（预截巡逻版，模式 7）：后台每秒预截填缓存，取图命中 ≤1.5s 新鲜帧，等效 ~0ms =====
+
+    private static android.os.Handler patrolHandler;
+    private static boolean patrolScheduled = false;
+    /** 巡逻间隔：1 秒（贴着系统频控节奏，若被频控跳过则本次保留旧缓存，无害）。 */
+    private static final long PATROL_INTERVAL_MS = 1000L;
+    /** 取图命中判定：缓存龄 < 1.5s 视为新鲜（巡逻 1s 一拍，最旧也只旧 1 拍多一点）。 */
+    private static final long PATROL_FRESH_MS = 1500L;
+    /** 巡逻预截最近一次结果（诊断用）。 */
+    public static volatile long lastPatrolAt = 0L;
+
+    /** 后台异步预截：不阻塞、不抛错，成功即更新共享缓存（replaceScreenShot）。 */
+    private void takeScreenshotAsync() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        try {
+            takeScreenshot(0, ThreadUtil.getExecutorService(), new TakeScreenshotCallback() {
+                @Override
+                public void onSuccess(@NonNull ScreenshotResult result) {
+                    try (HardwareBuffer hb = result.getHardwareBuffer()) {
+                        Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                        if (bitmap != null) {
+                            // mutable=false 比 true 拷贝快（无需可写分配），缓存位图只读使用
+                            Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                            bitmap.recycle();
+                            replaceScreenShot(copy);
+                            lastPatrolAt = SystemClock.elapsedRealtime();
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                @Override
+                public void onFailure(int errorCode) {
+                    // 频控/失败：保留旧缓存即可，巡逻下一拍再试
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private synchronized void ensureShotPatrol() {
+        if (patrolHandler == null) {
+            android.os.HandlerThread ht = new android.os.HandlerThread("shot-patrol");
+            ht.start();
+            patrolHandler = new android.os.Handler(ht.getLooper());
+        }
+        if (!patrolScheduled) {
+            patrolScheduled = true;
+            patrolHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    // 模式切走后巡逻自动停（不占系统频控资源）
+                    if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get() != 7) {
+                        patrolScheduled = false;
+                        return;
+                    }
+                    takeScreenshotAsync();
+                    if (patrolHandler != null) patrolHandler.postDelayed(this, PATROL_INTERVAL_MS);
+                }
+            });
+        }
+    }
+
+    /**
+     * 无障碍1（预截巡逻版）：巡逻每秒预截，取图直接命中新鲜缓存（~0ms）；
+     * 缓存缺失/过期（巡逻刚启动）时做一次带超时保护的阻塞截屏兜底。
+     * 与旧 getScreenShotByAccessibility 的区别：① 巡逻预消频控（命中 ~0ms）；
+     * ② 2.5s 超时保护（旧实现 join() 无超时，回调丢失会永久阻塞调用线程）。
+     */
+    public Bitmap getScreenShotByAccessibilityV1() {
+        ensureShotPatrol();
+        Bitmap cached = getCachedScreenShot();
+        if (cached != null && !cached.isRecycled()
+                && SystemClock.elapsedRealtime() - screenShotAt < PATROL_FRESH_MS) {
+            return cached;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return getScreenShotByCapture();
+        java.util.concurrent.CompletableFuture<Bitmap> future = new java.util.concurrent.CompletableFuture<>();
+        TakeScreenshotCallback callback = new TakeScreenshotCallback() {
+            @Override
+            public void onSuccess(@NonNull ScreenshotResult result) {
+                try (HardwareBuffer hb = result.getHardwareBuffer()) {
+                    Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                    if (bitmap != null) {
+                        Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                        bitmap.recycle();
+                        replaceScreenShot(copy);
+                        future.complete(copy);
+                    } else {
+                        future.complete(getCachedScreenShot());
+                    }
+                } catch (Exception e) {
+                    future.complete(getCachedScreenShot());
+                }
+            }
+
+            @Override
+            public void onFailure(int errorCode) {
+                future.complete(getCachedScreenShot());
+            }
+        };
+        try {
+            takeScreenshot(0, ThreadUtil.getExecutorService(), callback);
+        } catch (RejectedExecutionException e) {
+            return getCachedScreenShot();
+        }
+        // 超时保护：到点未回调则以缓存完成（complete 对已完成 future 是 no-op）
+        android.os.Handler h = patrolHandler;
+        if (h != null) {
+            h.postDelayed(() -> future.complete(getCachedScreenShot()), 2500L);
+        }
+        return future.join();
+    }
+
     public Bitmap tryGetScreenShot() {
         // 截图跟随任务目标屏：副屏画面取镜像会话的最近一帧。
         // 设置了目标屏就不再回退主屏——拿主屏画面做图像匹配会匹配到相似内容并错误点击，
@@ -1237,6 +1351,16 @@ public class MainAccessibilityService extends AccessibilityService {
                     }
                     lastShotFallback = "隐藏API单选未命中（需 Shizuku 激活）";
                     return null;
+                }
+                case 7: { // 仅无障碍1（预截巡逻版）：后台每秒预截，取图命中新鲜缓存 ~0ms
+                    Bitmap shot = getScreenShotByAccessibilityV1();
+                    if (shot != null && !shot.isRecycled()) {
+                        lastShotSource = "无障碍1";
+                        lastShotFallback = "";
+                    } else {
+                        lastShotFallback = "无障碍1单选未命中（无缓存且系统截屏失败）";
+                    }
+                    return shot;
                 }
                 default:
                     break;
