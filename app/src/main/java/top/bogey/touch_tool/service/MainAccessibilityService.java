@@ -1184,8 +1184,16 @@ public class MainAccessibilityService extends AccessibilityService {
             }
         }
         // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
-        if (mode != 2 && isCaptureEnabled()) {
-            return getScreenShotByCapture();
+        if (mode != 2) {
+            if (isCaptureEnabled()) {
+                return getScreenShotByCapture();
+            }
+            // 录屏模式未授权：补弹一次授权（下次取图生效），本次先回退无障碍截屏
+            if (mode == 1) {
+                startCapture(result -> {
+                    if (!result) top.bogey.touch_tool.utils.AppLog.add("截图", "录屏授权", "用户拒绝，已回退无障碍截屏");
+                });
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

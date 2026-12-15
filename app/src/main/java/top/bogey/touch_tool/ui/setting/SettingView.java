@@ -468,7 +468,18 @@ public class SettingView extends Fragment {
                     .setTitle("主屏截图模式")
                     .setSingleChoiceItems(modes, current, (d, which) -> {
                         SettingSaver.VD_MAIN_SHOT_MODE.set(which);
-                        if (which != 0) top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+                        if (which != 0) {
+                            top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+                        }
+                        // 切到录屏模式时主动弹 MediaProjection 授权（此前授权入口只有工具页/任务动作）
+                        if (which == 1) {
+                            MainAccessibilityService service = MainApplication.getInstance().getService();
+                            if (service != null && service.isEnabled() && !service.isCaptureEnabled()) {
+                                service.startCapture(result -> Toast.makeText(requireContext(),
+                                        result ? "录屏授权成功" : "未授权录屏，截图将走无障碍截屏",
+                                        Toast.LENGTH_SHORT).show());
+                            }
+                        }
                         refreshMainShotMode();
                         Toast.makeText(requireContext(), "已切换：" + mainShotModeLabel(which), Toast.LENGTH_SHORT).show();
                         d.dismiss();
