@@ -664,7 +664,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：✅ 正常，全程 ").append(costH).append("ms，")
                         .append(hid.getWidth()).append("x").append(hid.getHeight()).append("\n");
             } else {
-                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：❌ 不可用（").append(costH).append("ms，此 ROM 可能移除了该隐藏接口）\n");
+                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：❌ 不可用（").append(costH)
+                        .append("ms），失败原因见运行日志（captureScreenHidden 开头条目）\n");
             }
             long tCap = android.os.SystemClock.elapsedRealtime();
             android.graphics.Bitmap cap = svc.getScreenShotByShellCap();

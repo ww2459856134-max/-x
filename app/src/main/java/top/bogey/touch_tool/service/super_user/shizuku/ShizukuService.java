@@ -233,26 +233,46 @@ public class ShizukuService extends IShizukuService.Stub {
      */
     @Override
     public android.graphics.Bitmap captureScreenHidden() {
-        // 1) Android 12+：android.window.ScreenCapture.captureDisplay(DisplayCaptureArgs)
+        // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——Args 构造器
+        // 包级私有，必须走其 Builder（Builder 同为隐藏类，用 HiddenApiBypass 实例化）
         try {
             Class<?> sc = Class.forName("android.window.ScreenCapture");
             Class<?> argsClass = null;
             for (Class<?> c : sc.getDeclaredClasses()) {
-                if ("android.window.ScreenCapture$DisplayCaptureArgs".equals(c.getName())) argsClass = c;
+                if (c.getSimpleName().equals("DisplayCaptureArgs")) argsClass = c;
             }
             if (argsClass != null) {
-                Object builder = argsClass.getDeclaredConstructor().newInstance();
-                Object args = builder.getClass().getMethod("build").invoke(builder);
-                Object buffer = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                        sc, null, "captureDisplay", args);
-                if (buffer != null) {
-                    android.graphics.Bitmap b = (android.graphics.Bitmap)
-                            buffer.getClass().getMethod("asBitmap").invoke(buffer);
-                    if (b != null) return b;
+                Class<?> builderClass = null;
+                for (Class<?> c : argsClass.getDeclaredClasses()) {
+                    if (c.getSimpleName().equals("Builder")) builderClass = c;
                 }
+                if (builderClass != null) {
+                    Object builder = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(builderClass);
+                    Object args = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                            builderClass, builder, "build");
+                    Object buffer = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                            sc, null, "captureDisplay", args);
+                    if (buffer != null) {
+                        android.graphics.Bitmap b = (android.graphics.Bitmap)
+                                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                                        buffer.getClass(), buffer, "asBitmap");
+                        if (b != null) {
+                            // hardware bitmap 跨 binder 兼容性不确定，统一拷成软件位图
+                            android.graphics.Bitmap soft = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                            if (!b.isRecycled()) b.recycle();
+                            if (soft != null) return soft;
+                        }
+                    }
+                    shellLog("captureScreenHidden: captureDisplay 返回 " + buffer);
+                } else {
+                    shellLog("captureScreenHidden: 未找到 DisplayCaptureArgs.Builder");
+                }
+            } else {
+                shellLog("captureScreenHidden: 未找到 DisplayCaptureArgs 类");
             }
         } catch (Throwable t) {
-            Log.w(TAG, "ScreenCapture.captureDisplay 不可用：" + t);
+            shellLog("captureScreenHidden(12+): " + t);
+            Log.w(TAG, "ScreenCapture.captureDisplay 不可用", t);
         }
         // 2) Android 10/11：SurfaceControl.screenshot(Rect, int, int, int rotation)
         try {
@@ -262,7 +282,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     new android.graphics.Rect(), 0, 0, android.view.Surface.ROTATION_0);
             if (b != null) return b;
         } catch (Throwable t) {
-            Log.w(TAG, "SurfaceControl.screenshot(Rect,int,int,int) 不可用：" + t);
+            shellLog("captureScreenHidden(Rect,3int): " + t);
         }
         // 3) Android 9/10 旧签名
         try {
@@ -273,7 +293,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     new android.graphics.Rect(), 0, 0, 0, 0, true, android.view.Surface.ROTATION_0);
             if (b != null) return b;
         } catch (Throwable t) {
-            Log.w(TAG, "SurfaceControl.screenshot(旧签名) 不可用：" + t);
+            shellLog("captureScreenHidden(旧签名): " + t);
         }
         return null;
     }
