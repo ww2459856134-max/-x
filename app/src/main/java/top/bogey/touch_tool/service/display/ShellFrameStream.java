@@ -62,6 +62,10 @@ public class ShellFrameStream {
     private static volatile int restartCount = 0;             // 重启计数（诊断+循环保护）
     private static volatile long firstRestartTs = 0;
     private static volatile long sessionGen = 0;             // 会话代际：旧读流线程凭此识别自己已被替代，不再触发重启
+    private static volatile int statInDrops = 0;             // input buffer 拿不到而保留待重试的次数（诊断）
+    private static volatile int lastAuSize = 0;              // 最近一次尝试喂入 AU 的字节数（诊断）
+    private static String[] softDecoderNames;                // 设备上全部软件 AVC 解码器（软解链）
+    private static volatile int softDecoderIdx = 0;          // 当前用的第几个软解
 
     public static boolean isRunning() {
         return running;
@@ -178,6 +182,11 @@ public class ShellFrameStream {
             return false;
         }
         sessionGen++; // 新一代会话：旧读流线程对比代际号后自行退出，不会误杀新会话
+        // 每代重置统计，诊断行只反映当前一代（否则重启后 AU 计数跨代累计会误读）
+        statBytes = statNal = statAu = statOut = 0;
+        statInDrops = 0;
+        lastAuSize = 0;
+        probeTypes = "";
         feedThread = new Thread(ShellFrameStream::feedLoop, "h264-feed");
         feedThread.setDaemon(true);
         feedThread.start();
@@ -308,28 +317,33 @@ public class ShellFrameStream {
     }
 
     private static void flushAu(ByteArrayOutputStream pendingAu, MediaCodec.BufferInfo info) {
+        if (pendingAu.size() < 4 || decoder == null) return;
         byte[] au = pendingAu.toByteArray();
-        pendingAu.reset();
-        if (au.length < 4 || decoder == null) return;
+        lastAuSize = au.length;
         try {
-            // 拿不到 input buffer 时重试，避免 SPS/PPS/IDR 被丢导致黑屏到下一个 I 帧
+            // 软解较慢，多等几轮；拿不到 input buffer 时保留 pendingAu 下次重试——
+            // 绝不能先清空再发现没队成功（曾把 AU 静默丢掉，流缺参考帧后解码器永远不出帧）
             int idx = -1;
-            for (int i = 0; i < 3 && idx < 0; i++) idx = decoder.dequeueInputBuffer(10_000);
-            if (idx >= 0) {
-                ByteBuffer in = decoder.getInputBuffer(idx);
-                if (in != null) {
-                    in.clear();
-                    in.put(au);
-                    ptsUs += 16_666; // 递增时间戳，全 0 的 pts 部分解码器拒绝出帧
-                    decoder.queueInputBuffer(idx, 0, au.length, ptsUs, 0);
-                    statAu++;
-                }
+            int waits = softwareMode ? 4 : 3;
+            int timeout = softwareMode ? 25_000 : 10_000;
+            for (int i = 0; i < waits && idx < 0; i++) idx = decoder.dequeueInputBuffer(timeout);
+            ByteBuffer in = idx >= 0 ? decoder.getInputBuffer(idx) : null;
+            if (idx < 0 || in == null || in.capacity() < au.length) {
+                statInDrops++;
+                return; // pendingAu 保留，下个 AU 边界连着新 NAL 一起重试
             }
+            in.clear();
+            in.put(au);
+            ptsUs += 16_666; // 递增时间戳，全 0 的 pts 部分解码器拒绝出帧
+            decoder.queueInputBuffer(idx, 0, au.length, ptsUs, 0);
+            pendingAu.reset(); // 仅在成功入队后才清空
+            statAu++;
             // 硬件解码器无 Surface 也无输出（喂 20 个 AU 含 IDR 仍 0）：切软件解码器。
             // 软解必须从流首 IDR 开始——screenrecord 只在流头发关键帧，中途切入只能拿到
             // 参考帧已丢失的 P 帧，永远不出帧，所以切完必须重启取流
             if (surfacelessMode && !softwareMode && statAu >= 20 && statOut == 0) {
                 softwareMode = true;
+                softDecoderIdx = 0;
                 releaseDecoder();
                 long myGen = sessionGen;
                 feedStage = "硬解无输出，切软件解码器并重启取流（AU " + statAu + "）";
@@ -337,8 +351,19 @@ public class ShellFrameStream {
                 if (frameHandler != null) frameHandler.post(() -> restartSession(myGen));
                 return;
             }
-            // Surface 直渲喂了 6 个 AU 仍 0 输出：就地切无 Surface 模式（不重启进程，
-            // 避免 MIUI screenrecord 单实例秒退），等流内下一个 IDR 关键帧即出帧
+            // 软解从流首 IDR 喂了 30 个 AU 仍 0 输出：换下一个软件解码器再重启（c2 → OMX.google）
+            if (softwareMode && softDecoderNames != null && softDecoderIdx < softDecoderNames.length - 1
+                    && statAu >= 30 && statOut == 0) {
+                softDecoderIdx++;
+                releaseDecoder();
+                long myGen = sessionGen;
+                feedStage = "软解无输出，换 " + softDecoderNames[softDecoderIdx] + " 重启取流（AU " + statAu + "）";
+                top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "换软解", softDecoderNames[softDecoderIdx]);
+                if (frameHandler != null) frameHandler.post(() -> restartSession(myGen));
+                return;
+            }
+            // Surface 直渲喂了 6 个 AU 仍 0 输出：就地切无 Surface 模式（不重启进程），
+            // 等流内下一个 IDR 关键帧即出帧
             if (!surfacelessMode && statAu >= 6 && statOut == 0) {
                 surfaceBroken = true;
                 surfacelessMode = true;
@@ -353,7 +378,17 @@ public class ShellFrameStream {
                 }
                 feedStage = "Surface 无输出，已切无 Surface 模式，等下一关键帧（AU " + statAu + "）";
             }
-            // 排水输出
+        } catch (Throwable t) {
+            // 不再静默吞掉：记录到探针，异常会解释为什么不出帧
+            feedStage = "喂入异常: " + t + "（AU " + statAu + "/输出 " + statOut + "/丢入 " + statInDrops + "）";
+        }
+        drainOutput(info);
+    }
+
+    /** 排水解码输出（无 Surface 转 YUV 位图，有 Surface 直渲）；每次喂入后都要跑。 */
+    private static void drainOutput(MediaCodec.BufferInfo info) {
+        if (decoder == null) return;
+        try {
             while (true) {
                 int o = decoder.dequeueOutputBuffer(info, 0);
                 if (o == -2) { // INFO_OUTPUT_FORMAT_CHANGED
@@ -365,6 +400,7 @@ public class ShellFrameStream {
                     }
                     continue;
                 }
+                if (o == -3) continue; // INFO_OUTPUT_BUFFERS_CHANGED：直接重试
                 if (o < 0) break;
                 if (surfacelessMode) {
                     // 无 Surface：getOutputImage 拿 YUV 裸帧，限频转 Bitmap 进缓存
@@ -392,8 +428,7 @@ public class ShellFrameStream {
                 statOut++;
             }
         } catch (Throwable t) {
-            // 不再静默吞掉：记录到探针，异常会解释为什么不出帧
-            feedStage = "喂入异常: " + t + "（AU " + statAu + "/输出 " + statOut + "）";
+            feedStage = "排水异常: " + t + "（AU " + statAu + "/输出 " + statOut + "）";
         }
     }
 
@@ -407,11 +442,14 @@ public class ShellFrameStream {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         format.setByteBuffer("csd-0", ByteBuffer.wrap(lastSps));
         format.setByteBuffer("csd-1", ByteBuffer.wrap(lastPps));
+        // IDR 帧 1200x2670 可达数 MB，输入 buffer 给足，避免 put 溢出丢首帧
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(2 * 1024 * 1024, width * height));
         if (softwareMode) {
-            String name = findSoftwareDecoder();
-            if (name == null) throw new IllegalStateException("设备无软件 AVC 解码器");
-            decoderName = name;
-            decoder = MediaCodec.createByCodecName(name);
+            if (softDecoderNames == null) softDecoderNames = findSoftwareDecoders();
+            if (softDecoderNames == null || softDecoderIdx >= softDecoderNames.length)
+                throw new IllegalStateException("设备无可用软件 AVC 解码器");
+            decoderName = softDecoderNames[softDecoderIdx];
+            decoder = MediaCodec.createByCodecName(decoderName);
         } else {
             decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
             decoderName = decoder.getName();
@@ -420,19 +458,24 @@ public class ShellFrameStream {
         decoder.start();
     }
 
-    /** 找 Android 自带软件 AVC 解码器（c2.android.avc.decoder / OMX.google.h264.decoder）。 */
-    private static String findSoftwareDecoder() {
-        MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
-        for (MediaCodecInfo info : list.getCodecInfos()) {
-            if (info.isEncoder()) continue;
-            for (String type : info.getSupportedTypes()) {
-                if (MediaFormat.MIMETYPE_VIDEO_AVC.equals(type)) {
-                    String n = info.getName().toLowerCase();
-                    if (n.contains("google") || n.contains("sw") || n.startsWith("c2.android")) return info.getName();
+    /** 找设备上全部软件 AVC 解码器（c2.android.avc.decoder / OMX.google.h264.decoder 等）。 */
+    private static String[] findSoftwareDecoders() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                if (info.isEncoder()) continue;
+                for (String type : info.getSupportedTypes()) {
+                    if (MediaFormat.MIMETYPE_VIDEO_AVC.equals(type)) {
+                        String n = info.getName().toLowerCase();
+                        if (n.startsWith("c2.android") || n.startsWith("omx.google")
+                                || n.contains("google") || n.contains("sw.")) names.add(info.getName());
+                    }
                 }
             }
+        } catch (Throwable ignored) {
         }
-        return null;
+        return names.toArray(new String[0]);
     }
 
     private static void releaseDecoder() {
@@ -765,8 +808,10 @@ public class ShellFrameStream {
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
             return "H.264帧流：运行中 " + displayWidth + "x" + displayHeight + "，从未收到解码帧（" + feedStage
-                    + "｜" + probeSps + (surfacelessMode ? "｜无Surface" : "") + (softwareMode ? "｜软解" : "")
-                    + (decoderName.isEmpty() ? "" : "｜解码器 " + decoderName) + "｜重启 " + restartCount + "）";
+                    + " / 丢入 " + statInDrops + " / AU " + lastAuSize + "B，" + probeSps
+                    + (surfacelessMode ? "｜无Surface" : "") + (softwareMode ? "｜软解" : "")
+                    + (decoderName.isEmpty() ? "" : "｜解码器 " + decoderName) + "｜重启 " + restartCount
+                    + (probeTypes.isEmpty() ? "" : "｜类型 " + probeTypes) + "）";
         return "H.264帧流：运行中，编码 " + width + "x" + height + (surfacelessMode ? "（无Surface）" : "")
                 + "，缓存帧龄 " + age + "ms";
     }
