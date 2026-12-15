@@ -45,6 +45,10 @@ public class ShellFrameStream {
     private static Bitmap cache;
     private static long cacheTs = 0;
     private static long lastCopyTs = 0;
+    /** 备用副本池：闲时预 copy 好的缓存副本，回退取图直接交出去（镜像同款）。 */
+    private static Bitmap spare;
+    /** 最近一次取图耗时（ms，诊断用）。 */
+    public static volatile long lastFetchCost = 0;
     private static String lastError = "";
     // 分段探针：定位「无解码帧」卡在哪一环（读流/NAL 解析/AU 喂入/解码输出）
     private static volatile long statBytes = 0, statNal = 0, statAu = 0, statOut = 0;
@@ -195,7 +199,10 @@ public class ShellFrameStream {
     }    /** 读 stdout → Annex-B 分包 → 喂硬件解码器（Surface 直渲到 ImageReader）。 */
     private static void feedLoop() {
         long myGen = sessionGen;
-        ByteArrayOutputStream acc = new ByteArrayOutputStream(64 * 1024);
+        // 偏移量式累积缓冲：固定大缓冲 + 有效长度，原位扫描，每 chunk 只做一次残留压缩。
+        // 旧实现每收一块就 toByteArray() 全量复制——高码率下每秒几百次 12.8MB 级拷贝
+        byte[] accBuf = new byte[1024 * 1024];
+        int accLen = 0;
         ByteArrayOutputStream pendingAu = new ByteArrayOutputStream(64 * 1024);
         boolean prevVcl = false;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
@@ -216,14 +223,23 @@ public class ShellFrameStream {
                             sb.append(String.format("%02X", chunk[i]));
                         probeHead = sb.toString();
                     }
-                    acc.write(chunk, 0, n);
-                    byte[] data = acc.toByteArray();
+                    if (accLen + n > accBuf.length) { // IDR 巨帧兜底扩容
+                        byte[] bigger = new byte[Math.max(accBuf.length * 2, accLen + n)];
+                        System.arraycopy(accBuf, 0, bigger, 0, accLen);
+                        accBuf = bigger;
+                    }
+                    System.arraycopy(chunk, 0, accBuf, accLen, n);
+                    accLen += n;
                     int pos = 0;
                     while (true) {
-                        int sc = findStartCode(data, pos);
+                        int sc = findStartCode(accBuf, pos, accLen);
                         if (sc < 0) break;
-                        int nalStart = sc + (data[sc + 2] == 1 ? 3 : 4);
-                        int next = findStartCode(data, nalStart);
+                        int nalStart = sc + (accBuf[sc + 2] == 1 ? 3 : 4);
+                        if (nalStart >= accLen) { // NAL 头都还没收全
+                            pos = sc;
+                            break;
+                        }
+                        int next = findStartCode(accBuf, nalStart, accLen);
                         if (next < 0) {
                             // NAL 跨 chunk 未收完：保留从起始码起的字节等下一块，
                             // 绝不能把残缺 NAL 当完整的喂给解码器（会把流打烂）
@@ -231,33 +247,38 @@ public class ShellFrameStream {
                             break;
                         }
                         int nalEnd = next;
-                        byte[] nal = new byte[nalEnd - nalStart];
-                        System.arraycopy(data, nalStart, nal, 0, nal.length);
-                        int type = nal[0] & 0x1F;
+                        int nalLen = nalEnd - nalStart;
+                        int type = accBuf[nalStart] & 0x1F;
                         statNal++;
                         if (probeTypes.split(",").length <= 12) probeTypes = probeTypes + type + ",";
                         // 抓第一组 SPS/PPS：解析真实尺寸，作为 csd 注入解码器
-                        if (type == 7 && sps == null) sps = nal;
-                        if (type == 8 && pps == null && sps != null) pps = nal;
-        if (sps != null && pps != null && decoder == null && running) {
-            lastSps = sps;
-            lastPps = pps;
-            // 统一无 Surface 解码：不走 ImageReader（MIUI 上硬解渲进 RGBA ImageReader
-            // 曾静默不出帧、时好时坏），直接从解码器取 YUV 转 Bitmap，链路确定可探针
-            surfacelessMode = true;
-            int[] size = parseSpsSize(sps);
-            if (size != null) {
-                width = size[0];
-                height = size[1];
-                probeSps = "SPS " + width + "x" + height;
-            } else { // 解析失败按屏幕尺寸兜底
-                width = displayWidth;
-                height = displayHeight;
-                probeSps = "SPS 解析失败，按屏幕尺寸";
-            }
-            try {
-                createDecoder(sps, pps);
-            } catch (Throwable t) {
+                        if (type == 7 && sps == null) {
+                            sps = new byte[nalLen];
+                            System.arraycopy(accBuf, nalStart, sps, 0, nalLen);
+                        }
+                        if (type == 8 && pps == null && sps != null) {
+                            pps = new byte[nalLen];
+                            System.arraycopy(accBuf, nalStart, pps, 0, nalLen);
+                        }
+                        if (sps != null && pps != null && decoder == null && running) {
+                            lastSps = sps;
+                            lastPps = pps;
+                            // 统一无 Surface 解码：不走 ImageReader（MIUI 上硬解渲进 RGBA ImageReader
+                            // 曾静默不出帧、时好时坏），直接从解码器取 YUV 转 Bitmap，链路确定可探针
+                            surfacelessMode = true;
+                            int[] size = parseSpsSize(sps);
+                            if (size != null) {
+                                width = size[0];
+                                height = size[1];
+                                probeSps = "SPS " + width + "x" + height;
+                            } else { // 解析失败按屏幕尺寸兜底
+                                width = displayWidth;
+                                height = displayHeight;
+                                probeSps = "SPS 解析失败，按屏幕尺寸";
+                            }
+                            try {
+                                createDecoder(sps, pps);
+                            } catch (Throwable t) {
                                 if (running) {
                                     lastError = "解码器创建失败: " + t;
                                     bannedForSession = true;
@@ -270,27 +291,25 @@ public class ShellFrameStream {
                         if (type == 7) { // SPS：新帧边界
                             flushAu(pendingAu, info);
                             prevVcl = false;
-                            pendingAu.write(data, sc, nalEnd - sc);
+                            pendingAu.write(accBuf, sc, nalEnd - sc);
                         } else if (type == 8 || type == 6) { // PPS/SEI：跟随当前 AU
-                            pendingAu.write(data, sc, nalEnd - sc);
+                            pendingAu.write(accBuf, sc, nalEnd - sc);
                         } else if (type >= 1 && type <= 5) { // VCL
                             if (prevVcl) flushAu(pendingAu, info);
                             prevVcl = true;
-                            pendingAu.write(data, sc, nalEnd - sc);
+                            pendingAu.write(accBuf, sc, nalEnd - sc);
                         } else if (type == 9) { // AUD：帧边界
                             flushAu(pendingAu, info);
                             prevVcl = false;
-                            pendingAu.write(data, sc, nalEnd - sc);
+                            pendingAu.write(accBuf, sc, nalEnd - sc);
                         } else {
-                            pendingAu.write(data, sc, nalEnd - sc);
+                            pendingAu.write(accBuf, sc, nalEnd - sc);
                         }
                         pos = nalEnd;
                     }
-                    if (pos > 0) {
-                        byte[] rest = new byte[data.length - pos];
-                        System.arraycopy(data, pos, rest, 0, rest.length);
-                        acc.reset();
-                        acc.write(rest, 0, rest.length);
+                    if (pos > 0) { // 一次压缩残留，替代旧实现的整段复制
+                        System.arraycopy(accBuf, pos, accBuf, 0, accLen - pos);
+                        accLen -= pos;
                     }
                     feedStage = "读流 " + (statBytes / 1024) + "KB / NAL " + statNal + " / AU " + statAu + " / 解码输出 " + statOut
                             + (probeSps.isEmpty() ? "" : "，" + probeSps);
@@ -588,6 +607,8 @@ public class ShellFrameStream {
 
     /** 任务取图入口：优先同步 acquire 最新帧，否则回退缓存。 */
     public static Bitmap getLatestMainFrame() {
+        long t0 = SystemClock.elapsedRealtime();
+        Bitmap result = null;
         if (!running) return null;
         if (reader != null) {
             try {
@@ -598,6 +619,7 @@ public class ShellFrameStream {
                     if (fresh != null) {
                         // 新帧直接返回、不进缓存：调用方（replaceScreenShot 链）会 recycle，
                         // 若与缓存同对象会污染缓存（镜像通道同款修复）
+                        lastFetchCost = SystemClock.elapsedRealtime() - t0;
                         return fresh;
                     }
                 }
@@ -608,10 +630,33 @@ public class ShellFrameStream {
             // 只要流在跑，缓存就是最近一次解码帧，直接可用（副本防外部 recycle 污染）：
             // MIUI screenrecord 静止画面出帧稀疏、重启取流也会清缓存，按帧龄判断会误回退
             if (cache != null && !cache.isRecycled()) {
-                return cache.copy(Bitmap.Config.ARGB_8888, false);
+                if (spare != null && !spare.isRecycled()) {
+                    result = spare;
+                    spare = null;
+                } else {
+                    result = cache.copy(Bitmap.Config.ARGB_8888, false);
+                }
+                refillSpare();
             }
         }
-        return null;
+        lastFetchCost = SystemClock.elapsedRealtime() - t0;
+        return result;
+    }
+
+    /** 闲时预 copy 备用副本：不占取图线程，取走一份立刻补货（镜像同款）。 */
+    private static void refillSpare() {
+        Handler h = frameHandler;
+        if (h == null) return;
+        h.post(() -> {
+            synchronized (frameLock) {
+                if (spare == null && cache != null && !cache.isRecycled()) {
+                    try {
+                        spare = cache.copy(Bitmap.Config.ARGB_8888, false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
     }
 
     /** YUV bulk 缓冲（复用，避免每帧分配 4MB+ 数组）。 */
@@ -662,10 +707,10 @@ public class ShellFrameStream {
         }
     }
 
-    /** 找 Annex-B 起始码（0,0,0,1 或 0,0,1），返回起始码首字节下标，没有返回 -1。 */
-    private static int findStartCode(byte[] data, int from) {
+    /** 找 Annex-B 起始码（0,0,0,1 或 0,0,1），返回起始码首字节下标，没有返回 -1。len 为有效数据长度。 */
+    private static int findStartCode(byte[] data, int from, int len) {
         // 从 0 起扫：流最开头的 00000001，其 000001 模式在 i=1，从 2 起扫会漏掉首个 SPS
-        for (int i = Math.max(from, 0); i < data.length - 2; i++) {
+        for (int i = Math.max(from, 0); i < len - 2; i++) {
             if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) {
                 if (i > 0 && data[i - 1] == 0) return i - 1;
                 return i;
@@ -822,6 +867,7 @@ public class ShellFrameStream {
         synchronized (frameLock) {
             cache = null;
             cacheTs = 0;
+            spare = null;
         }
     }
 
