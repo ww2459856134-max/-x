@@ -628,7 +628,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             StringBuilder sb = new StringBuilder();
             sb.append("—— 截图诊断（当前模式：").append(modeNames[mode]).append("）——\n\n");
 
-            // 0) 主屏镜像（DisplayManager 通道）
+            // 0) 主屏镜像（DisplayManager 通道）：诊断时清掉会话黑名单重新实测
+            top.bogey.touch_tool.service.display.MainScreenMirror.resetBanForDiag();
             String mErr = top.bogey.touch_tool.service.display.MainScreenMirror.start();
             if (mErr == null) {
                 android.graphics.Bitmap mB = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
@@ -645,7 +646,9 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                             .append("（2.5 秒后仍无帧会自动停机回退）\n");
                 }
             } else {
-                sb.append("⓪ 主屏镜像（DisplayManager）：❌ 建屏失败：").append(mErr).append("\n");
+                sb.append("⓪ 主屏镜像（DisplayManager）：❌ ").append(mErr)
+                        .append(top.bogey.touch_tool.service.display.MainScreenMirror.isBannedForSession()
+                                ? "（已加入本会话黑名单，取图不再尝试镜像）" : "").append("\n");
             }
             top.bogey.touch_tool.service.display.MainScreenMirror.stop();
 

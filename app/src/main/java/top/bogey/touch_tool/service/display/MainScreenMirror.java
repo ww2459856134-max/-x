@@ -35,6 +35,21 @@ public class MainScreenMirror {
     private static long cacheTs = 0;
     private static long lastCopyTs = 0;
     private static String lastError = "";
+    /**
+     * 会话级黑名单：无帧看门狗触发过一次即判定本 ROM 不给 shell 虚拟屏合成内容，
+     * 之后取图直接跳过镜像（不再反复建屏白等），进程重启才重置。
+     */
+    private static volatile boolean bannedForSession = false;
+
+    /** 仅供截图诊断重测用：清掉黑名单与错误，恢复可尝试状态。 */
+    public static synchronized void resetBanForDiag() {
+        bannedForSession = false;
+        lastError = "";
+    }
+
+    public static boolean isBannedForSession() {
+        return bannedForSession;
+    }
 
     public static boolean isRunning() {
         return running;
@@ -47,6 +62,10 @@ public class MainScreenMirror {
     /** 幂等启动：已在跑直接成功。返回 null 成功，否则错误描述。 */
     public static synchronized String start() {
         if (running) return null;
+        if (bannedForSession) {
+            lastError = "本会话已判定不可用（无帧停机过）";
+            return lastError;
+        }
         if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) {
             lastError = "Shizuku 不可用";
             return lastError;
@@ -89,7 +108,8 @@ public class MainScreenMirror {
             frameHandler.postDelayed(() -> {
                 if (running && cacheTs == 0) {
                     lastError = "建屏成功但 SurfaceFlinger 未合成帧（ROM 限制）";
-                    top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "无帧停机", lastError);
+                    bannedForSession = true;
+                    top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "无帧停机", lastError + "，本会话不再尝试");
                     stop();
                 }
             }, 2500L);
