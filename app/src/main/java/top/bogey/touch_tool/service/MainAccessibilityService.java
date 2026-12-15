@@ -1237,17 +1237,6 @@ public class MainAccessibilityService extends AccessibilityService {
                     lastShotFallback = "隐藏API单选未命中（需 Shizuku 激活）";
                     return null;
                 }
-                case 6: { // 仅录屏
-                    if (isCaptureEnabled()) {
-                        lastShotSource = "录屏";
-                        return getScreenShotByCapture();
-                    }
-                    startCapture(result -> {
-                        if (!result) top.bogey.touch_tool.utils.AppLog.add("截图", "录屏授权", "用户拒绝，本次无可用截图");
-                    });
-                    lastShotFallback = "录屏单选未授权";
-                    return null;
-                }
                 default:
                     break;
             }
