@@ -41,6 +41,11 @@ public class MainScreenMirror {
      */
     private static volatile boolean bannedForSession = false;
 
+    /** 建屏失败/无帧后调用：本会话不再尝试镜像。 */
+    public static synchronized void banForSession() {
+        bannedForSession = true;
+    }
+
     /** 仅供截图诊断重测用：清掉黑名单与错误，恢复可尝试状态。 */
     public static synchronized void resetBanForDiag() {
         bannedForSession = false;
@@ -63,7 +68,7 @@ public class MainScreenMirror {
     public static synchronized String start() {
         if (running) return null;
         if (bannedForSession) {
-            lastError = "本会话已判定不可用（无帧停机过）";
+            lastError = "本会话已判定不可用（无帧停机/建屏失败过）";
             return lastError;
         }
         if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) {

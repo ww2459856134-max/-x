@@ -652,7 +652,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             }
             top.bogey.touch_tool.service.display.MainScreenMirror.stop();
 
-            // 1) 隐藏 API 直取 + shell 截屏（screencap）
+            // 1) 隐藏 API 直取 + shell 截屏（screencap）：诊断重置缓存强制实测
+            top.bogey.touch_tool.service.MainAccessibilityService.hiddenCaptureOk = null;
             long t0 = android.os.SystemClock.elapsedRealtime();
             android.graphics.Bitmap hid = null;
             if (top.bogey.touch_tool.service.super_user.SuperUser.getInstance()

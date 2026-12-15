@@ -1190,6 +1190,9 @@ public class MainAccessibilityService extends AccessibilityService {
                     lastShotSource = "主屏镜像";
                     return mirrored;
                 }
+            } else {
+                // 建屏失败（ROM 拒绝 shell 虚拟屏）：本会话不再反复尝试
+                top.bogey.touch_tool.service.display.MainScreenMirror.banForSession();
             }
             long t0 = SystemClock.elapsedRealtime();
             Bitmap shot = getScreenShotByAccessibility();
