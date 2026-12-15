@@ -32,7 +32,7 @@ public class ShellFrameStream {
     private static HandlerThread frameThread;
     private static Handler frameHandler;
     private static MediaCodec decoder;
-    private static java.lang.Process process;
+    private static InputStream streamIn;
     private static Thread feedThread;
     private static final Object frameLock = new Object();
     private static Bitmap cache;
@@ -123,13 +123,25 @@ public class ShellFrameStream {
     /** 拉起 screenrecord 进程并启动解码喂流线程。 */
     private static boolean launch() {
         String[] cmd = new String[]{"screenrecord", "--output-format=h264", "--time-limit", "180", "-"};
-        process = top.bogey.touch_tool.utils.ShellScreencap.spawn(cmd);
-        if (process == null) {
-            lastError = "拉起 screenrecord 失败: " + top.bogey.touch_tool.utils.ShellScreencap.lastSpawnError;
+        if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) {
+            lastError = "Shizuku 不可用";
             return false;
         }
-        if (process == null) {
-            lastError = "screenrecord 进程为空";
+        ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
+        android.os.ParcelFileDescriptor pfd = su.startProcessStream(cmd);
+        if (pfd == null) {
+            lastError = "拉起 screenrecord 失败: " + su.lastProcError;
+            return false;
+        }
+        try {
+            streamIn = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);
+        } catch (Throwable t) {
+            lastError = "管道包装失败: " + t;
+            su.stopProcessStream();
+            return false;
+        }
+        if (streamIn == null) {
+            lastError = "screenrecord 流为空";
             return false;
         }
         feedThread = new Thread(ShellFrameStream::feedLoop, "h264-feed");
@@ -145,7 +157,7 @@ public class ShellFrameStream {
         boolean prevVcl = false;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] chunk = new byte[16384];
-        try (InputStream in = process.getInputStream()) {
+        try (InputStream in = streamIn) {
             createDecoder();
             int n;
             boolean eof = false;
@@ -256,10 +268,7 @@ public class ShellFrameStream {
     private static synchronized void restartSession() {
         if (!running) return;
         releaseDecoder();
-        if (process != null) {
-            process.destroy();
-            process = null;
-        }
+
         synchronized (frameLock) {
             cache = null;
             cacheTs = 0;
@@ -353,11 +362,10 @@ public class ShellFrameStream {
     }
 
     public static synchronized void stop() {
-        if (!running && process == null && decoder == null) return;
+        if (!running && streamIn == null && decoder == null) return;
         running = false;
-        if (process != null) {
-            process.destroy();
-            process = null;
+        if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
+            ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream();
         }
         cleanup();
         top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "停止", "");

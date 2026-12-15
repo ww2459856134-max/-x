@@ -288,6 +288,34 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    public String lastProcError = "";
+
+    /** 在 shell uid 服务进程内拉起命令，返回 stdout 管道（服务进程天生 shell 权限，无需 newProcess API）。 */
+    public android.os.ParcelFileDescriptor startProcessStream(String[] cmd) {
+        lastProcError = "";
+        if (shizukuService == null) {
+            lastProcError = "Shizuku 服务未连接";
+            return null;
+        }
+        try {
+            android.os.ParcelFileDescriptor pfd = shizukuService.startProcessStream(cmd);
+            if (pfd == null) lastProcError = "服务端拉起失败";
+            return pfd;
+        } catch (Throwable throwable) {
+            lastProcError = "binder: " + throwable;
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+            return null;
+        }
+    }
+
+    public void stopProcessStream() {
+        if (shizukuService == null) return;
+        try {
+            shizukuService.stopProcessStream();
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 最近一次隐藏 API 截取失败的诊断串（服务端逐签名记录）。 */
     public String getCaptureDiag() {
         String remote = "";

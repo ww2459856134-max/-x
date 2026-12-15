@@ -65,9 +65,25 @@ public class ShellScreencap {
     /** 取一帧主屏截图。失败返回 null（调用方回退 PNG/录屏/无障碍）。 */
     public static Bitmap capture() {
         if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) return null;
-        Process process = spawn(new String[]{"screencap"});
-        if (process == null) return null;
-        try (InputStream in = process.getInputStream()) {
+        Process process = null;
+        java.io.InputStream pipeIn = null;
+        if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
+            ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
+            android.os.ParcelFileDescriptor pfd = su.startProcessStream(new String[]{"screencap"});
+            if (pfd != null) {
+                try {
+                    pipeIn = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);
+                } catch (Throwable ignored) {
+                }
+            } else {
+                lastSpawnError = "管道拉起失败: " + su.lastProcError;
+            }
+        }
+        if (pipeIn == null) {
+            process = spawn(new String[]{"screencap"});
+            if (process == null) return null;
+        }
+        try (InputStream in = pipeIn != null ? pipeIn : process.getInputStream()) {
             byte[] header = readFully(in, 16);
             if (header == null) return null;
             int w = le(header, 0), h = le(header, 4), format = le(header, 8);

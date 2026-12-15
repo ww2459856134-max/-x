@@ -246,13 +246,6 @@ public class ShizukuService extends IShizukuService.Stub {
     }
 
     @Override
-    public String getCaptureDiag() {
-        String d = captureDiag;
-        captureDiag = "";
-        return d;
-    }
-
-    @Override
     public android.graphics.Bitmap captureScreenHidden() {
         captureDiag = "";
         // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——Args 构造器
@@ -349,6 +342,63 @@ public class ShizukuService extends IShizukuService.Stub {
             captureDiag = captureDiag + " | (旧) " + t;
         }
         return null;
+    }
+
+    private java.lang.Process procProcess;
+    private Thread procPump;
+    private String procDiag = "";
+
+    @Override
+    public android.os.ParcelFileDescriptor startProcessStream(String[] cmd) {
+        stopProcessStream();
+        try {
+            procProcess = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+            android.os.ParcelFileDescriptor[] pipe = android.os.ParcelFileDescriptor.createPipe();
+            java.io.InputStream in = procProcess.getInputStream();
+            java.io.OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]);
+            procPump = new Thread(() -> {
+                byte[] b = new byte[16384];
+                try {
+                    int n;
+                    while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                } catch (Throwable ignored) {
+                } finally {
+                    try { out.close(); } catch (Throwable ignored) { }
+                    try { in.close(); } catch (Throwable ignored) { }
+                }
+            }, "proc-pump");
+            procPump.setDaemon(true);
+            procPump.start();
+            procDiag = "";
+            Log.i(TAG, "startProcessStream: " + String.join(" ", cmd));
+            return pipe[0];
+        } catch (Throwable t) {
+            procDiag = String.valueOf(t);
+            Log.w(TAG, "startProcessStream 失败", t);
+            stopProcessStream();
+            return null;
+        }
+    }
+
+    @Override
+    public void stopProcessStream() {
+        if (procProcess != null) {
+            procProcess.destroy();
+            procProcess = null;
+        }
+        procPump = null;
+    }
+
+    @Override
+    public String getCaptureDiag() {
+        if (procDiag != null && !procDiag.isEmpty()) {
+            String d = procDiag;
+            procDiag = "";
+            return d;
+        }
+        String d = captureDiag;
+        captureDiag = "";
+        return d;
     }
 
     /** 取内置主屏的 SurfaceControl token（多版本签名兼容，scrcpy 同款优先走 DisplayControl）。 */

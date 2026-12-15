@@ -29,4 +29,7 @@ interface IShizukuService {
     // shell uid 持有 READ_FRAME_BUFFER，免进程启动免管道传输，screencap 同款内核路径
     android.graphics.Bitmap captureScreenHidden() = 19;
     String getCaptureDiag() = 20;
+    // 在 shell uid 服务进程内拉起命令，stdout 经管道以 ParcelFileDescriptor 跨 binder 返回
+    android.os.ParcelFileDescriptor startProcessStream(in String[] cmd) = 21;
+    void stopProcessStream() = 22;
 }
