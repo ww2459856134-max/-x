@@ -88,7 +88,8 @@ public class MainScreenMirror {
             width = Math.max(1, real.x);
             height = Math.max(1, real.y);
 
-            ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
+            // 缓冲 4 张：镜像合成节奏快（60fps）时 3 张易在取图/心跳交汇瞬间打满队列丢帧
+            ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
             ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
             String err = su.createMainMirror(width, height, newReader.getSurface());
             if (err != null) {

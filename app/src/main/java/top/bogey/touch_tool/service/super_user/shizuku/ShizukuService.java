@@ -239,6 +239,49 @@ public class ShizukuService extends IShizukuService.Stub {
                 }
             }
             mirrorDiag = "Display相关方法: " + (avail.length() == 0 ? "（无匹配）" : avail.toString());
+            // scrcpy 首选路径（wrappers/DisplayManager.java 同款）：隐藏重载
+            // DisplayManager.createVirtualDisplay(name, w, h, displayIdToMirror, surface)
+            // ——DisplayManagerService 在服务端直接镜像指定 displayId，无需手动建屏挂 Surface，
+            // 链路最短且不依赖 SurfaceControl/DisplayControl 的建屏 API（Android 15 常被删）。
+            // 隐藏重载带 displayIdToMirror 语义，与公开 API 的 AUTO_MIRROR（需 CAPTURE 权限语义）不同
+            try {
+                Context ctx = serviceContext;
+                if (ctx != null) {
+                    android.hardware.display.DisplayManager dm =
+                            (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+                    java.lang.reflect.Method hidden = null;
+                    for (java.lang.reflect.Method m : org.lsposed.hiddenapibypass.HiddenApiBypass
+                            .getDeclaredMethods(android.hardware.display.DisplayManager.class)) {
+                        Class<?>[] ps = m.getParameterTypes();
+                        if (m.getName().equals("createVirtualDisplay") && ps.length == 5
+                                && ps[0] == String.class && ps[1] == int.class && ps[2] == int.class
+                                && ps[3] == int.class && ps[4] == Surface.class) {
+                            hidden = m;
+                            break;
+                        }
+                    }
+                    if (hidden != null) {
+                        Object vd = hidden.invoke(dm, "TouchToolMainMirror", Math.max(1, width),
+                                Math.max(1, height), android.view.Display.DEFAULT_DISPLAY, surface);
+                        if (vd instanceof android.hardware.display.VirtualDisplay) {
+                            mainMirrorToken = null;
+                            mainMirrorFallbackVD = (android.hardware.display.VirtualDisplay) vd;
+                            int id = mainMirrorFallbackVD.getDisplay() != null
+                                    ? mainMirrorFallbackVD.getDisplay().getDisplayId() : -1;
+                            mirrorDiag += "｜隐藏DM镜像: 成功 displayId=" + id;
+                            Log.i(TAG, "主屏镜像已建立（隐藏 DisplayManager 直镜像）displayId=" + id);
+                            return Math.max(1, id);
+                        }
+                        mirrorDiag += "｜隐藏DM镜像: 返回非 VirtualDisplay";
+                    } else {
+                        mirrorDiag += "｜隐藏DM镜像: 无 5 参隐藏重载";
+                    }
+                } else {
+                    mirrorDiag += "｜隐藏DM镜像: 无 serviceContext";
+                }
+            } catch (Throwable t) {
+                mirrorDiag += "｜隐藏DM镜像: " + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            }
             // scrcpy 同款：SurfaceFlinger 层直建虚拟显示（screenrecord 同一通道，shell uid
             // 天然有权，不受 DisplayManager/ROM 应用层拦截），再把主屏内容挂到应用传入的 Surface
             Object token;
