@@ -42,19 +42,20 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     };
 
+    /**
+     * Shizuku UserService 显式版本号：服务端代码变更时必须 +1（Shizuku 按 version 决定
+     * 是否复用旧服务进程；用 APK versionCode 会导致装新包后旧服务一直被复用，改动不生效）。
+     * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
+     */
+    private static final int USER_SERVICE_VERSION = 2;
+
     @Keep
     public ShizukuSuperUser() {
         Context context = MainApplication.getInstance();
-        PackageManager packageManager = context.getPackageManager();
-        try {
-            PackageInfo packageInfo = packageManager.getPackageInfo(context.getPackageName(), 0);
-            ARGS = new Shizuku.UserServiceArgs(new ComponentName(context.getPackageName(), ShizukuService.class.getName()))
-                    .processNameSuffix(SHIZUKU_SUFFIX)
-                    .debuggable(!AppUtil.isRelease(context))
-                    .version(packageInfo.versionCode);
-        } catch (PackageManager.NameNotFoundException e) {
-            AppLog.e(e);
-        }
+        ARGS = new Shizuku.UserServiceArgs(new ComponentName(context.getPackageName(), ShizukuService.class.getName()))
+                .processNameSuffix(SHIZUKU_SUFFIX)
+                .debuggable(!AppUtil.isRelease(context))
+                .version(USER_SERVICE_VERSION);
     }
 
     @Override
@@ -346,7 +347,12 @@ public class ShizukuSuperUser implements ISuperUser {
                 Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
             } else {
                 int version = Shizuku.peekUserService(ARGS, USER_SERVICE_CONNECTION);
-                if (version == -1) {
+                if (version != USER_SERVICE_VERSION) {
+                    // 版本不符（旧服务进程还在跑旧代码）：解绑并强制重启服务，保证新服务端代码生效
+                    try {
+                        Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+                    } catch (Exception ignored) {
+                    }
                     Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
                 }
             }
