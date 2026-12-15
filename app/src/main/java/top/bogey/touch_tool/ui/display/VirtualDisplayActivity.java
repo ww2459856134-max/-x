@@ -631,6 +631,11 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
             if (err == null) {
                 android.graphics.Bitmap b = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                if (b == null) {
+                    // 建屏后合成首帧可能要几百 ms，等 1.2s 再试一次
+                    try { Thread.sleep(1200L); } catch (InterruptedException ignored) { }
+                    b = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                }
                 long cost = android.os.SystemClock.elapsedRealtime() - t0;
                 if (b != null) {
                     sb.append("① 主屏镜像：✅ 正常，取帧 ").append(cost).append("ms，")

@@ -84,6 +84,15 @@ public class MainScreenMirror {
             lastCopyTs = 0;
             lastError = "";
             top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动", width + "x" + height);
+            // 无帧看门狗：建屏成功但 SurfaceFlinger 一直不合成（部分 ROM 拦截 shell 虚拟屏
+            // 合成）时，2.5 秒后主动停掉并记错误，避免空跑占资源、让调用方明确回退
+            frameHandler.postDelayed(() -> {
+                if (running && cacheTs == 0) {
+                    lastError = "建屏成功但 SurfaceFlinger 未合成帧（ROM 限制）";
+                    top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "无帧停机", lastError);
+                    stop();
+                }
+            }, 2500L);
             return null;
         } catch (Throwable throwable) {
             lastError = throwable.getMessage();
@@ -201,6 +210,7 @@ public class MainScreenMirror {
 
     public static String diagSnapshot() {
         if (!running) return "主屏镜像：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
+        if (cacheTs == 0) return "主屏镜像：运行中 " + width + "x" + height + "，从未收到帧";
         long age = SystemClock.elapsedRealtime() - cacheTs;
         return "主屏镜像：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
     }

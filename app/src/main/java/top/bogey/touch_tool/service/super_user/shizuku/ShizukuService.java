@@ -200,9 +200,10 @@ public class ShizukuService extends IShizukuService.Stub {
     public int createMainMirror(int width, int height, Surface surface) {
         try {
             Class<?> sc = Class.forName("android.view.SurfaceControl");
-            // secure=true：允许镜像含 FLAG_SECURE 的图层（shell uid 允许），内容更完整
+            // secure=false：部分 ROM（实测 MIUI）对 secure 虚拟屏拒绝合成导致永远无帧，
+            // 普通 false 走 scrcpy 默认路径；FLAG_SECURE 内容本就不该被镜像
             mainMirrorToken = (IBinder) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    sc, null, "createDisplay", "TouchToolMainMirror", true);
+                    sc, null, "createDisplay", "TouchToolMainMirror", false);
             if (mainMirrorToken == null) return -1;
             // 关键：layer stack 指到主屏（0），这就是「镜像」的本体
             org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayLayerStack", mainMirrorToken, 0);
