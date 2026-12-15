@@ -273,19 +273,19 @@ public class ShellFrameStream {
                         if (type == 7) { // SPS：新帧边界
                             flushAu(pendingAu, info);
                             prevVcl = false;
-                            pendingAu.write(data, sc, nal.length);
+                            pendingAu.write(data, sc, nalEnd - sc);
                         } else if (type == 8 || type == 6) { // PPS/SEI：跟随当前 AU
-                            pendingAu.write(data, sc, nal.length);
+                            pendingAu.write(data, sc, nalEnd - sc);
                         } else if (type >= 1 && type <= 5) { // VCL
                             if (prevVcl) flushAu(pendingAu, info);
                             prevVcl = true;
-                            pendingAu.write(data, sc, nal.length);
+                            pendingAu.write(data, sc, nalEnd - sc);
                         } else if (type == 9) { // AUD：帧边界
                             flushAu(pendingAu, info);
                             prevVcl = false;
-                            pendingAu.write(data, sc, nal.length);
+                            pendingAu.write(data, sc, nalEnd - sc);
                         } else {
-                            pendingAu.write(data, sc, nal.length);
+                            pendingAu.write(data, sc, nalEnd - sc);
                         }
                         pos = nalEnd;
                     }
