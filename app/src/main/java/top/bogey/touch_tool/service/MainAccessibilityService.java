@@ -1194,6 +1194,7 @@ public class MainAccessibilityService extends AccessibilityService {
                         Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                         if (mirrored != null && !mirrored.isRecycled()) {
                             lastShotSource = "主屏镜像";
+                            lastShotFallback = "";
                             return mirrored;
                         }
                     } else {
