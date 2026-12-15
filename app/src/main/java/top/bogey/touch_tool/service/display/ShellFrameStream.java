@@ -53,7 +53,8 @@ public class ShellFrameStream {
     private static volatile boolean bannedForSession = false;
     private static long ptsUs = 0;
     private static byte[] lastSps, lastPps;
-    private static volatile boolean surfacelessMode = false; // Surface 直渲不出帧时自动切无 Surface
+    private static volatile boolean surfacelessMode = false; // 当前解码器是否无 Surface
+    private static volatile boolean surfaceBroken = false;   // Surface 直渲已判死：后续启动直接无 Surface
     private static volatile int restartCount = 0;             // 重启计数（诊断+循环保护）
     private static volatile long firstRestartTs = 0;
 
@@ -218,9 +219,10 @@ public class ShellFrameStream {
                         if (type == 7 && sps == null) sps = nal;
                         if (type == 8 && pps == null && sps != null) pps = nal;
                         if (sps != null && pps != null && decoder == null && running) {
-                            lastSps = sps;
-                            lastPps = pps;
-                            surfacelessMode = false;
+            lastSps = sps;
+            lastPps = pps;
+            // Surface 直渲曾判死则直接无 Surface 启动：流首 AU 带 IDR，立即出帧
+            surfacelessMode = surfaceBroken;
                             int[] size = parseSpsSize(sps);
                             if (reader == null) {
                                 if (size != null) {
@@ -310,9 +312,10 @@ public class ShellFrameStream {
                     statAu++;
                 }
             }
-            // Surface 直渲喂了 6 个 AU 仍 0 输出：切无 Surface 模式并重启取流，
-            // 新流首个 AU 就是 SPS+PPS+IDR，无 Surface 解码器立即出帧（免等 GOP）
+            // Surface 直渲喂了 6 个 AU 仍 0 输出：就地切无 Surface 模式（不重启进程，
+            // 避免 MIUI screenrecord 单实例秒退），等流内下一个 IDR 关键帧即出帧
             if (!surfacelessMode && statAu >= 6 && statOut == 0) {
+                surfaceBroken = true;
                 surfacelessMode = true;
                 releaseDecoder();
                 try {
@@ -323,16 +326,7 @@ public class ShellFrameStream {
                     stop();
                     return;
                 }
-                feedStage = "Surface 无输出，已切无 Surface 模式并重启取流（AU " + statAu + "）";
-                // 关旧流触发 EOF 路径自动重启（新进程 + 新解码器 + 立即 IDR）
-                if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
-                    ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream();
-                }
-                try {
-                    streamIn.close();
-                } catch (Throwable ignored) {
-                }
-                return;
+                feedStage = "Surface 无输出，已切无 Surface 模式，等下一关键帧（AU " + statAu + "）";
             }
             // 排水输出
             while (true) {

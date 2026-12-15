@@ -384,6 +384,13 @@ public class ShizukuService extends IShizukuService.Stub {
     public void stopProcessStream() {
         if (procProcess != null) {
             procProcess.destroy();
+            // 等旧实例退出，避免 screenrecord 单实例限制下新进程秒退
+            try {
+                if (!procProcess.waitFor(500L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    procProcess.destroyForcibly();
+                }
+            } catch (Throwable ignored) {
+            }
             procProcess = null;
         }
         procPump = null;
