@@ -7,6 +7,7 @@
 
 #include "native-lib.h"
 #include "logging.h"
+#include "opencv2/core/ocl.hpp"
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 
@@ -189,6 +190,51 @@ struct BestMatch {
     int x, y, w, h;
 };
 
+// GPU 加速（毫秒级识图方案 #3）：运行时基准探测 OpenCL 是否真正更快，快才启用；
+// 只用于大图匹配（粗筛/全图），小邻域、并行候选、蒙版匹配保持 CPU，避免冲突
+static bool probeGpu() {
+    try {
+        if (!cv::ocl::haveOpenCL()) return false;
+        cv::ocl::setUseOpenCL(true);
+        Mat a(256, 256, CV_8UC1), b(40, 40, CV_8UC1);
+        randu(a, Scalar::all(0), Scalar::all(255));
+        randu(b, Scalar::all(0), Scalar::all(255));
+        double t0 = (double) getTickCount();
+        UMat ua, ub, ur;
+        a.copyTo(ua);
+        b.copyTo(ub);
+        matchTemplate(ua, ub, ur, TM_CCOEFF_NORMED);
+        double gpuTime = ((double) getTickCount() - t0) / getTickFrequency();
+        double t1 = (double) getTickCount();
+        Mat mr;
+        matchTemplate(a, b, mr, TM_CCOEFF_NORMED);
+        double cpuTime = ((double) getTickCount() - t1) / getTickFrequency();
+        return gpuTime > 0 && gpuTime < cpuTime * 0.8;
+    } catch (...) {
+        cv::ocl::setUseOpenCL(false);
+        return false;
+    }
+}
+
+static void matchTemplateCore(const Mat &a, const Mat &b, const Mat &mask, Mat &result) {
+    // 函数级 static：C++11 魔法静态保证基准探测只做一次且线程安全
+    static const bool useGpu = probeGpu();
+    if (useGpu && mask.empty() && a.total() > 300000) {
+        try {
+            UMat ua, ub, ur;
+            a.copyTo(ua);
+            b.copyTo(ub);
+            matchTemplate(ua, ub, ur, TM_CCOEFF_NORMED);
+            ur.copyTo(result);
+            return;
+        } catch (...) {
+            // GPU 失败回退 CPU
+        }
+    }
+    if (!mask.empty()) matchTemplate(a, b, result, TM_CCOEFF_NORMED, mask);
+    else matchTemplate(a, b, result, TM_CCOEFF_NORMED);
+}
+
 static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, const Mat &mask = Mat()) {
     // 性能优化 #5：matchTemplate 只读输入，非 Canny 路径无需克隆——
     // 原先全图路径每次白做 12.8MB 屏幕图 memcpy；Canny 需要可写输出才克隆
@@ -212,7 +258,7 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, co
         if (b.channels() == 3 && m.channels() == 1) cvtColor(m, m, COLOR_GRAY2BGR);
         matchTemplate(a, b, result, TM_CCOEFF_NORMED, m);
     } else {
-        matchTemplate(a, b, result, TM_CCOEFF_NORMED);
+        matchTemplateCore(a, b, mask, result);
     }
     double minValue = 0, maxValue = 0;
     Point minLoc, maxLoc;
@@ -247,7 +293,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         }
 
         Mat coarse;
-        matchTemplate(srcSmall, tmpSmall, coarse, TM_CCOEFF_NORMED);
+        matchTemplateCore(srcSmall, tmpSmall, Mat(), coarse);
         double cMin = 0, cMax = 0;
         Point cMinLoc, cMaxLoc;
         minMaxLoc(coarse, &cMin, &cMax, &cMinLoc, &cMaxLoc);
@@ -325,7 +371,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         resize(tmp, tmpSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
 
         Mat coarse;
-        matchTemplate(srcSmall, tmpSmall, coarse, TM_CCOEFF_NORMED);
+        matchTemplateCore(srcSmall, tmpSmall, Mat(), coarse);
 
         struct Candidate { Point loc; float score; };
         vector<Candidate> all;

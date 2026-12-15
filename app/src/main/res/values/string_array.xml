@@ -277,6 +277,7 @@
         <item>两倍</item>
         <item>四倍</item>
         <item>特征点</item>
+        <item>极速(16倍)</item>
     </string-array>
 
     <!-- 多目标动作（找多图/触摸多图）专用：特征点引擎不支持多目标，

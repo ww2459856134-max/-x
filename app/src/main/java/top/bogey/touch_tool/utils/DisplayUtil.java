@@ -445,6 +445,33 @@ public class DisplayUtil {
         return matchTemplateResult(bitmap, template, area, similarity, speed, canny, gray, false);
     }
 
+    // 帧复用（毫秒级识图方案 #1）：等待循环中屏幕静止时（相邻帧指纹相同）直接复用上次
+    // 匹配结果，一次像素匹配都不做。指纹取 1/16 缩略图哈希（约 1~3ms），远低于一次完整匹配；
+    // 画面变化指纹变 → 自动失效重算，无陈旧风险。只缓存成功命中结果。
+    private static final Object frameLock = new Object();
+    private static long lastFp = 0;
+    private static final HashMap<String, MatchResult> frameResults = new HashMap<>();
+
+    private static long frameFingerprint(Bitmap b) {
+        try {
+            int w = Math.max(1, b.getWidth() / 16);
+            int h = Math.max(1, b.getHeight() / 16);
+            Bitmap s = Bitmap.createScaledBitmap(b, w, h, false);
+            int[] px = new int[w * h];
+            s.getPixels(px, 0, w, 0, 0, w, h);
+            s.recycle();
+            long hash = 1125899906842597L;
+            for (int v : px) hash = hash * 31 + (v & 0xFFFFFF);
+            return hash;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static String frameKey(Bitmap template, int speed, boolean canny, boolean gray, boolean automask) {
+        return System.identityHashCode(template) + "_" + speed + (canny ? "c" : "") + (gray ? "g" : "") + (automask ? "m" : "");
+    }
+
     // 自动蒙版（图片识别1）：native 侧按模板梯度生成蒙版，精匹配阶段剔除低对比/易变区域
     public static MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny, boolean gray, boolean automask) {
         if (bitmap == null) return null;
@@ -453,6 +480,27 @@ public class DisplayUtil {
         if (bitmap.getWidth() < template.getWidth() || bitmap.getHeight() < template.getHeight()) return null;
 
         if (area == null) area = new Rect();
+
+        // 帧复用：画面没变且上次该模板命中过 → 直接复用结果
+        long fp = 0;
+        String key = null;
+        synchronized (frameLock) {
+            fp = frameFingerprint(bitmap);
+            if (fp != 0) {
+                key = frameKey(template, speed, canny, gray, automask);
+                if (fp == lastFp) {
+                    MatchResult cached = frameResults.get(key);
+                    if (cached != null) {
+                        MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
+                        r.area.offset(area.left, area.top);
+                        return r;
+                    }
+                } else {
+                    lastFp = fp;
+                    frameResults.clear();
+                }
+            }
+        }
 
         Bitmap tmp = null;
         if (!area.isEmpty()) {
@@ -466,6 +514,12 @@ public class DisplayUtil {
             MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             if (tmp != null) tmp.recycle();
             if (matchResult == null || matchResult.value * 100 < similarity) return null;
+            // 帧复用：缓存本次命中（存未偏移的局部坐标）
+            synchronized (frameLock) {
+                if (fp != 0 && fp == lastFp && key != null) {
+                    frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
+                }
+            }
             matchResult.area.offset(area.left, area.top);
             return matchResult;
         }
@@ -474,6 +528,12 @@ public class DisplayUtil {
         if (tmp != null) tmp.recycle();
         if (matchResult == null) return null;
         if (matchResult.value * 100 < similarity) return null;
+        // 帧复用：缓存本次命中（存未偏移的局部坐标）
+        synchronized (frameLock) {
+            if (fp != 0 && fp == lastFp && key != null) {
+                frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
+            }
+        }
         matchResult.area.offset(area.left, area.top);
         return matchResult;
     }
