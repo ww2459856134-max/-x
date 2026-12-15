@@ -22,12 +22,17 @@ import top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser;
  * 主屏 H.264 帧流：Shizuku 拉起常驻 `screenrecord --output-format=h264 -`，系统硬件
  * 编码器把主屏合成内容连续输出为 Annex-B 裸流（MIUI 未封 screenrecord 命令本身），
  * app 端 MediaCodec 硬解到 ImageReader（Surface 直渲 RGBA），取图即最新帧——
- * 无弹窗、无频控、帧率跟随主屏。区别于被封的 createDisplay/隐藏 API：这条路走的是
- * screenrecord 的系统录屏通道。screenrecord 单次上限 180 秒，EOF 后自动重启会话。
+ * 无弹窗、无频控、帧率跟随主屏。
+ *
+ * 关键点：screenrecord 实际编码分辨率可能与屏幕分辨率不同（MIUI 会缩码率），
+ * 所以必须从流内 SPS 解析出真实尺寸，再用它建 ImageReader 与解码器（csd 注入），
+ * 否则解码器输出与 Surface 缓冲不匹配会静默不出帧。
+ * screenrecord 单次上限 180 秒，EOF 后自动重启会话。
  */
 public class ShellFrameStream {
     private static volatile boolean running = false;
-    private static int width = 0, height = 0;
+    private static volatile int width = 0, height = 0;
+    private static volatile int displayWidth = 0, displayHeight = 0;
     private static ImageReader reader;
     private static HandlerThread frameThread;
     private static Handler frameHandler;
@@ -42,9 +47,11 @@ public class ShellFrameStream {
     // 分段探针：定位「无解码帧」卡在哪一环（读流/NAL 解析/AU 喂入/解码输出）
     private static volatile long statBytes = 0, statNal = 0, statAu = 0, statOut = 0;
     private static volatile String feedStage = "";
-    private static volatile String probeHead = "";  // 流头部原始字节（hex），判断是否纯 Annex-B
+    private static volatile String probeHead = "";  // 流头部原始字节（hex）
     private static volatile String probeTypes = ""; // 前几个 NAL 类型序列
+    private static volatile String probeSps = "";   // SPS 解析出的真实编码分辨率
     private static volatile boolean bannedForSession = false;
+    private static long ptsUs = 0;
 
     public static boolean isRunning() {
         return running;
@@ -88,15 +95,13 @@ public class ShellFrameStream {
             }
             android.graphics.Point real = new android.graphics.Point();
             display.getRealSize(real);
-            width = real.x;
-            height = real.y;
+            displayWidth = real.x;
+            displayHeight = real.y;
+            // width/height 等流内 SPS 解析后再定（screenrecord 可能缩分辨率）
 
-            ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
             frameThread = new HandlerThread("shell-h264");
             frameThread.start();
             frameHandler = new Handler(frameThread.getLooper());
-            newReader.setOnImageAvailableListener(ShellFrameStream::onImageAvailable, frameHandler);
-            reader = newReader;
 
             if (launch()) {
                 running = true;
@@ -108,7 +113,8 @@ public class ShellFrameStream {
                 feedStage = "";
                 probeHead = "";
                 probeTypes = "";
-                top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", width + "x" + height);
+                probeSps = "";
+                top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", displayWidth + "x" + displayHeight);
                 // 无帧看门狗：screenrecord 首帧要 1~3 秒（MIUI 更慢），8 秒仍无帧才判死回退
                 frameHandler.postDelayed(() -> {
                     if (running && cacheTs == 0) {
@@ -197,10 +203,25 @@ public class ShellFrameStream {
                         int type = nal[0] & 0x1F;
                         statNal++;
                         if (probeTypes.split(",").length <= 12) probeTypes = probeTypes + type + ",";
-                        // 抓第一组 SPS/PPS：作为 csd 注入解码器（盲配分辨率很多机型静默不出帧）
+                        // 抓第一组 SPS/PPS：解析真实尺寸，作为 csd 注入解码器
                         if (type == 7 && sps == null) sps = nal;
                         if (type == 8 && pps == null && sps != null) pps = nal;
                         if (sps != null && pps != null && decoder == null && running) {
+                            int[] size = parseSpsSize(sps);
+                            if (reader == null) {
+                                if (size != null) {
+                                    width = size[0];
+                                    height = size[1];
+                                    probeSps = "SPS " + width + "x" + height;
+                                } else { // 解析失败按屏幕尺寸兜底
+                                    width = displayWidth;
+                                    height = displayHeight;
+                                    probeSps = "SPS 解析失败，按屏幕尺寸";
+                                }
+                                ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
+                                newReader.setOnImageAvailableListener(ShellFrameStream::onImageAvailable, frameHandler);
+                                reader = newReader;
+                            }
                             try {
                                 createDecoder(sps, pps);
                             } catch (Throwable t) {
@@ -238,7 +259,8 @@ public class ShellFrameStream {
                         acc.reset();
                         acc.write(rest, 0, rest.length);
                     }
-                    feedStage = "读流 " + (statBytes / 1024) + "KB / NAL " + statNal + " / AU " + statAu + " / 解码输出 " + statOut;
+                    feedStage = "读流 " + (statBytes / 1024) + "KB / NAL " + statNal + " / AU " + statAu + " / 解码输出 " + statOut
+                            + (probeSps.isEmpty() ? "" : "，" + probeSps);
                 }
             }
             flushAu(pendingAu, info);
@@ -268,20 +290,20 @@ public class ShellFrameStream {
                 if (in != null) {
                     in.clear();
                     in.put(au);
-                    decoder.queueInputBuffer(idx, 0, au.length, 0, 0);
+                    ptsUs += 16_666; // 递增时间戳，全 0 的 pts 部分解码器拒绝出帧
+                    decoder.queueInputBuffer(idx, 0, au.length, ptsUs, 0);
                     statAu++;
                 }
             }
             // 排水输出：Surface 模式直接 render，帧进 ImageReader
             while (true) {
                 int o = decoder.dequeueOutputBuffer(info, 0);
-                if (o == -2) { // INFO_OUTPUT_FORMAT_CHANGED：流的真实分辨率在这里
+                if (o == -2) { // INFO_OUTPUT_FORMAT_CHANGED：解码器的实际输出分辨率
                     try {
                         MediaFormat of = decoder.getOutputFormat();
-                        feedStage = "解码格式变更 " + of.getInteger(MediaFormat.KEY_WIDTH) + "x"
-                                + of.getInteger(MediaFormat.KEY_HEIGHT) + "，输出 " + statOut;
+                        probeSps = "解码输出 " + of.getInteger(MediaFormat.KEY_WIDTH) + "x"
+                                + of.getInteger(MediaFormat.KEY_HEIGHT);
                     } catch (Throwable ignored) {
-                        feedStage = "解码格式变更，输出 " + statOut;
                     }
                     continue;
                 }
@@ -289,7 +311,9 @@ public class ShellFrameStream {
                 decoder.releaseOutputBuffer(o, true);
                 statOut++;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            // 不再静默吞掉：记录到探针，异常会解释为什么不出帧
+            feedStage = "喂入异常: " + t + "（AU " + statAu + "/输出 " + statOut + "）";
         }
     }
 
@@ -414,6 +438,104 @@ public class ShellFrameStream {
         return -1;
     }
 
+    /** 解析 SPS 得到真实编码分辨率 [w,h]，失败返回 null。 */
+    private static int[] parseSpsSize(byte[] sps) {
+        try {
+            // 去 emulation prevention（00 00 03 → 00 00）
+            ByteArrayOutputStream rbsp = new ByteArrayOutputStream(sps.length);
+            for (int i = 0; i < sps.length; i++) {
+                if (i + 2 < sps.length && sps[i] == 0 && sps[i + 1] == 0 && sps[i + 2] == 3) {
+                    rbsp.write(0);
+                    rbsp.write(0);
+                    i += 2;
+                } else rbsp.write(sps[i]);
+            }
+            byte[] b = rbsp.toByteArray();
+            Bits r = new Bits(b);
+            r.u(8); // nal header(67)
+            int profileIdc = r.u(8);
+            r.u(8); // constraint flags
+            r.u(8); // level_idc
+            if (profileIdc == 100 || profileIdc == 110 || profileIdc == 122 || profileIdc == 244
+                    || profileIdc == 44 || profileIdc == 83 || profileIdc == 86 || profileIdc == 118
+                    || profileIdc == 128 || profileIdc == 138 || profileIdc == 139 || profileIdc == 134
+                    || profileIdc == 135) {
+                int chromaIdc = r.ue();
+                if (chromaIdc == 3) r.u(1); // separate_colour_plane
+                r.ue(); // bit_depth_luma
+                r.ue(); // bit_depth_chroma
+                r.ue(); // log2_max_frame_num
+                int pocType = r.ue();
+                if (pocType == 0) r.ue();
+                else if (pocType == 1) {
+                    r.u(1);
+                    r.ue(); // log2_max_pic_order_abs
+                    r.ue(); // num_ref_frames_in_poc_cycle
+                }
+                r.ue(); // max_num_ref_frames
+                r.u(1); // gaps_in_frame_num
+                int pw = r.ue(), ph = r.ue();
+                boolean frameMbsOnly = r.u(1) == 1;
+                if (!frameMbsOnly) r.u(1);
+                r.u(1); // direct_8x8
+                boolean cropped = r.u(1) == 1;
+                int cl = 0, cr = 0, ct = 0, cb = 0;
+                if (cropped) {
+                    cl = r.ue();
+                    cr = r.ue();
+                    ct = r.ue();
+                    cb = r.ue();
+                }
+                int w = (pw + 1) * 16, h = (ph + 1) * 16 * (frameMbsOnly ? 1 : 2);
+                int cux = 2, cuy = 2 * (frameMbsOnly ? 1 : 2);
+                if (chromaIdc == 0) {
+                    cux = 1;
+                    cuy = frameMbsOnly ? 1 : 2;
+                } else if (chromaIdc == 2) cux = 1;
+                else if (chromaIdc == 3) {
+                    cux = 1;
+                    cuy = 1;
+                }
+                w -= (cl + cr) * cux;
+                h -= (ct + cb) * cuy;
+                if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null;
+                return new int[]{w, h};
+            }
+            return null; // 基线等 profile 不带 chroma 字段，交给调用方按屏幕尺寸兜底
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** SPS 位流读取器（u(n) 定长 + ue() 无符号 exp-Golomb）。 */
+    private static class Bits {
+        final byte[] d;
+        int bit;
+
+        Bits(byte[] d) {
+            this.d = d;
+        }
+
+        int u(int n) {
+            int v = 0;
+            for (int i = 0; i < n; i++) {
+                v = (v << 1) | ((d[bit >> 3] >> (7 - (bit & 7))) & 1);
+                bit++;
+            }
+            return v;
+        }
+
+        int ue() {
+            int zeros = 0;
+            while (u(1) == 0) {
+                zeros++;
+                if (zeros > 31) return 0;
+            }
+            if (zeros == 0) return 0;
+            return (1 << zeros) - 1 + u(zeros);
+        }
+    }
+
     public static synchronized void stop() {
         if (!running && streamIn == null && decoder == null) return;
         running = false;
@@ -450,8 +572,8 @@ public class ShellFrameStream {
         if (!running) return "H.264帧流：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
-            return "H.264帧流：运行中 " + width + "x" + height + "，从未收到解码帧（" + feedStage
-                    + "｜头部 " + probeHead + "｜NAL类型 " + probeTypes + "）";
-        return "H.264帧流：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
+            return "H.264帧流：运行中 " + displayWidth + "x" + displayHeight + "，从未收到解码帧（" + feedStage
+                    + "｜" + probeSps + "）";
+        return "H.264帧流：运行中，编码 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
     }
 }
