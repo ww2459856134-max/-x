@@ -162,19 +162,8 @@ public class ShellFrameStream {
         boolean prevVcl = false;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] chunk = new byte[16384];
+        byte[] sps = null, pps = null;
         try (InputStream in = streamIn) {
-            // 解码器创建失败（不支持该分辨率/格式等）不重试，直接判死回退
-            try {
-                createDecoder();
-            } catch (Throwable t) {
-                if (running) {
-                    lastError = "解码器创建失败: " + t;
-                    bannedForSession = true;
-                    top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "解码器失败", lastError);
-                    stop();
-                }
-                return;
-            }
             int n;
             boolean eof = false;
             while (running && !eof) {
@@ -197,6 +186,22 @@ public class ShellFrameStream {
                         System.arraycopy(data, nalStart, nal, 0, nal.length);
                         int type = nal[0] & 0x1F;
                         statNal++;
+                        // 抓第一组 SPS/PPS：作为 csd 注入解码器（盲配分辨率很多机型静默不出帧）
+                        if (type == 7 && sps == null) sps = nal;
+                        if (type == 8 && pps == null && sps != null) pps = nal;
+                        if (sps != null && pps != null && decoder == null && running) {
+                            try {
+                                createDecoder(sps, pps);
+                            } catch (Throwable t) {
+                                if (running) {
+                                    lastError = "解码器创建失败: " + t;
+                                    bannedForSession = true;
+                                    top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "解码器失败", lastError);
+                                    stop();
+                                }
+                                return;
+                            }
+                        }
                         if (type == 7) { // SPS：新帧边界
                             flushAu(pendingAu, info);
                             prevVcl = false;
@@ -259,6 +264,16 @@ public class ShellFrameStream {
             // 排水输出：Surface 模式直接 render，帧进 ImageReader
             while (true) {
                 int o = decoder.dequeueOutputBuffer(info, 0);
+                if (o == -2) { // INFO_OUTPUT_FORMAT_CHANGED：流的真实分辨率在这里
+                    try {
+                        MediaFormat of = decoder.getOutputFormat();
+                        feedStage = "解码格式变更 " + of.getInteger(MediaFormat.KEY_WIDTH) + "x"
+                                + of.getInteger(MediaFormat.KEY_HEIGHT) + "，输出 " + statOut;
+                    } catch (Throwable ignored) {
+                        feedStage = "解码格式变更，输出 " + statOut;
+                    }
+                    continue;
+                }
                 if (o < 0) break;
                 decoder.releaseOutputBuffer(o, true);
                 statOut++;
@@ -267,8 +282,10 @@ public class ShellFrameStream {
         }
     }
 
-    private static void createDecoder() throws Throwable {
+    private static void createDecoder(byte[] sps, byte[] pps) throws Throwable {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
+        format.setByteBuffer("csd-0", ByteBuffer.wrap(sps));
+        format.setByteBuffer("csd-1", ByteBuffer.wrap(pps));
         decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         decoder.configure(format, reader.getSurface(), null, 0);
         decoder.start();
