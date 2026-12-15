@@ -250,8 +250,10 @@ public class ShizukuService extends IShizukuService.Stub {
                     android.hardware.display.DisplayManager dm =
                             (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
                     java.lang.reflect.Method hidden = null;
-                    for (java.lang.reflect.Method m : org.lsposed.hiddenapibypass.HiddenApiBypass
+                    for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
                             .getDeclaredMethods(android.hardware.display.DisplayManager.class)) {
+                        if (!(e instanceof java.lang.reflect.Method)) continue;
+                        java.lang.reflect.Method m = (java.lang.reflect.Method) e;
                         Class<?>[] ps = m.getParameterTypes();
                         if (m.getName().equals("createVirtualDisplay") && ps.length == 5
                                 && ps[0] == String.class && ps[1] == int.class && ps[2] == int.class
