@@ -1181,6 +1181,9 @@ public class MainAccessibilityService extends AccessibilityService {
             if (err == null) {
                 Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                 if (mirrored != null) return mirrored;
+                top.bogey.touch_tool.utils.AppLog.add("截图", "主屏镜像", "建屏成功但暂无帧，本次回退其他来源");
+            } else {
+                top.bogey.touch_tool.utils.AppLog.add("截图", "主屏镜像", "建屏失败：" + err + "（ROM 可能拦截 createDisplay），已回退");
             }
         }
         // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
