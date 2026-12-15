@@ -1164,13 +1164,23 @@ public class MainAccessibilityService extends AccessibilityService {
     private static android.os.Handler patrolHandler;
     private static boolean patrolScheduled = false;
     /** 当前巡逻间隔（自适应：有人取图 1s 全速，闲置 2s 省电，连续频控失败再退避）。 */
-    private static volatile long patrolInterval = 1000L;
+    public static volatile long patrolInterval = 1000L;
     private static final long PATROL_BASE_MS = 1000L;
     private static final long PATROL_IDLE_MS = 2000L;
+    /** 闲置超过此时长进入 eco 巡逻：只存 hardware bitmap 零拷贝，取图时才转软位图。 */
+    private static final long PATROL_ECO_MS = 10000L;
+    /** eco 巡逻标志（诊断可见）。 */
+    public static volatile boolean patrolEco = false;
     /** 连续被系统频控拒绝的次数（≥2 时巡逻间隔 ×1.5 退避，成功即清零）。 */
-    private static volatile int patrolFailStreak = 0;
+    public static volatile int patrolFailStreak = 0;
     /** 最近一次有人调 V1 取图的时间（判定巡逻全速/省电）。 */
     private static volatile long lastV1FetchAt = 0L;
+    /** eco 巡逻缓存的 hardware bitmap（零拷贝，取图时才 GPU 读回转软件位图）。 */
+    private static final Object hwLock = new Object();
+    private static Bitmap hwCache;
+    private static long hwCacheAt = 0L;
+    /** 进行中的阻塞兜底截屏（单飞：并发取图合并到同一次系统调用，避免互撞频控）。 */
+    private static volatile java.util.concurrent.CompletableFuture<Bitmap> v1Inflight;
     /** 巡逻缓存保留代数：4 代（replaceScreenShot 只留 2 代，1s 巡逻下取出的位图 ~2s 就被回收，
      *  长任务持有会崩），第 5 代才回收，给任务侧 ~4s 的安全持有窗。 */
     private static final java.util.ArrayDeque<Bitmap> patrolHistory = new java.util.ArrayDeque<>();
@@ -1195,7 +1205,7 @@ public class MainAccessibilityService extends AccessibilityService {
         if (recycle != null && !recycle.isRecycled()) recycle.recycle();
     }
 
-    /** 后台异步预截：不阻塞、不抛错，成功即更新共享缓存。 */
+    /** 后台异步预截：不阻塞、不抛错。eco（长时间无人取图）时只存 hardware bitmap 零拷贝。 */
     private void takeScreenshotAsync() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
         try {
@@ -1203,14 +1213,24 @@ public class MainAccessibilityService extends AccessibilityService {
                 @Override
                 public void onSuccess(@NonNull ScreenshotResult result) {
                     patrolFailStreak = 0;
+                    lastPatrolAt = SystemClock.elapsedRealtime();
                     try (HardwareBuffer hb = result.getHardwareBuffer()) {
                         Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
-                        if (bitmap != null) {
+                        if (bitmap == null) return;
+                        if (patrolEco) {
+                            // eco：不拷贝 12.8MB 软位图，零拷贝保留 hardware bitmap，取图时才转换
+                            Bitmap old;
+                            synchronized (hwLock) {
+                                old = hwCache;
+                                hwCache = bitmap;
+                                hwCacheAt = lastPatrolAt;
+                            }
+                            if (old != null && !old.isRecycled() && old != bitmap) old.recycle();
+                        } else {
                             // mutable=false 比 true 拷贝快（无需可写分配），缓存位图只读使用
                             Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
                             bitmap.recycle();
                             patrolReplace(copy);
-                            lastPatrolAt = SystemClock.elapsedRealtime();
                         }
                     } catch (Exception ignored) {
                     }
@@ -1226,6 +1246,35 @@ public class MainAccessibilityService extends AccessibilityService {
         }
     }
 
+    /** 清理 eco 硬件缓存（退出 eco / 巡逻停机时）。 */
+    private static void clearHwCache() {
+        Bitmap old;
+        synchronized (hwLock) {
+            old = hwCache;
+            hwCache = null;
+        }
+        if (old != null && !old.isRecycled()) old.recycle();
+    }
+
+    /** 把 eco hardware 缓存转成软位图并落缓存（GPU 读回 ~15-25ms），返回 null 表示无缓存。 */
+    private Bitmap convertHwCache() {
+        Bitmap hw;
+        synchronized (hwLock) {
+            hw = hwCache;
+            hwCache = null;
+        }
+        if (hw == null || hw.isRecycled()) return null;
+        try {
+            Bitmap soft = hw.copy(Bitmap.Config.ARGB_8888, false);
+            patrolReplace(soft);
+            return soft;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (!hw.isRecycled()) hw.recycle();
+        }
+    }
+
     /** 主动启动巡逻（选模式 7 / 首次 V1 取图时调用，立即拍第一帧预热缓存）。 */
     public synchronized void startShotPatrol() {
         if (patrolHandler == null) {
@@ -1238,14 +1287,22 @@ public class MainAccessibilityService extends AccessibilityService {
             patrolHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    // 模式切走后巡逻自动停（不占系统频控资源）
+                    // 模式切走后巡逻自动停（不占系统频控资源），顺带清缓存池
                     if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get() != 7) {
                         patrolScheduled = false;
+                        clearHwCache();
+                        synchronized (screenShotLock) {
+                            patrolHistory.clear(); // 只丢引用让 GC 兜底，不主动 recycle（可能仍被两代槽引用）
+                        }
                         return;
                     }
                     takeScreenshotAsync();
-                    // 自适应节拍：5 秒内有人取图 → 1s 全速；闲置 → 2s 省电；连续频控失败 → 再 ×1.5 退避
+                    // 自适应节拍：5 秒内有人取图 → 1s 全速；闲置 → 2s 省电；连续频控失败 → 再 ×1.5 退避；
+                    // 闲置 >10s 进入 eco：每拍省掉 12.8MB 软拷贝，取图时才 GPU 读回
                     long sinceFetch = SystemClock.elapsedRealtime() - lastV1FetchAt;
+                    boolean eco = sinceFetch > PATROL_ECO_MS;
+                    patrolEco = eco;
+                    if (!eco) clearHwCache();
                     long interval = sinceFetch < 5000L ? PATROL_BASE_MS : PATROL_IDLE_MS;
                     if (patrolFailStreak >= 2) {
                         interval = Math.min((long) (interval * 1.5), 2500L);
@@ -1271,49 +1328,64 @@ public class MainAccessibilityService extends AccessibilityService {
         Bitmap cached = getCachedScreenShot();
         // 新鲜阈值跟随当前巡逻节奏（间隔 + 700ms 余量），自适应降速后不会误判过期
         long fresh = patrolInterval + 700L;
-        if (cached != null && !cached.isRecycled()
-                && SystemClock.elapsedRealtime() - screenShotAt < fresh) {
+        long now = SystemClock.elapsedRealtime();
+        if (cached != null && !cached.isRecycled() && now - screenShotAt < fresh) {
             return cached;
         }
+        // eco 硬缓存新鲜：GPU 读回转软位图（~15-25ms），免一次系统截屏调用
+        synchronized (hwLock) {
+            if (hwCache != null && !hwCache.isRecycled() && now - hwCacheAt < fresh) {
+                Bitmap soft = convertHwCache();
+                if (soft != null && !soft.isRecycled()) return soft;
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return getScreenShotByCapture();
-        java.util.concurrent.CompletableFuture<Bitmap> future = new java.util.concurrent.CompletableFuture<>();
-        TakeScreenshotCallback callback = new TakeScreenshotCallback() {
-            @Override
-            public void onSuccess(@NonNull ScreenshotResult result) {
-                patrolFailStreak = 0;
-                try (HardwareBuffer hb = result.getHardwareBuffer()) {
-                    Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
-                    if (bitmap != null) {
-                        Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
-                        bitmap.recycle();
-                        patrolReplace(copy);
-                        lastPatrolAt = SystemClock.elapsedRealtime();
-                        future.complete(copy);
-                    } else {
+        // 单飞：已有阻塞截屏在途就合并等待，避免并发请求互撞 1 秒频控
+        java.util.concurrent.CompletableFuture<Bitmap> future = v1Inflight;
+        if (future == null || future.isDone()) {
+            future = new java.util.concurrent.CompletableFuture<>();
+            v1Inflight = future;
+            TakeScreenshotCallback callback = new TakeScreenshotCallback() {
+                @Override
+                public void onSuccess(@NonNull ScreenshotResult result) {
+                    patrolFailStreak = 0;
+                    try (HardwareBuffer hb = result.getHardwareBuffer()) {
+                        Bitmap bitmap = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                        if (bitmap != null) {
+                            Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                            bitmap.recycle();
+                            patrolReplace(copy);
+                            lastPatrolAt = SystemClock.elapsedRealtime();
+                            future.complete(copy);
+                        } else {
+                            future.complete(getCachedScreenShot());
+                        }
+                    } catch (Exception e) {
                         future.complete(getCachedScreenShot());
                     }
-                } catch (Exception e) {
+                }
+
+                @Override
+                public void onFailure(int errorCode) {
+                    patrolFailStreak++;
                     future.complete(getCachedScreenShot());
                 }
+            };
+            try {
+                takeScreenshot(0, ThreadUtil.getExecutorService(), callback);
+            } catch (RejectedExecutionException e) {
+                v1Inflight = null;
+                return getCachedScreenShot();
             }
-
-            @Override
-            public void onFailure(int errorCode) {
-                patrolFailStreak++;
-                future.complete(getCachedScreenShot());
+            // 超时保护：到点未回调则以缓存完成（complete 对已完成 future 是 no-op）
+            android.os.Handler h = patrolHandler;
+            if (h != null) {
+                h.postDelayed(() -> future.complete(getCachedScreenShot()), 2500L);
             }
-        };
-        try {
-            takeScreenshot(0, ThreadUtil.getExecutorService(), callback);
-        } catch (RejectedExecutionException e) {
-            return getCachedScreenShot();
         }
-        // 超时保护：到点未回调则以缓存完成（complete 对已完成 future 是 no-op）
-        android.os.Handler h = patrolHandler;
-        if (h != null) {
-            h.postDelayed(() -> future.complete(getCachedScreenShot()), 2500L);
-        }
-        return future.join();
+        Bitmap result = future.join();
+        if (v1Inflight == future) v1Inflight = null;
+        return result;
     }
 
     public Bitmap tryGetScreenShot() {

@@ -755,7 +755,10 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 if (b1 != null && !b1.isRecycled()) {
                     sb.append("③b 无障碍1（预截巡逻）：✅ 正常，取图 ").append(cost1).append("ms，")
                             .append(b1.getWidth()).append("x").append(b1.getHeight())
-                            .append("（命中新鲜缓存 ~0ms；巡逻最近预截 ")
+                            .append("（巡逻间隔 ").append(top.bogey.touch_tool.service.MainAccessibilityService.patrolInterval)
+                            .append("ms｜失败连拍 ").append(top.bogey.touch_tool.service.MainAccessibilityService.patrolFailStreak)
+                            .append("｜eco ").append(top.bogey.touch_tool.service.MainAccessibilityService.patrolEco ? "开" : "关")
+                            .append("｜最近预截 ")
                             .append(Math.max(0, android.os.SystemClock.elapsedRealtime() - top.bogey.touch_tool.service.MainAccessibilityService.lastPatrolAt))
                             .append("ms 前）\n");
                 } else {
