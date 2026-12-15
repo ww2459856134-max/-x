@@ -272,9 +272,10 @@ public class ShizukuService extends IShizukuService.Stub {
                     // systemui 同款：Builder(IBinder displayToken)；token 用
                     // SurfaceControl.getInternalDisplayToken / getPhysicalDisplayToken 获取，
                     // 部分版本 Builder 也有无参构造，两种都试
-                    Object displayToken = getInternalDisplayToken();
-                    Object builder = null;
                     StringBuilder ctorInfo = new StringBuilder();
+                    captureDiag = "Builder 构造器: ";
+                    Object displayToken = getInternalDisplayToken();
+                    captureDiag += "token=" + (displayToken == null ? "null" : "OK(" + displayToken.toString().substring(0, Math.min(20, displayToken.toString().length())) + ")");
                     for (java.lang.reflect.Constructor<?> c : builderClass.getDeclaredConstructors()) {
                         ctorInfo.append(c.getName().substring(c.getName().lastIndexOf('$') + 1))
                                 .append("(");
@@ -297,7 +298,7 @@ public class ShizukuService extends IShizukuService.Stub {
                             }
                         }
                     }
-                    captureDiag = "Builder 构造器: " + ctorInfo;
+                    captureDiag += " | 构造器: " + ctorInfo;
                     if (builder == null) throw new IllegalStateException("无法实例化 Builder（token=" + displayToken + "）");
                     Object args = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                             builderClass, builder, "build");
