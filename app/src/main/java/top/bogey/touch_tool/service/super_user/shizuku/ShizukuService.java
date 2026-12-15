@@ -249,6 +249,32 @@ public class ShizukuService extends IShizukuService.Stub {
                 mirrorDiag += "｜createDisplay 异常: " + t;
                 token = null;
             }
+            // SurfaceControl.createDisplay 被删的 ROM（Android 15）：DisplayControl 接管建屏
+            if (token == null) {
+                Class<?> dc = loadDisplayControl();
+                if (dc != null) {
+                    StringBuilder names = new StringBuilder();
+                    for (java.lang.reflect.Method m : dc.getDeclaredMethods()) {
+                        String n = m.getName().toLowerCase();
+                        if (n.contains("display") || n.contains("reate")) names.append(m.getName()).append(' ');
+                    }
+                    mirrorDiag += "｜DisplayControl方法: " + (names.length() == 0 ? "（无）" : names);
+                    for (String mn : new String[]{"createDisplay", "createVirtualDisplay"}) {
+                        try {
+                            token = invokeHidden(dc, null, mn,
+                                    new Class<?>[]{String.class, boolean.class}, "TouchToolMainMirror", false);
+                            if (token != null) {
+                                displayControlCreateMethod = mn;
+                                break;
+                            }
+                        } catch (Throwable t) {
+                            mirrorDiag += "｜" + mn + ": " + t.getClass().getSimpleName();
+                        }
+                    }
+                } else {
+                    mirrorDiag += "｜DisplayControl: 未找到";
+                }
+            }
             if (token != null) {
                 android.graphics.Rect layerRect =
                         new android.graphics.Rect(0, 0, Math.max(1, width), Math.max(1, height));
@@ -344,12 +370,21 @@ public class ShizukuService extends IShizukuService.Stub {
     public void releaseMainMirror() {
         if (mainMirrorToken != null) {
             try {
-                Class<?> sc = Class.forName("android.view.SurfaceControl");
-                org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "destroyDisplay", mainMirrorToken);
+                if (!displayControlCreateMethod.isEmpty()) {
+                    Class<?> dc = loadDisplayControl();
+                    if (dc != null) {
+                        String destroy = displayControlCreateMethod.equals("createVirtualDisplay")
+                                ? "destroyVirtualDisplay" : "destroyDisplay";
+                        invokeHidden(dc, null, destroy, new Class<?>[]{IBinder.class}, mainMirrorToken);
+                    }
+                } else {
+                    Class<?> sc = Class.forName("android.view.SurfaceControl");
+                    org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "destroyDisplay", mainMirrorToken);
+                }
             } catch (Throwable ignored) {
             }
             mainMirrorToken = null;
-            Log.i(TAG, "主屏镜像已释放（SurfaceControl destroyDisplay）");
+            Log.i(TAG, "主屏镜像已释放");
         }
         if (mainMirrorFallbackVD != null) {
             try {
@@ -559,18 +594,65 @@ public class ShizukuService extends IShizukuService.Stub {
     }
 
     /** 取内置主屏的 SurfaceControl token（多版本签名兼容，scrcpy 同款优先走 DisplayControl）。 */
+    /** DisplayControl 类缓存。Android 14+ 该类在 services.jar 里（不在启动类路径），须专用 ClassLoader 加载（scrcpy 同款）。 */
+    private static volatile Class<?> displayControlClass;
+    /** DisplayControl 上实际可用的建屏方法名（createDisplay / createVirtualDisplay）。 */
+    private String displayControlCreateMethod = "";
+
+    /** 加载 DisplayControl：优先 services.jar 专用 ClassLoader（Android 14+），失败回退启动类路径直载。 */
+    private Class<?> loadDisplayControl() {
+        Class<?> c = displayControlClass;
+        if (c != null) return c;
+        synchronized (ShizukuService.class) {
+            if (displayControlClass != null) return displayControlClass;
+            Throwable last = null;
+            for (String name : new String[]{"com.android.server.display.DisplayControl",
+                    "android.os.DisplayControl", "android.hardware.display.DisplayControl"}) {
+                try {
+                    Class<?> clzf = Class.forName("com.android.internal.os.ClassLoaderFactory");
+                    java.lang.reflect.Method create = clzf.getDeclaredMethod("createClassLoader",
+                            String.class, String.class, String.class, ClassLoader.class,
+                            int.class, boolean.class, String.class);
+                    ClassLoader cl = (ClassLoader) create.invoke(null,
+                            "/system/framework/services.jar", null, null,
+                            ClassLoader.getSystemClassLoader(), 0, true, null);
+                    Class<?> loaded = cl.loadClass(name);
+                    java.lang.reflect.Method loadLibrary0 = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
+                    loadLibrary0.setAccessible(true);
+                    loadLibrary0.invoke(Runtime.getRuntime(), loaded, "android_servers");
+                    displayControlClass = loaded;
+                    Log.i(TAG, "DisplayControl 已加载: " + name);
+                    return loaded;
+                } catch (Throwable t) {
+                    last = t;
+                    try { // 回退：启动类路径直载（旧版本 DisplayControl 不在 services.jar）
+                        displayControlClass = Class.forName(name);
+                        return displayControlClass;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            Log.w(TAG, "DisplayControl 加载失败: " + last);
+            return null;
+        }
+    }
+
     private Object getInternalDisplayToken() {
         StringBuilder err = new StringBuilder();
-        // 1) scrcpy 同款：android.hardware.display.DisplayControl（shell 进程可用的隐藏类）
+        // 1) scrcpy 同款：DisplayControl（Android 14+ 在 services.jar，须专用 ClassLoader）
         try {
-            Class<?> dc = Class.forName("android.hardware.display.DisplayControl");
-            long[] ids = (long[]) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(dc, null, "getPhysicalDisplayIds");
-            if (ids != null && ids.length > 0) {
-                Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(dc, null, "getPhysicalDisplayToken", ids[0]);
-                if (t != null) return t;
-                err.append("DisplayControl token=null; ");
+            Class<?> dc = loadDisplayControl();
+            if (dc == null) {
+                err.append("DisplayControl: 未找到; ");
             } else {
-                err.append("DisplayControl ids=").append(ids == null ? "null" : ids.length).append("; ");
+                long[] ids = (long[]) invokeHidden(dc, null, "getPhysicalDisplayIds", new Class<?>[]{});
+                if (ids != null && ids.length > 0) {
+                    Object t = invokeHidden(dc, null, "getPhysicalDisplayToken", new Class<?>[]{long.class}, ids[0]);
+                    if (t != null) return t;
+                    err.append("DisplayControl token=null; ");
+                } else {
+                    err.append("DisplayControl ids=").append(ids == null ? "null" : ids.length).append("; ");
+                }
             }
         } catch (Throwable t) {
             err.append("DisplayControl: ").append(t.getClass().getSimpleName()).append("; ");
