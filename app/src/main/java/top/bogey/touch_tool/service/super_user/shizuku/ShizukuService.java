@@ -528,31 +528,15 @@ public class ShizukuService extends IShizukuService.Stub {
             // Android 16 QPR2+ DPU 回读：CAPTURE_MODE_REQUIRE_OPTIMIZED 让截图走显示
             // 处理器硬件读回（GPU 读回 ~70ms 的官方解法）。存在就缓存，OTA 后自动提速
             try {
-                java.lang.reflect.Field f = null;
-                for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
-                        .getDeclaredFields(argsClass)) {
-                    if (e instanceof java.lang.reflect.Field
-                            && "CAPTURE_MODE_REQUIRE_OPTIMIZED".equals(e.getName())) {
-                        f = (java.lang.reflect.Field) e;
-                        break;
-                    }
+                java.lang.reflect.Field f = argsClass.getDeclaredField("CAPTURE_MODE_REQUIRE_OPTIMIZED");
+                Integer mode = (Integer) f.get(null);
+                java.lang.reflect.Method setMode = null;
+                for (java.lang.reflect.Method m : builderClass.getDeclaredMethods()) {
+                    if ("setCaptureMode".equals(m.getName())) { setMode = m; break; }
                 }
-                if (f != null) {
-                    f.setAccessible(true);
-                    Integer mode = (Integer) f.get(null);
-                    java.lang.reflect.Method setMode = null;
-                    for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
-                            .getDeclaredMethods(builderClass)) {
-                        if (e instanceof java.lang.reflect.Method
-                                && "setCaptureMode".equals(e.getName())) {
-                            setMode = (java.lang.reflect.Method) e;
-                            break;
-                        }
-                    }
-                    if (setMode != null) {
-                        cachedDpuMode = mode;
-                        cachedSetCaptureMode = setMode;
-                    }
+                if (setMode != null) {
+                    cachedDpuMode = mode;
+                    cachedSetCaptureMode = setMode;
                 }
             } catch (Throwable ignored) {
             }
