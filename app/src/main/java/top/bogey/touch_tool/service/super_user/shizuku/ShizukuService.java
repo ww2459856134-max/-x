@@ -276,6 +276,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     captureDiag = "Builder 构造器: ";
                     Object displayToken = getInternalDisplayToken();
                     captureDiag += "token=" + (displayToken == null ? "null" : "OK(" + displayToken.toString().substring(0, Math.min(20, displayToken.toString().length())) + ")");
+                    Object builder = null;
                     for (java.lang.reflect.Constructor<?> c : builderClass.getDeclaredConstructors()) {
                         ctorInfo.append(c.getName().substring(c.getName().lastIndexOf('$') + 1))
                                 .append("(");
