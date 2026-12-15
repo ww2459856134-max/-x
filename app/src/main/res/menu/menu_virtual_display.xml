@@ -55,11 +55,6 @@
         app:showAsAction="never" />
 
     <item
-        android:id="@+id/action_main_mirror"
-        android:title="主屏截图模式 · 镜像"
-        app:showAsAction="never" />
-
-    <item
         android:id="@+id/action_close_all"
         android:title="关闭全部副屏"
         app:showAsAction="never" />

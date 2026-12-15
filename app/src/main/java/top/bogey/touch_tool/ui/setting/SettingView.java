@@ -457,6 +457,26 @@ public class SettingView extends Fragment {
         binding.hidBleDevice.setOnClickListener(v -> pickBleDevice());
         refreshHidBle();
 
+        // 主屏截图模式：镜像（默认，含回退）/ 录屏 / 无障碍截屏
+        refreshMainShotMode();
+        binding.mainShotMode.setOnClickListener(v -> {
+            int current = SettingSaver.VD_MAIN_SHOT_MODE.get();
+            String[] modes = {"镜像（Shizuku 帧流，最快，失败回退录屏/无障碍）",
+                    "录屏（MediaProjection，需授权）",
+                    "无障碍截屏（约 1 秒频控）"};
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("主屏截图模式")
+                    .setSingleChoiceItems(modes, current, (d, which) -> {
+                        SettingSaver.VD_MAIN_SHOT_MODE.set(which);
+                        if (which != 0) top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+                        refreshMainShotMode();
+                        Toast.makeText(requireContext(), "已切换：" + mainShotModeLabel(which), Toast.LENGTH_SHORT).show();
+                        d.dismiss();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        });
+
         // 定位
         binding.locationSwitch.setOnSwitchClickListener(v -> {
             if (binding.locationSwitch.isChecked()) {
@@ -555,6 +575,20 @@ public class SettingView extends Fragment {
         }
 
         return binding.getRoot();
+    }
+
+    private void refreshMainShotMode() {
+        if (binding.mainShotMode != null) {
+            binding.mainShotMode.setDescription("当前：" + mainShotModeLabel(SettingSaver.VD_MAIN_SHOT_MODE.get()));
+        }
+    }
+
+    private static String mainShotModeLabel(int mode) {
+        switch (mode) {
+            case 1: return "录屏";
+            case 2: return "无障碍截屏";
+            default: return "镜像";
+        }
     }
 
     private void refreshHidBle() {
