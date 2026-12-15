@@ -61,6 +61,7 @@ public class ShellFrameStream {
     private static volatile String decoderName = "";         // 当前解码器名（诊断）
     private static volatile int restartCount = 0;             // 重启计数（诊断+循环保护）
     private static volatile long firstRestartTs = 0;
+    private static volatile long sessionGen = 0;             // 会话代际：旧读流线程凭此识别自己已被替代，不再触发重启
 
     public static boolean isRunning() {
         return running;
@@ -126,15 +127,8 @@ public class ShellFrameStream {
                 restartCount = 0;
                 firstRestartTs = 0;
                 top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", displayWidth + "x" + displayHeight);
-                // 无帧看门狗：要覆盖 Surface 失败→切无 Surface→重启取流→IDR 出帧全程
-                frameHandler.postDelayed(() -> {
-                    if (running && cacheTs == 0) {
-                        lastError = "启动后 15 秒无解码帧";
-                        bannedForSession = true;
-                        top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "无帧停机", lastError);
-                        stop();
-                    }
-                }, 15000L);
+                // 无帧看门狗：要覆盖 Surface 失败→切无 Surface→切软解重启→IDR 出帧全程
+                scheduleNoFrameWatchdog("启动后 15 秒无解码帧");
                 return null;
             }
             cleanup();
@@ -144,6 +138,19 @@ public class ShellFrameStream {
             cleanup();
             return lastError;
         }
+    }
+
+    /** 无帧看门狗：到点仍没有任何解码帧则判死停机（每次启动/重启都要重新调度）。 */
+    private static void scheduleNoFrameWatchdog(String message) {
+        if (frameHandler == null) return;
+        frameHandler.postDelayed(() -> {
+            if (running && cacheTs == 0) {
+                lastError = message;
+                bannedForSession = true;
+                top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "无帧停机", message);
+                stop();
+            }
+        }, 15000L);
     }
 
     /** 拉起 screenrecord 进程并启动解码喂流线程。 */
@@ -170,14 +177,14 @@ public class ShellFrameStream {
             lastError = "screenrecord 流为空";
             return false;
         }
+        sessionGen++; // 新一代会话：旧读流线程对比代际号后自行退出，不会误杀新会话
         feedThread = new Thread(ShellFrameStream::feedLoop, "h264-feed");
         feedThread.setDaemon(true);
         feedThread.start();
         return true;
-    }
-
-    /** 读 stdout → Annex-B 分包 → 喂硬件解码器（Surface 直渲到 ImageReader）。 */
+    }    /** 读 stdout → Annex-B 分包 → 喂硬件解码器（Surface 直渲到 ImageReader）。 */
     private static void feedLoop() {
+        long myGen = sessionGen;
         ByteArrayOutputStream acc = new ByteArrayOutputStream(64 * 1024);
         ByteArrayOutputStream pendingAu = new ByteArrayOutputStream(64 * 1024);
         boolean prevVcl = false;
@@ -285,15 +292,17 @@ public class ShellFrameStream {
             }
             flushAu(pendingAu, info);
             // EOF：180 秒上限到（或流被关闭），若会话仍在则自动重启
-            if (running) {
+            if (running && sessionGen == myGen) {
                 feedStage = "EOF 重启 #" + (restartCount + 1);
-                if (frameHandler != null) frameHandler.post(ShellFrameStream::restartSession);
+                if (frameHandler != null) frameHandler.post(() -> restartSession(myGen));
             }
         } catch (Throwable t) {
-            if (running) {
+            // 只有当前代际的流异常才重启；旧代际流被重启主动关闭（Stream Closed）时
+            // 静默退出，绝不能再触发重启去杀新会话（曾致 30 秒 5 次重启循环）
+            if (running && sessionGen == myGen) {
                 lastError = "喂流中断: " + t;
                 feedStage = "喂流中断(" + (statBytes / 1024) + "KB/NAL " + statNal + "): " + t;
-                if (frameHandler != null) frameHandler.post(ShellFrameStream::restartSession);
+                if (frameHandler != null) frameHandler.post(() -> restartSession(myGen));
             }
         }
     }
@@ -316,19 +325,17 @@ public class ShellFrameStream {
                     statAu++;
                 }
             }
-            // 硬件解码器无 Surface 也无输出（喂 20 个 AU 含 IDR 仍 0）：切软件解码器
+            // 硬件解码器无 Surface 也无输出（喂 20 个 AU 含 IDR 仍 0）：切软件解码器。
+            // 软解必须从流首 IDR 开始——screenrecord 只在流头发关键帧，中途切入只能拿到
+            // 参考帧已丢失的 P 帧，永远不出帧，所以切完必须重启取流
             if (surfacelessMode && !softwareMode && statAu >= 20 && statOut == 0) {
                 softwareMode = true;
                 releaseDecoder();
-                try {
-                    createDecoder();
-                } catch (Throwable t) {
-                    lastError = "软件解码器创建失败: " + t;
-                    bannedForSession = true;
-                    stop();
-                    return;
-                }
-                feedStage = "硬解无输出，已切软件解码器（AU " + statAu + "）";
+                long myGen = sessionGen;
+                feedStage = "硬解无输出，切软件解码器并重启取流（AU " + statAu + "）";
+                top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "切软解", "重启取流，从 IDR 开始");
+                if (frameHandler != null) frameHandler.post(() -> restartSession(myGen));
+                return;
             }
             // Surface 直渲喂了 6 个 AU 仍 0 输出：就地切无 Surface 模式（不重启进程，
             // 避免 MIUI screenrecord 单实例秒退），等流内下一个 IDR 关键帧即出帧
@@ -442,9 +449,9 @@ public class ShellFrameStream {
         }
     }
 
-    /** EOF/中断后重启会话（保留 ImageReader，重建进程与解码器）。 */
-    private static synchronized void restartSession() {
-        if (!running) return;
+    /** EOF/中断后重启会话（保留 ImageReader，重建进程与解码器）。gen 为发起方所属代际，过期则忽略。 */
+    private static synchronized void restartSession(long gen) {
+        if (!running || gen != sessionGen) return;
         // 30 秒内重启超过 4 次：新进程秒退（如 MIUI screenrecord 单实例限制），判死回退
         long now = SystemClock.elapsedRealtime();
         if (firstRestartTs == 0 || now - firstRestartTs > 30_000L) {
@@ -477,7 +484,8 @@ public class ShellFrameStream {
             cacheTs = 0;
         }
         if (launch()) {
-            top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "重启", "180s 到期");
+            top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "重启", "代际 " + sessionGen);
+            scheduleNoFrameWatchdog("重启后 15 秒仍无解码帧");
         } else {
             lastError = lastError.isEmpty() ? "重启失败" : lastError;
             bannedForSession = true;
