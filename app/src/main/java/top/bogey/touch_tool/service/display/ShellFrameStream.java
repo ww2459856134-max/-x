@@ -1,7 +1,7 @@
 package top.bogey.touch_tool.service.display;
 
 import android.graphics.Bitmap;
-import android.graphics.ImageFormat;
+import android.graphics.PixelFormat;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaCodec;
@@ -86,7 +86,7 @@ public class ShellFrameStream {
             width = real.x;
             height = real.y;
 
-            ImageReader newReader = ImageReader.newInstance(width, height, ImageFormat.RGBA_8888, 4);
+            ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
             frameThread = new HandlerThread("shell-h264");
             frameThread.start();
             frameHandler = new Handler(frameThread.getLooper());
