@@ -117,15 +117,15 @@ public class ShellFrameStream {
                 probeTypes = "";
                 probeSps = "";
                 top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", displayWidth + "x" + displayHeight);
-                // 无帧看门狗：screenrecord 首帧要 1~3 秒（MIUI 更慢），8 秒仍无帧才判死回退
+                // 无帧看门狗：要覆盖 Surface 失败→切无 Surface→重启取流→IDR 出帧全程
                 frameHandler.postDelayed(() -> {
                     if (running && cacheTs == 0) {
-                        lastError = "启动后 8 秒无解码帧";
+                        lastError = "启动后 15 秒无解码帧";
                         bannedForSession = true;
                         top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "无帧停机", lastError);
                         stop();
                     }
-                }, 8000L);
+                }, 15000L);
                 return null;
             }
             cleanup();
@@ -305,9 +305,9 @@ public class ShellFrameStream {
                     statAu++;
                 }
             }
-            // Surface 直渲喂了 10 个 AU 仍 0 输出：切无 Surface 模式并重启取流，
+            // Surface 直渲喂了 6 个 AU 仍 0 输出：切无 Surface 模式并重启取流，
             // 新流首个 AU 就是 SPS+PPS+IDR，无 Surface 解码器立即出帧（免等 GOP）
-            if (!surfacelessMode && statAu >= 10 && statOut == 0) {
+            if (!surfacelessMode && statAu >= 6 && statOut == 0) {
                 surfacelessMode = true;
                 releaseDecoder();
                 try {

@@ -656,9 +656,9 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             top.bogey.touch_tool.service.display.ShellFrameStream.resetBanForDiag();
             String sErr = top.bogey.touch_tool.service.display.ShellFrameStream.start();
             if (sErr == null) {
-                // screenrecord 启动到首帧要 1~3 秒（MIUI 更慢），轮询最多 6 秒再下结论
+                // 轮询 12 秒：要覆盖 screenrecord 首帧 + Surface 失败切无 Surface + 重启取流 + IDR 出帧
                 android.graphics.Bitmap sB = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
-                for (int i = 0; i < 20 && (sB == null || sB.isRecycled()); i++) {
+                for (int i = 0; i < 40 && (sB == null || sB.isRecycled()); i++) {
                     try { Thread.sleep(300L); } catch (InterruptedException ignored) { }
                     if (!top.bogey.touch_tool.service.display.ShellFrameStream.isRunning()) break;
                     sB = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
