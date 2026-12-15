@@ -652,6 +652,29 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             }
             top.bogey.touch_tool.service.display.MainScreenMirror.stop();
 
+            // 0b) H.264 帧流（screenrecord 通道）
+            top.bogey.touch_tool.service.display.ShellFrameStream.resetBanForDiag();
+            String sErr = top.bogey.touch_tool.service.display.ShellFrameStream.start();
+            if (sErr == null) {
+                android.graphics.Bitmap sB = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
+                if (sB == null) {
+                    try { Thread.sleep(2000L); } catch (InterruptedException ignored) { }
+                    sB = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
+                }
+                if (sB != null && !sB.isRecycled()) {
+                    sb.append("⓪b H.264 帧流（screenrecord）：✅ 正常，已出帧 ")
+                            .append(sB.getWidth()).append("x").append(sB.getHeight()).append("\n");
+                } else {
+                    sb.append("⓪b H.264 帧流（screenrecord）：⚠️ 进程在但暂无解码帧，")
+                            .append(top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot()).append("\n");
+                }
+            } else {
+                sb.append("⓪b H.264 帧流（screenrecord）：❌ ").append(sErr)
+                        .append(top.bogey.touch_tool.service.display.ShellFrameStream.isBannedForSession()
+                                ? "（已加入本会话黑名单）" : "").append("\n");
+            }
+            top.bogey.touch_tool.service.display.ShellFrameStream.stop();
+
             // 1) 隐藏 API 直取 + shell 截屏（screencap）：诊断重置缓存强制实测
             top.bogey.touch_tool.service.MainAccessibilityService.hiddenCaptureOk = null;
             long t0 = android.os.SystemClock.elapsedRealtime();
@@ -726,7 +749,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 sb.append("\n④ 端到端实测（当前模式取图）：❌ ").append(cost3).append("ms 未取到图\n");
             }
 
-            sb.append("\n提示：智能模式优先级 = 主屏镜像 → 无障碍截屏（频控 1s）→ shell 截屏 → 录屏；"
+            sb.append("\n提示：智能模式优先级 = 主屏镜像 → H.264 帧流 → 无障碍截屏（频控 1s）→ shell 截屏 → 录屏；"
                     + "镜像/上一级不可用时自动落到下一级，无需手动干预。");
             String text = sb.toString();
             top.bogey.touch_tool.utils.AppLog.add("截图诊断", "结果", text);

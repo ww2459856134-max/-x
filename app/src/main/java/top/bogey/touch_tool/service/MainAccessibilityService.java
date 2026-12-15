@@ -212,6 +212,7 @@ public class MainAccessibilityService extends AccessibilityService {
         }
         connected.setValue(false);
         top.bogey.touch_tool.service.display.MainScreenMirror.stop();
+        top.bogey.touch_tool.service.display.ShellFrameStream.stop();
         setEnabled(false);
         MainApplication.getInstance().setService(null);
         FloatWindow.reset();
@@ -1196,6 +1197,15 @@ public class MainAccessibilityService extends AccessibilityService {
             } else {
                 // 建屏失败（ROM 拒绝 shell 虚拟屏）：本会话不再反复尝试
                 top.bogey.touch_tool.service.display.MainScreenMirror.banForSession();
+            }
+            // H.264 帧流（screenrecord 通道，MIUI 未封）：常驻流硬件解码，取最新帧
+            String h264Err = top.bogey.touch_tool.service.display.ShellFrameStream.start();
+            if (h264Err == null) {
+                Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
+                if (streamed != null && !streamed.isRecycled()) {
+                    lastShotSource = "H.264帧流";
+                    return streamed;
+                }
             }
             long t0 = SystemClock.elapsedRealtime();
             Bitmap shot = getScreenShotByAccessibility();
