@@ -664,8 +664,9 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：✅ 正常，全程 ").append(costH).append("ms，")
                         .append(hid.getWidth()).append("x").append(hid.getHeight()).append("\n");
             } else {
-                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：❌ 不可用（").append(costH)
-                        .append("ms），失败原因见运行日志（captureScreenHidden 开头条目）\n");
+                String diag = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) top.bogey.touch_tool.service.super_user.SuperUser.getInstance()).getCaptureDiag();
+                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：❌ 不可用（").append(costH).append("ms）")
+                        .append(diag == null || diag.isEmpty() ? "" : "\n    失败原因：" + diag).append("\n");
             }
             long tCap = android.os.SystemClock.elapsedRealtime();
             android.graphics.Bitmap cap = svc.getScreenShotByShellCap();

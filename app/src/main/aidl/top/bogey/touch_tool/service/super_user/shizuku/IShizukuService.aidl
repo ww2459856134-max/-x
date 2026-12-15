@@ -28,4 +28,5 @@ interface IShizukuService {
     // 隐藏 API 直取屏幕：SurfaceControl.screenshot / ScreenCapture.captureDisplay，
     // shell uid 持有 READ_FRAME_BUFFER，免进程启动免管道传输，screencap 同款内核路径
     android.graphics.Bitmap captureScreenHidden() = 19;
+    String getCaptureDiag() = 20;
 }

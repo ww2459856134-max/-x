@@ -283,9 +283,27 @@ public class ShizukuSuperUser implements ISuperUser {
             return shizukuService.captureScreenHidden();
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
+            lastCaptureDiag = "binder 调用异常：" + throwable;
             return null;
         }
     }
+
+    /** 最近一次隐藏 API 截取失败的诊断串（服务端逐签名记录）。 */
+    public String getCaptureDiag() {
+        String remote = "";
+        if (shizukuService != null) {
+            try {
+                remote = shizukuService.getCaptureDiag();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (remote != null && !remote.isEmpty()) {
+            lastCaptureDiag = remote;
+        }
+        return lastCaptureDiag;
+    }
+
+    private String lastCaptureDiag = "";
 
     private void bindShizukuService() {
         if (shizukuService == null) {

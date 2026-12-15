@@ -231,8 +231,18 @@ public class ShizukuService extends IShizukuService.Stub {
      * Android 12+ ScreenCapture.captureDisplay / SurfaceControl.screenshot(Rect,int,int,int)
      * / 旧版 (Rect,int,int,int,int,boolean,int)。
      */
+    private String captureDiag = "";
+
+    @Override
+    public String getCaptureDiag() {
+        String d = captureDiag;
+        captureDiag = "";
+        return d;
+    }
+
     @Override
     public android.graphics.Bitmap captureScreenHidden() {
+        captureDiag = "";
         // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——Args 构造器
         // 包级私有，必须走其 Builder（Builder 同为隐藏类，用 HiddenApiBypass 实例化）
         try {
@@ -263,15 +273,15 @@ public class ShizukuService extends IShizukuService.Stub {
                             if (soft != null) return soft;
                         }
                     }
-                    shellLog("captureScreenHidden: captureDisplay 返回 " + buffer);
+                    captureDiag = "captureDisplay 返回 " + buffer;
                 } else {
-                    shellLog("captureScreenHidden: 未找到 DisplayCaptureArgs.Builder");
+                    captureDiag = "未找到 DisplayCaptureArgs.Builder";
                 }
             } else {
-                shellLog("captureScreenHidden: 未找到 DisplayCaptureArgs 类");
+                captureDiag = "未找到 DisplayCaptureArgs 类";
             }
         } catch (Throwable t) {
-            shellLog("captureScreenHidden(12+): " + t);
+            captureDiag = "(12+) " + t;
             Log.w(TAG, "ScreenCapture.captureDisplay 不可用", t);
         }
         // 2) Android 10/11：SurfaceControl.screenshot(Rect, int, int, int rotation)
@@ -282,7 +292,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     new android.graphics.Rect(), 0, 0, android.view.Surface.ROTATION_0);
             if (b != null) return b;
         } catch (Throwable t) {
-            shellLog("captureScreenHidden(Rect,3int): " + t);
+            captureDiag = captureDiag + " | (10/11) " + t;
         }
         // 3) Android 9/10 旧签名
         try {
@@ -293,7 +303,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     new android.graphics.Rect(), 0, 0, 0, 0, true, android.view.Surface.ROTATION_0);
             if (b != null) return b;
         } catch (Throwable t) {
-            shellLog("captureScreenHidden(旧签名): " + t);
+            captureDiag = captureDiag + " | (旧) " + t;
         }
         return null;
     }
