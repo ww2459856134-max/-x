@@ -69,7 +69,7 @@ public class ShellScreencap {
         java.io.InputStream pipeIn = null;
         if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
             ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
-            android.os.ParcelFileDescriptor pfd = su.startProcessStream(new String[]{"screencap"});
+            android.os.ParcelFileDescriptor pfd = su.startProcessStream(new String[]{"screencap"}, "screencap");
             if (pfd != null) {
                 try {
                     pipeIn = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);

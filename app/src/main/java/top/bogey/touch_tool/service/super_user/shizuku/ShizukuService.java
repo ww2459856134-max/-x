@@ -481,19 +481,25 @@ public class ShizukuService extends IShizukuService.Stub {
         return null;
     }
 
-    private java.lang.Process procProcess;
-    private Thread procPump;
+    /** 按键名隔离的子进程槽：screenrecord（帧流）与 screencap（截屏）各自独立，互不顶杀。 */
+    private final java.util.Map<String, java.lang.Process> procProcesses = new HashMap<>();
+    private final java.util.Map<String, Thread> procPumps = new HashMap<>();
     private String procDiag = "";
 
     @Override
     public android.os.ParcelFileDescriptor startProcessStream(String[] cmd) {
-        stopProcessStream();
+        return startProcessStream2(cmd, "legacy");
+    }
+
+    @Override
+    public android.os.ParcelFileDescriptor startProcessStream2(String[] cmd, String key) {
+        stopProcessStream2(key);
         try {
-            procProcess = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+            java.lang.Process proc = new ProcessBuilder(cmd).redirectErrorStream(false).start();
             android.os.ParcelFileDescriptor[] pipe = android.os.ParcelFileDescriptor.createPipe();
-            java.io.InputStream in = procProcess.getInputStream();
+            java.io.InputStream in = proc.getInputStream();
             java.io.OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]);
-            procPump = new Thread(() -> {
+            Thread pump = new Thread(() -> {
                 byte[] b = new byte[16384];
                 try {
                     int n;
@@ -503,34 +509,41 @@ public class ShizukuService extends IShizukuService.Stub {
                     try { out.close(); } catch (Throwable ignored) { }
                     try { in.close(); } catch (Throwable ignored) { }
                 }
-            }, "proc-pump");
-            procPump.setDaemon(true);
-            procPump.start();
+            }, "proc-pump-" + key);
+            pump.setDaemon(true);
+            pump.start();
+            procProcesses.put(key, proc);
+            procPumps.put(key, pump);
             procDiag = "";
-            Log.i(TAG, "startProcessStream: " + String.join(" ", cmd));
+            Log.i(TAG, "startProcessStream2[" + key + "]: " + String.join(" ", cmd));
             return pipe[0];
         } catch (Throwable t) {
             procDiag = String.valueOf(t);
-            Log.w(TAG, "startProcessStream 失败", t);
-            stopProcessStream();
+            Log.w(TAG, "startProcessStream2[" + key + "] 失败", t);
+            stopProcessStream2(key);
             return null;
         }
     }
 
     @Override
     public void stopProcessStream() {
-        if (procProcess != null) {
-            procProcess.destroy();
+        stopProcessStream2("legacy");
+    }
+
+    @Override
+    public void stopProcessStream2(String key) {
+        java.lang.Process proc = procProcesses.remove(key);
+        if (proc != null) {
+            proc.destroy();
             // 等旧实例退出，避免 screenrecord 单实例限制下新进程秒退
             try {
-                if (!procProcess.waitFor(500L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    procProcess.destroyForcibly();
+                if (!proc.waitFor(500L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    proc.destroyForcibly();
                 }
             } catch (Throwable ignored) {
             }
-            procProcess = null;
         }
-        procPump = null;
+        procPumps.remove(key);
     }
 
     @Override

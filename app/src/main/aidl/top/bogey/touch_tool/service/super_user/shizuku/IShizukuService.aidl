@@ -34,4 +34,7 @@ interface IShizukuService {
     void stopProcessStream() = 22;
     // 主屏镜像建屏失败的分步诊断（SurfaceControl 各步结果）
     String getMainMirrorDiag() = 23;
+    // 按键名隔离的子进程流：screenrecord（帧流）与 screencap（截屏）互不顶杀
+    android.os.ParcelFileDescriptor startProcessStream2(in String[] cmd, String key) = 24;
+    void stopProcessStream2(String key) = 25;
 }

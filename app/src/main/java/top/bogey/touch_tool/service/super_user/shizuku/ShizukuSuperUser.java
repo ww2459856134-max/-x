@@ -47,7 +47,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * 是否复用旧服务进程；用 APK versionCode 会导致装新包后旧服务一直被复用，改动不生效）。
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      */
-    public static final int USER_SERVICE_VERSION = 4;
+    public static final int USER_SERVICE_VERSION = 5;
 
     @Keep
     public ShizukuSuperUser() {
@@ -298,15 +298,15 @@ public class ShizukuSuperUser implements ISuperUser {
 
     public String lastProcError = "";
 
-    /** 在 shell uid 服务进程内拉起命令，返回 stdout 管道（服务进程天生 shell 权限，无需 newProcess API）。 */
-    public android.os.ParcelFileDescriptor startProcessStream(String[] cmd) {
+    /** 在 shell uid 服务进程内拉起命令，返回 stdout 管道（key 隔离：screenrecord/screencap 互不顶杀）。 */
+    public android.os.ParcelFileDescriptor startProcessStream(String[] cmd, String key) {
         lastProcError = "";
         if (shizukuService == null) {
             lastProcError = "Shizuku 服务未连接";
             return null;
         }
         try {
-            android.os.ParcelFileDescriptor pfd = shizukuService.startProcessStream(cmd);
+            android.os.ParcelFileDescriptor pfd = shizukuService.startProcessStream2(cmd, key);
             if (pfd == null) lastProcError = "服务端拉起失败";
             return pfd;
         } catch (Throwable throwable) {
@@ -316,10 +316,10 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
-    public void stopProcessStream() {
+    public void stopProcessStream(String key) {
         if (shizukuService == null) return;
         try {
-            shizukuService.stopProcessStream();
+            shizukuService.stopProcessStream2(key);
         } catch (Throwable ignored) {
         }
     }

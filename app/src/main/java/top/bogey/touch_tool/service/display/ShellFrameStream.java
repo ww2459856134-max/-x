@@ -166,7 +166,7 @@ public class ShellFrameStream {
             return false;
         }
         ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
-        android.os.ParcelFileDescriptor pfd = su.startProcessStream(cmd);
+        android.os.ParcelFileDescriptor pfd = su.startProcessStream(cmd, "screenrecord");
         if (pfd == null) {
             lastError = "拉起 screenrecord 失败: " + su.lastProcError;
             return false;
@@ -175,7 +175,7 @@ public class ShellFrameStream {
             streamIn = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);
         } catch (Throwable t) {
             lastError = "管道包装失败: " + t;
-            su.stopProcessStream();
+            su.stopProcessStream("screenrecord");
             return false;
         }
         if (streamIn == null) {
@@ -519,7 +519,7 @@ public class ShellFrameStream {
         releaseDecoder();
         // 清掉旧进程，避免每次重启泄漏一个 screenrecord
         if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
-            ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream();
+            ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream("screenrecord");
         }
         if (streamIn != null) {
             try {
@@ -785,7 +785,7 @@ public class ShellFrameStream {
         if (!running && streamIn == null && decoder == null) return;
         running = false;
         if (SuperUser.getInstance() instanceof ShizukuSuperUser) {
-            ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream();
+            ((ShizukuSuperUser) SuperUser.getInstance()).stopProcessStream("screenrecord");
         }
         cleanup();
         top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "停止", "");
