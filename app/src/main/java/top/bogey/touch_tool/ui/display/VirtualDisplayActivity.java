@@ -750,6 +750,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 sb.append("\n④ 端到端实测（当前模式取图）：✅ ").append(cost3).append("ms，")
                         .append(end.getWidth()).append("x").append(end.getHeight())
                         .append("，实际来源：").append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotSource)
+                        .append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotFallback.isEmpty()
+                                ? "" : "｜" + top.bogey.touch_tool.service.MainAccessibilityService.lastShotFallback)
                         .append("\n");
             } else {
                 sb.append("\n④ 端到端实测（当前模式取图）：❌ ").append(cost3).append("ms 未取到图\n");

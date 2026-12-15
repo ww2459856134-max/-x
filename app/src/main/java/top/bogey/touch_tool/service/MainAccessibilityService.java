@@ -1176,6 +1176,9 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 最近一次成功取图的实际来源（诊断用）：主屏镜像/无障碍截屏/shell 截屏/录屏。 */
     public static String lastShotSource = "";
 
+    /** 帧流未命中时的原因快照（诊断用），成功命中则清空。 */
+    public static volatile String lastShotFallback = "";
+
     /** 隐藏 API 直取可用性缓存（null=未试过；诊断会重置）。 */
     public static volatile Boolean hiddenCaptureOk = null;
 
@@ -1204,8 +1207,13 @@ public class MainAccessibilityService extends AccessibilityService {
                 Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
                 if (streamed != null && !streamed.isRecycled()) {
                     lastShotSource = "H.264帧流";
+                    lastShotFallback = "";
                     return streamed;
                 }
+                // 没取到：把帧流的实时状态留给诊断（分清是刚启动/重启中/真无帧）
+                lastShotFallback = "帧流未命中（" + top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot() + "）";
+            } else {
+                lastShotFallback = "帧流启动失败（" + h264Err + "）";
             }
             long t0 = SystemClock.elapsedRealtime();
             Bitmap shot = getScreenShotByAccessibility();

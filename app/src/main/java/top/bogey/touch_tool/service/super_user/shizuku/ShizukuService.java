@@ -225,15 +225,20 @@ public class ShizukuService extends IShizukuService.Stub {
             ensureHiddenApiExemptions();
             releaseMainMirror();
             Class<?> sc = Class.forName("android.view.SurfaceControl");
-            // 探针：这个 ROM 的 SurfaceControl 到底有哪些可用方法（决定建屏路线）
+            // 探针：这个 ROM 的 SurfaceControl / Transaction 到底还剩哪些 Display 相关方法
             StringBuilder avail = new StringBuilder();
             for (java.lang.reflect.Method m : sc.getDeclaredMethods()) {
-                String n = m.getName();
-                if (n.contains("createDisplay") || n.contains("DisplayToken") || n.contains("setDisplaySurface")
-                        || n.contains("setDisplayLayerStack") || n.contains("setDisplayProjection"))
-                    avail.append(n).append(" ");
+                if (m.getName().toLowerCase().contains("display")) avail.append(m.getName()).append(' ');
             }
-            mirrorDiag = "可用方法: " + (avail.length() == 0 ? "（无匹配）" : avail.toString());
+            for (Class<?> c : sc.getDeclaredClasses()) {
+                if (c.getSimpleName().equals("Transaction")) {
+                    avail.append("｜Transaction: ");
+                    for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                        if (m.getName().toLowerCase().contains("display")) avail.append(m.getName()).append(' ');
+                    }
+                }
+            }
+            mirrorDiag = "Display相关方法: " + (avail.length() == 0 ? "（无匹配）" : avail.toString());
             // scrcpy 同款：SurfaceFlinger 层直建虚拟显示（screenrecord 同一通道，shell uid
             // 天然有权，不受 DisplayManager/ROM 应用层拦截），再把主屏内容挂到应用传入的 Surface
             Object token;
