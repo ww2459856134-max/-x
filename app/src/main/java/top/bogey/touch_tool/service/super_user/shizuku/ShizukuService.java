@@ -233,6 +233,18 @@ public class ShizukuService extends IShizukuService.Stub {
      */
     private String captureDiag = "";
 
+    private static String deep(Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        int depth = 0;
+        while (t != null && depth < 4) {
+            if (depth > 0) sb.append(" <- ");
+            sb.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+            t = t.getCause();
+            depth++;
+        }
+        return sb.toString();
+    }
+
     @Override
     public String getCaptureDiag() {
         String d = captureDiag;
@@ -310,7 +322,7 @@ public class ShizukuService extends IShizukuService.Stub {
                 captureDiag = "未找到 DisplayCaptureArgs 类";
             }
         } catch (Throwable t) {
-            captureDiag = "(12+) " + t;
+            captureDiag = captureDiag + " | (12+) " + deep(t);
             Log.w(TAG, "ScreenCapture.captureDisplay 不可用", t);
         }
         // 2) Android 10/11：SurfaceControl.screenshot(Rect, int, int, int rotation)
