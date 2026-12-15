@@ -42,6 +42,8 @@ public class ShellFrameStream {
     // 分段探针：定位「无解码帧」卡在哪一环（读流/NAL 解析/AU 喂入/解码输出）
     private static volatile long statBytes = 0, statNal = 0, statAu = 0, statOut = 0;
     private static volatile String feedStage = "";
+    private static volatile String probeHead = "";  // 流头部原始字节（hex），判断是否纯 Annex-B
+    private static volatile String probeTypes = ""; // 前几个 NAL 类型序列
     private static volatile boolean bannedForSession = false;
 
     public static boolean isRunning() {
@@ -104,6 +106,8 @@ public class ShellFrameStream {
                 lastError = "";
                 statBytes = statNal = statAu = statOut = 0;
                 feedStage = "";
+                probeHead = "";
+                probeTypes = "";
                 top.bogey.touch_tool.utils.AppLog.add("H.264帧流", "启动", width + "x" + height);
                 // 无帧看门狗：screenrecord 首帧要 1~3 秒（MIUI 更慢），8 秒仍无帧才判死回退
                 frameHandler.postDelayed(() -> {
@@ -172,6 +176,12 @@ public class ShellFrameStream {
                     eof = true;
                 } else if (n > 0) {
                     statBytes += n;
+                    if (probeHead.length() < 56) {
+                        StringBuilder sb = new StringBuilder(probeHead);
+                        for (int i = 0; i < n && probeHead.length() + 2 < 56; i++)
+                            sb.append(String.format("%02X", chunk[i]));
+                        probeHead = sb.toString();
+                    }
                     acc.write(chunk, 0, n);
                     byte[] data = acc.toByteArray();
                     int pos = 0;
@@ -186,6 +196,7 @@ public class ShellFrameStream {
                         System.arraycopy(data, nalStart, nal, 0, nal.length);
                         int type = nal[0] & 0x1F;
                         statNal++;
+                        if (probeTypes.split(",").length <= 12) probeTypes = probeTypes + type + ",";
                         // 抓第一组 SPS/PPS：作为 csd 注入解码器（盲配分辨率很多机型静默不出帧）
                         if (type == 7 && sps == null) sps = nal;
                         if (type == 8 && pps == null && sps != null) pps = nal;
@@ -438,7 +449,8 @@ public class ShellFrameStream {
         if (!running) return "H.264帧流：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
         long age = SystemClock.elapsedRealtime() - cacheTs;
         if (cacheTs == 0)
-            return "H.264帧流：运行中 " + width + "x" + height + "，从未收到解码帧（" + feedStage + "）";
+            return "H.264帧流：运行中 " + width + "x" + height + "，从未收到解码帧（" + feedStage
+                    + "｜头部 " + probeHead + "｜NAL类型 " + probeTypes + "）";
         return "H.264帧流：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
     }
 }
