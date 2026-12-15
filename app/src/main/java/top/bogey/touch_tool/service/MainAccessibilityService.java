@@ -1248,6 +1248,8 @@ public class MainAccessibilityService extends AccessibilityService {
      * 参考「屏译」实现）；raw 通道不可用时回退 PNG 落盘 + base64 分块（300-700ms）。
      * 无弹窗、无频控、可连续调用，适合连续轮询场景。
      */
+    public static boolean lastShellCapWasRaw = false;
+
     public Bitmap getScreenShotByShellCap() {
         // 最快通道：Shizuku 服务进程内隐藏 API SurfaceControl.screenshot /
         // ScreenCapture.captureDisplay（READ_FRAME_BUFFER），免 fork 免管道
@@ -1265,9 +1267,11 @@ public class MainAccessibilityService extends AccessibilityService {
         try {
             Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();
             if (raw != null && !raw.isRecycled()) {
+                lastShellCapWasRaw = true;
                 replaceScreenShot(raw);
                 return raw;
             }
+            lastShellCapWasRaw = false;
         } catch (Throwable ignored) {
         }
         // 慢路径：PNG + base64 分块

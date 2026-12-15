@@ -22,18 +22,51 @@ import top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser;
  */
 public class ShellScreencap {
 
+    /** 最近一次 spawn 失败的描述（诊断用）。 */
+    public static String lastSpawnError = "";
+
+    /**
+     * Shizuku 拉起 shell 进程（自适应重载）：不同版本 Shizuku 的 newProcess
+     * 签名不同（(String[]) / (String[],String[],String) 等），逐个尝试。
+     */
+    public static Process spawn(String[] cmd) {
+        lastSpawnError = "";
+        try {
+            Class<?> shizuku = Class.forName("rikka.shizuku.Shizuku");
+            for (java.lang.reflect.Method m : shizuku.getMethods()) {
+                if (!"newProcess".equals(m.getName())) continue;
+                Class<?>[] pts = m.getParameterTypes();
+                try {
+                    if (pts.length == 1 && pts[0] == String[].class) {
+                        return (Process) m.invoke(null, (Object) cmd);
+                    }
+                    if (pts.length == 2 && pts[0] == String[].class) {
+                        return (Process) m.invoke(null, cmd, null);
+                    }
+                    if (pts.length == 3 && pts[0] == String[].class) {
+                        return (Process) m.invoke(null, cmd, null, null);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            StringBuilder sig = new StringBuilder();
+            for (java.lang.reflect.Method m : shizuku.getMethods()) {
+                if ("newProcess".equals(m.getName())) {
+                    sig.append(m.toString()).append("; ");
+                }
+            }
+            lastSpawnError = sig.length() == 0 ? "Shizuku 无 newProcess 方法" : "签名不匹配: " + sig;
+        } catch (Throwable t) {
+            lastSpawnError = "Shizuku 类不可用: " + t;
+        }
+        return null;
+    }
+
     /** 取一帧主屏截图。失败返回 null（调用方回退 PNG/录屏/无障碍）。 */
     public static Bitmap capture() {
         if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) return null;
-        Process process;
-        try {
-            // Shizuku.newProcess 在部分新版本被移出公开 API，反射调用以兼容
-            Class<?> shizuku = Class.forName("rikka.shizuku.Shizuku");
-            process = (Process) shizuku.getMethod("newProcess", String[].class, String[].class, String.class)
-                    .invoke(null, (Object) new String[]{"screencap"}, null, null);
-        } catch (Throwable ignored) {
-            return null;
-        }
+        Process process = spawn(new String[]{"screencap"});
+        if (process == null) return null;
         try (InputStream in = process.getInputStream()) {
             byte[] header = readFully(in, 16);
             if (header == null) return null;

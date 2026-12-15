@@ -122,13 +122,10 @@ public class ShellFrameStream {
 
     /** 拉起 screenrecord 进程并启动解码喂流线程。 */
     private static boolean launch() {
-        try {
-            Class<?> shizuku = Class.forName("rikka.shizuku.Shizuku");
-            process = (java.lang.Process) shizuku.getMethod("newProcess", String[].class, String[].class, String.class)
-                    .invoke(null, (Object) new String[]{
-                            "screenrecord", "--output-format=h264", "--time-limit", "180", "-"}, null, null);
-        } catch (Throwable t) {
-            lastError = "拉起 screenrecord 失败: " + t;
+        String[] cmd = new String[]{"screenrecord", "--output-format=h264", "--time-limit", "180", "-"};
+        process = top.bogey.touch_tool.utils.ShellScreencap.spawn(cmd);
+        if (process == null) {
+            lastError = "拉起 screenrecord 失败: " + top.bogey.touch_tool.utils.ShellScreencap.lastSpawnError;
             return false;
         }
         if (process == null) {
