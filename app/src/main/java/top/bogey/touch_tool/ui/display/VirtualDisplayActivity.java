@@ -652,10 +652,23 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             }
             top.bogey.touch_tool.service.display.MainScreenMirror.stop();
 
-            // 1) shell 截屏（screencap）
+            // 1) 隐藏 API 直取 + shell 截屏（screencap）
             long t0 = android.os.SystemClock.elapsedRealtime();
+            android.graphics.Bitmap hid = null;
+            if (top.bogey.touch_tool.service.super_user.SuperUser.getInstance()
+                    instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
+                hid = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) top.bogey.touch_tool.service.super_user.SuperUser.getInstance()).captureScreenHidden();
+            }
+            long costH = android.os.SystemClock.elapsedRealtime() - t0;
+            if (hid != null && !hid.isRecycled()) {
+                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：✅ 正常，全程 ").append(costH).append("ms，")
+                        .append(hid.getWidth()).append("x").append(hid.getHeight()).append("\n");
+            } else {
+                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：❌ 不可用（").append(costH).append("ms，此 ROM 可能移除了该隐藏接口）\n");
+            }
+            long tCap = android.os.SystemClock.elapsedRealtime();
             android.graphics.Bitmap cap = svc.getScreenShotByShellCap();
-            long cost0 = android.os.SystemClock.elapsedRealtime() - t0;
+            long cost0 = android.os.SystemClock.elapsedRealtime() - tCap;
             if (cap != null && !cap.isRecycled()) {
                 sb.append("① shell 截屏（screencap raw）：✅ 正常，全程 ").append(cost0).append("ms，")
                         .append(cap.getWidth()).append("x").append(cap.getHeight())

@@ -224,6 +224,60 @@ public class ShizukuService extends IShizukuService.Stub {
         Log.i(TAG, "主屏镜像已释放");
     }
 
+    /**
+     * 隐藏 API 直取主屏：shell uid 持有 READ_FRAME_BUFFER，SurfaceFlinger 合成端
+     * 直接出 HardwareBuffer（screencap 同款内核路径），但免去 fork 进程与 13MB
+     * stdout 管道传输，单次预期 100~300ms。按系统版本依次尝试三种签名：
+     * Android 12+ ScreenCapture.captureDisplay / SurfaceControl.screenshot(Rect,int,int,int)
+     * / 旧版 (Rect,int,int,int,int,boolean,int)。
+     */
+    @Override
+    public android.graphics.Bitmap captureScreenHidden() {
+        // 1) Android 12+：android.window.ScreenCapture.captureDisplay(DisplayCaptureArgs)
+        try {
+            Class<?> sc = Class.forName("android.window.ScreenCapture");
+            Class<?> argsClass = null;
+            for (Class<?> c : sc.getDeclaredClasses()) {
+                if ("android.window.ScreenCapture$DisplayCaptureArgs".equals(c.getName())) argsClass = c;
+            }
+            if (argsClass != null) {
+                Object builder = argsClass.getDeclaredConstructor().newInstance();
+                Object args = builder.getClass().getMethod("build").invoke(builder);
+                Object buffer = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                        sc, null, "captureDisplay", args);
+                if (buffer != null) {
+                    android.graphics.Bitmap b = (android.graphics.Bitmap)
+                            buffer.getClass().getMethod("asBitmap").invoke(buffer);
+                    if (b != null) return b;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ScreenCapture.captureDisplay 不可用：" + t);
+        }
+        // 2) Android 10/11：SurfaceControl.screenshot(Rect, int, int, int rotation)
+        try {
+            android.graphics.Bitmap b = (android.graphics.Bitmap) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                    android.view.SurfaceControl.class, null, "screenshot",
+                    new Class[]{android.graphics.Rect.class, int.class, int.class, int.class},
+                    new android.graphics.Rect(), 0, 0, android.view.Surface.ROTATION_0);
+            if (b != null) return b;
+        } catch (Throwable t) {
+            Log.w(TAG, "SurfaceControl.screenshot(Rect,int,int,int) 不可用：" + t);
+        }
+        // 3) Android 9/10 旧签名
+        try {
+            android.graphics.Bitmap b = (android.graphics.Bitmap) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                    android.view.SurfaceControl.class, null, "screenshot",
+                    new Class[]{android.graphics.Rect.class, int.class, int.class,
+                            int.class, int.class, boolean.class, int.class},
+                    new android.graphics.Rect(), 0, 0, 0, 0, true, android.view.Surface.ROTATION_0);
+            if (b != null) return b;
+        } catch (Throwable t) {
+            Log.w(TAG, "SurfaceControl.screenshot(旧签名) 不可用：" + t);
+        }
+        return null;
+    }
+
     @Override
     public void releaseVirtualDisplay(int displayId) {
         displays.remove(displayId);

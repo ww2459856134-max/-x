@@ -25,4 +25,7 @@ interface IShizukuService {
     // 主屏镜像（DisplayManager.createVirtualDisplay AUTO_MIRROR，shell uid 通道）
     int createMainMirror(int width, int height, in Surface surface) = 17;
     void releaseMainMirror() = 18;
+    // 隐藏 API 直取屏幕：SurfaceControl.screenshot / ScreenCapture.captureDisplay，
+    // shell uid 持有 READ_FRAME_BUFFER，免进程启动免管道传输，screencap 同款内核路径
+    android.graphics.Bitmap captureScreenHidden() = 19;
 }

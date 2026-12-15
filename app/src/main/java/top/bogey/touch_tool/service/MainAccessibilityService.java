@@ -1233,6 +1233,18 @@ public class MainAccessibilityService extends AccessibilityService {
      * 无弹窗、无频控、可连续调用，适合连续轮询场景。
      */
     public Bitmap getScreenShotByShellCap() {
+        // 最快通道：Shizuku 服务进程内隐藏 API SurfaceControl.screenshot /
+        // ScreenCapture.captureDisplay（READ_FRAME_BUFFER），免 fork 免管道
+        if (SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
+            try {
+                Bitmap hidden = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) SuperUser.getInstance()).captureScreenHidden();
+                if (hidden != null && !hidden.isRecycled()) {
+                    replaceScreenShot(hidden);
+                    return hidden;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         // 快路径：raw 帧直读
         try {
             Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();

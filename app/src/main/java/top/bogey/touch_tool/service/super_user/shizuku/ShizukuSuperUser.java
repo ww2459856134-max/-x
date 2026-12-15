@@ -273,6 +273,20 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    /**
+     * 隐藏 API 直取主屏（shell uid READ_FRAME_BUFFER）：SurfaceFlinger 合成端直接出图，
+     * 免 fork 免管道，预期比 screencap 命令快。失败返回 null（调用方回退 screencap）。
+     */
+    public android.graphics.Bitmap captureScreenHidden() {
+        if (shizukuService == null) return null;
+        try {
+            return shizukuService.captureScreenHidden();
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+            return null;
+        }
+    }
+
     private void bindShizukuService() {
         if (shizukuService == null) {
             if (Shizuku.getVersion() < 12) {
