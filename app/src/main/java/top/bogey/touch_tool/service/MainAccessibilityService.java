@@ -1185,6 +1185,73 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 主屏截图：按 VD_MAIN_SHOT_MODE 三种模式取图。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
+        // 模式 3~7 单选通道：只用指定来源，失败不回退（与模式 2 一致，便于对比测试各通道）
+        if (mode >= 3) {
+            switch (mode) {
+                case 3: { // 仅主屏镜像
+                    String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
+                    if (err == null) {
+                        Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                        if (mirrored != null && !mirrored.isRecycled()) {
+                            lastShotSource = "主屏镜像";
+                            return mirrored;
+                        }
+                    } else {
+                        top.bogey.touch_tool.service.display.MainScreenMirror.banForSession();
+                    }
+                    lastShotFallback = "镜像单选未命中（" + (err == null ? "无帧" : err) + "）";
+                    return null;
+                }
+                case 4: { // 仅 H.264 帧流
+                    String h264Err = top.bogey.touch_tool.service.display.ShellFrameStream.start();
+                    if (h264Err == null) {
+                        Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
+                        if (streamed != null && !streamed.isRecycled()) {
+                            lastShotSource = "H.264帧流";
+                            lastShotFallback = "";
+                            return streamed;
+                        }
+                        lastShotFallback = "帧流单选未命中（" + top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot() + "）";
+                    } else {
+                        lastShotFallback = "帧流单选启动失败（" + h264Err + "）";
+                    }
+                    return null;
+                }
+                case 5: { // 仅 shell screencap（跳过隐藏 API 直取）
+                    Bitmap shot = getScreenShotByShellCapRaw();
+                    if (shot != null) lastShotSource = "shell 截屏";
+                    return shot;
+                }
+                case 6: { // 仅隐藏 API 直取（SurfaceControl.screenshot）
+                    if (SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
+                        try {
+                            Bitmap hidden = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) SuperUser.getInstance()).captureScreenHidden();
+                            if (hidden != null && !hidden.isRecycled()) {
+                                replaceScreenShot(hidden);
+                                lastShotSource = "隐藏API直取";
+                                return hidden;
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    lastShotFallback = "隐藏API单选未命中（需 Shizuku 激活）";
+                    return null;
+                }
+                case 6: { // 仅录屏
+                    if (isCaptureEnabled()) {
+                        lastShotSource = "录屏";
+                        return getScreenShotByCapture();
+                    }
+                    startCapture(result -> {
+                        if (!result) top.bogey.touch_tool.utils.AppLog.add("截图", "录屏授权", "用户拒绝，本次无可用截图");
+                    });
+                    lastShotFallback = "录屏单选未授权";
+                    return null;
+                }
+                default:
+                    break;
+            }
+        }
         // 模式 0 智能：无障碍截屏最快（实测 ~70ms），优先；触发系统 1 秒频控时
         // 回退 shell screencap（无频控，可连续调用）；最后才是录屏
         if (mode == 0) {
@@ -1283,6 +1350,21 @@ public class MainAccessibilityService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
         // 慢路径：PNG + base64 分块
+        return getScreenShotByShellCapPng();
+    }
+
+    /** 仅 screencap（raw 直读 + PNG 兜底），供「仅 shell 截屏」单选模式使用，跳过隐藏 API 直取。 */
+    public Bitmap getScreenShotByShellCapRaw() {
+        try {
+            Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();
+            if (raw != null && !raw.isRecycled()) {
+                lastShellCapWasRaw = true;
+                replaceScreenShot(raw);
+                return raw;
+            }
+            lastShellCapWasRaw = false;
+        } catch (Throwable ignored) {
+        }
         return getScreenShotByShellCapPng();
     }
 

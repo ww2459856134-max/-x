@@ -83,15 +83,19 @@ public class ToolView extends Fragment {
         }
     }
 
-    /** 主屏截图模式三选一：智能（无障碍优先+screencap 兜底）/ 录屏 / 无障碍截屏。 */
+    /** 主屏截图模式七选一：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。 */
     private static void showMainShotModeDialog(android.content.Context context) {
         int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
         String[] modes = {"智能（主屏镜像→H.264帧流→无障碍→shell→录屏，毫秒级，推荐）",
-                "录屏（MediaProjection，需授权）",
-                "无障碍截屏（仅此来源，约 1 秒频控）"};
-        String[] labels = {"智能", "录屏", "无障碍截屏"};
+                "仅录屏（MediaProjection，需授权，失败回退无障碍）",
+                "仅无障碍截屏（约 1 秒频控）",
+                "仅主屏镜像（Shizuku，毫秒级）",
+                "仅 H.264 帧流（screenrecord 软/硬解）",
+                "仅 shell 截屏（screencap，无频控）",
+                "仅隐藏 API 直取（SurfaceControl.screenshot，~70ms）"};
+        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "shell 截屏", "隐藏API直取"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
-                .setTitle("主屏截图模式（当前：" + labels[Math.max(0, Math.min(2, current))] + "）")
+                .setTitle("主屏截图模式（当前：" + labels[Math.max(0, Math.min(labels.length - 1, current))] + "）")
                 .setSingleChoiceItems(modes, current, (d, which) -> {
                     top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.set(which);
                     android.widget.Toast.makeText(context, "已切换：" + labels[which], android.widget.Toast.LENGTH_SHORT).show();
