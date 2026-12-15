@@ -641,8 +641,9 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                     sb.append("① 主屏镜像：✅ 正常，取帧 ").append(cost).append("ms，")
                             .append(b.getWidth()).append("x").append(b.getHeight()).append("\n");
                 } else {
-                    sb.append("① 主屏镜像：⚠️ 建屏成功但取不到帧（").append(cost).append("ms），")
-                            .append(top.bogey.touch_tool.service.display.MainScreenMirror.diagSnapshot()).append("\n");
+                    sb.append("① 主屏镜像：❌ 建屏成功但 SurfaceFlinger 从未合成内容（已实测 ")
+                            .append(cost).append("ms 无帧）。本 ROM 不放行 shell 虚拟屏合成，镜像不可用，")
+                            .append("取图会自动回退录屏/无障碍截屏\n");
                 }
             } else {
                 sb.append("① 主屏镜像：❌ 建屏失败：").append(err)
