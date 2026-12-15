@@ -631,11 +631,11 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             android.graphics.Bitmap cap = svc.getScreenShotByShellCap();
             long cost0 = android.os.SystemClock.elapsedRealtime() - t0;
             if (cap != null && !cap.isRecycled()) {
-                sb.append("① shell 截屏（screencap）：✅ 正常，全程 ").append(cost0).append("ms，")
+                sb.append("① shell 截屏（screencap raw）：✅ 正常，全程 ").append(cost0).append("ms，")
                         .append(cap.getWidth()).append("x").append(cap.getHeight())
                         .append("（无频控，可连续调用）\n");
             } else {
-                sb.append("① shell 截屏（screencap）：❌ 失败（").append(cost0).append("ms，需 Shizuku 可用）\n");
+                sb.append("① shell 截屏（screencap raw）：❌ 失败（").append(cost0).append("ms，需 Shizuku 可用）\n");
             }
 
             // 2) 录屏

@@ -1206,11 +1206,25 @@ public class MainAccessibilityService extends AccessibilityService {
     }
 
     /**
-     * shell 截屏（screencap）：Shizuku 下用系统 screencap 命令落盘 PNG，再 base64
-     * 分块拉回解码（PNG 几 MB 超 binder 单次限制）。无弹窗、无频控、可连续调用，
-     * 单次全程约 300~700ms——速度不如无障碍截屏，但不吃 1 秒频控，适合连续轮询。
+     * shell 截屏：优先 screencap 原始帧直读（Shizuku.newProcess，~150-300ms，
+     * 参考「屏译」实现）；raw 通道不可用时回退 PNG 落盘 + base64 分块（300-700ms）。
+     * 无弹窗、无频控、可连续调用，适合连续轮询场景。
      */
     public Bitmap getScreenShotByShellCap() {
+        // 快路径：raw 帧直读
+        try {
+            Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();
+            if (raw != null && !raw.isRecycled()) {
+                replaceScreenShot(raw);
+                return raw;
+            }
+        } catch (Throwable ignored) {
+        }
+        // 慢路径：PNG + base64 分块
+        return getScreenShotByShellCapPng();
+    }
+
+    private Bitmap getScreenShotByShellCapPng() {
         if (!(SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser)) {
             return null;
         }
