@@ -206,12 +206,15 @@ public class MainScreenMirror {
         }
     }
 
+    /** 最近一次取图耗时（ms，诊断用）：新帧直取应 <5ms，回退缓存含全帧拷贝 ~10-20ms。 */
+    public static volatile long lastFetchCost = 0;
+
     /**
      * 任务取图入口：优先同步 acquire 最新帧（内容有变化时才有新缓冲），否则回退缓存。
      * 返回 null 表示镜像里没有任何可用帧（刚启动/主屏静止且无缓存）。
      */
     public static Bitmap getLatestMainFrame() {
-        if (!running || reader == null) return null;
+        long t0 = SystemClock.elapsedRealtime();
         try {
             Image image = reader.acquireLatestImage();
             if (image != null) {
@@ -220,18 +223,22 @@ public class MainScreenMirror {
                 Bitmap fresh = toSoftwareBitmap(image);
                 image.close();
                 if (fresh != null) {
-                    synchronized (frameLock) {
-                        cache = fresh;
-                        cacheTs = now;
-                    }
+                    // 新帧是刚创建的独占对象，直接返回：省掉一次 12.8MB 全帧 copy
+                    //（这正是以前比无障碍慢的主因——无障碍通道返回共享缓存，近乎零拷贝）。
+                    // 不进缓存：调用方（replaceScreenShot 链）之后会 recycle 位图，
+                    // 若与缓存同对象会污染缓存；缓存帧由心跳路径独立维护
+                    lastFetchCost = SystemClock.elapsedRealtime() - t0;
+                    return fresh;
                 }
             }
         } catch (Throwable ignored) {
         }
         synchronized (frameLock) {
-            // 同 ShellFrameStream：返回防御性副本，防外部 recycle 污染共享缓存
-            return (cache != null && !cache.isRecycled())
+            // 同 ShellFrameStream：回退共享缓存时必须返回防御性副本，防外部 recycle 污染缓存
+            Bitmap result = (cache != null && !cache.isRecycled())
                     ? cache.copy(Bitmap.Config.ARGB_8888, false) : null;
+            lastFetchCost = SystemClock.elapsedRealtime() - t0;
+            return result;
         }
     }
 
