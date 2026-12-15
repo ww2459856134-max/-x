@@ -27,6 +27,7 @@ import top.bogey.touch_tool.ui.tool.log.LogFloatView;
 
 public class ToolView extends Fragment {
     public static final String TOOL_CAPTURE_SERVICE = "capture_service";
+    public static final String TOOL_MAIN_SHOT_MODE = "main_shot_mode";
     public static final String TOOL_PACKAGE_ACTIVITY = "package_activity";
     public static final String TOOL_NODE_PICKER = "node_picker";
     public static final String TOOL_COLOR_PICKER = "color_picker";
@@ -41,6 +42,7 @@ public class ToolView extends Fragment {
 
         List<ToolItem> items = new ArrayList<>();
         items.add(new ToolItem(TOOL_CAPTURE_SERVICE, R.drawable.icon_videocam, R.string.capture_service));
+        items.add(new ToolItem(TOOL_MAIN_SHOT_MODE, R.drawable.icon_document_scanner, R.string.main_shot_mode_tool));
         items.add(new ToolItem(TOOL_MODEL_MANAGER, R.drawable.icon_detection_and_zone, R.string.model_manager));
         items.add(new ToolItem(TOOL_PACKAGE_ACTIVITY, R.drawable.icon_apps, R.string.package_activity));
         items.add(new ToolItem(TOOL_NODE_PICKER, R.drawable.icon_widgets, R.string.node_picker));
@@ -68,6 +70,7 @@ public class ToolView extends Fragment {
                     }
                 }
             }
+            case TOOL_MAIN_SHOT_MODE -> showMainShotModeDialog(context);
             case TOOL_MODEL_MANAGER -> {
                 NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
                 controller.navigate(ToolViewDirections.actionToolToModelManagerView());
@@ -78,6 +81,33 @@ public class ToolView extends Fragment {
             case TOOL_RUNNING_LOG -> new LogFloatView(context).show();
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
         }
+    }
+
+    /** 主屏截图模式三选一：智能（无障碍优先+screencap 兜底）/ 录屏 / 无障碍截屏。 */
+    private static void showMainShotModeDialog(android.content.Context context) {
+        int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
+        String[] modes = {"智能（无障碍截屏优先，频控时回退 shell 截屏，推荐）",
+                "录屏（MediaProjection，需授权）",
+                "无障碍截屏（仅此来源，约 1 秒频控）"};
+        String[] labels = {"智能", "录屏", "无障碍截屏"};
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle("主屏截图模式（当前：" + labels[Math.max(0, Math.min(2, current))] + "）")
+                .setSingleChoiceItems(modes, current, (d, which) -> {
+                    top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.set(which);
+                    android.widget.Toast.makeText(context, "已切换：" + labels[which], android.widget.Toast.LENGTH_SHORT).show();
+                    // 切到录屏模式时主动弹 MediaProjection 授权
+                    if (which == 1) {
+                        MainAccessibilityService service = MainApplication.getInstance().getService();
+                        if (service != null && service.isEnabled() && !service.isCaptureEnabled()) {
+                            service.startCapture(result -> android.widget.Toast.makeText(context,
+                                    result ? "录屏授权成功" : "未授权录屏，截图将走无障碍截屏",
+                                    android.widget.Toast.LENGTH_SHORT).show());
+                        }
+                    }
+                    d.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
 }
