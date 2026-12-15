@@ -456,6 +456,8 @@ public class SettingView extends Fragment {
 
         binding.hidBleDevice.setOnClickListener(v -> pickBleDevice());
         refreshHidBle();
+
+        return binding.getRoot();
     }
 
     private void refreshHidBle() {
