@@ -188,50 +188,6 @@ public class ShizukuService extends IShizukuService.Stub {
         // 应用清理由关闭流程的 force-stop（关闭副屏时关闭应用开关）负责
     }
 
-    /** 主屏镜像 token（SurfaceControl.createDisplay 返回），releaseMainMirror 用。 */
-    private IBinder mainMirrorToken;
-
-    /**
-     * 主屏镜像：SurfaceControl.createDisplay + setDisplayLayerStack(0) 把默认屏的合成
-     * 内容投到传入 Surface（scrcpy 同款原理）。shell 权限可直接调用，无任何用户弹窗，
-     * 画面帧率跟随主屏合成节拍。返回 0 成功，-1 失败。
-     */
-    @Override
-    public int createMainMirror(int width, int height, Surface surface) {
-        try {
-            Class<?> sc = Class.forName("android.view.SurfaceControl");
-            // secure=false：部分 ROM（实测 MIUI）对 secure 虚拟屏拒绝合成导致永远无帧，
-            // 普通 false 走 scrcpy 默认路径；FLAG_SECURE 内容本就不该被镜像
-            mainMirrorToken = (IBinder) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    sc, null, "createDisplay", "TouchToolMainMirror", false);
-            if (mainMirrorToken == null) return -1;
-            // 关键：layer stack 指到主屏（0），这就是「镜像」的本体
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayLayerStack", mainMirrorToken, 0);
-            android.graphics.Rect full = new android.graphics.Rect(0, 0, width, height);
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplayProjection",
-                    mainMirrorToken, 0, full, full);
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(sc, null, "setDisplaySurface", mainMirrorToken, surface);
-            Log.i(TAG, "主屏镜像已建立 " + width + "x" + height);
-            return 0;
-        } catch (Throwable throwable) {
-            Log.e(TAG, "createMainMirror 失败", throwable);
-            mainMirrorToken = null;
-            return -1;
-        }
-    }
-
-    @Override
-    public void releaseMainMirror() {
-        if (mainMirrorToken == null) return;
-        try {
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(Class.forName("android.view.SurfaceControl"),
-                    null, "destroyDisplay", mainMirrorToken);
-        } catch (Throwable ignored) {
-        }
-        mainMirrorToken = null;
-        Log.i(TAG, "主屏镜像已释放");
-    }
-
     /**
      * 触摸注入：input -d 命令在部分机型会把事件丢掉，这里直接用 InputManager 注入，
      * 并通过隐藏方法 InputEvent.setDisplayId 指定目标屏（与参考实现一致）。

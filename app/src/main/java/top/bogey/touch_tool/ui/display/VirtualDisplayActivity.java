@@ -626,28 +626,16 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             StringBuilder sb = new StringBuilder();
             sb.append("—— 截图诊断 ——\n");
 
-            // 1) 主屏镜像
+            // 1) shell 截屏（screencap）
             long t0 = android.os.SystemClock.elapsedRealtime();
-            String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
-            if (err == null) {
-                android.graphics.Bitmap b = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
-                if (b == null) {
-                    // 建屏后合成首帧可能要几百 ms，等 1.2s 再试一次
-                    try { Thread.sleep(1200L); } catch (InterruptedException ignored) { }
-                    b = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
-                }
-                long cost = android.os.SystemClock.elapsedRealtime() - t0;
-                if (b != null) {
-                    sb.append("① 主屏镜像：✅ 正常，取帧 ").append(cost).append("ms，")
-                            .append(b.getWidth()).append("x").append(b.getHeight()).append("\n");
-                } else {
-                    sb.append("① 主屏镜像：❌ 建屏成功但 SurfaceFlinger 从未合成内容（已实测 ")
-                            .append(cost).append("ms 无帧）。本 ROM 不放行 shell 虚拟屏合成，镜像不可用，")
-                            .append("取图会自动回退录屏/无障碍截屏\n");
-                }
+            android.graphics.Bitmap cap = svc.getScreenShotByShellCap();
+            long cost0 = android.os.SystemClock.elapsedRealtime() - t0;
+            if (cap != null && !cap.isRecycled()) {
+                sb.append("① shell 截屏（screencap）：✅ 正常，全程 ").append(cost0).append("ms，")
+                        .append(cap.getWidth()).append("x").append(cap.getHeight())
+                        .append("（无频控，可连续调用）\n");
             } else {
-                sb.append("① 主屏镜像：❌ 建屏失败：").append(err)
-                        .append("（ROM 可能拦截 SurfaceControl.createDisplay）\n");
+                sb.append("① shell 截屏（screencap）：❌ 失败（").append(cost0).append("ms，需 Shizuku 可用）\n");
             }
 
             // 2) 录屏

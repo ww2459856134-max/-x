@@ -461,16 +461,13 @@ public class SettingView extends Fragment {
         refreshMainShotMode();
         binding.mainShotMode.setOnClickListener(v -> {
             int current = SettingSaver.VD_MAIN_SHOT_MODE.get();
-            String[] modes = {"镜像（Shizuku 帧流，最快，失败回退录屏/无障碍）",
+            String[] modes = {"智能（无障碍截屏优先，频控时回退 shell 截屏，推荐）",
                     "录屏（MediaProjection，需授权）",
-                    "无障碍截屏（约 1 秒频控）"};
+                    "无障碍截屏（仅此来源，约 1 秒频控）"};
             new MaterialAlertDialogBuilder(requireContext())
                     .setTitle("主屏截图模式")
                     .setSingleChoiceItems(modes, current, (d, which) -> {
                         SettingSaver.VD_MAIN_SHOT_MODE.set(which);
-                        if (which != 0) {
-                            top.bogey.touch_tool.service.display.MainScreenMirror.stop();
-                        }
                         // 切到录屏模式时主动弹 MediaProjection 授权（此前授权入口只有工具页/任务动作）
                         if (which == 1) {
                             MainAccessibilityService service = MainApplication.getInstance().getService();

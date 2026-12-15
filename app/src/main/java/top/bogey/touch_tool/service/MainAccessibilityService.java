@@ -211,7 +211,6 @@ public class MainAccessibilityService extends AccessibilityService {
             virtualFloat = null;
         }
         connected.setValue(false);
-        top.bogey.touch_tool.service.display.MainScreenMirror.stop();
         setEnabled(false);
         MainApplication.getInstance().setService(null);
         FloatWindow.reset();
@@ -1175,16 +1174,16 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 主屏截图：按 VD_MAIN_SHOT_MODE 三种模式取图。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
-        // 模式 0 镜像：主屏镜像帧（Shizuku，最快）→ 录屏 → 无障碍截屏
+        // 模式 0 智能：无障碍截屏最快（实测 ~70ms），优先；触发系统 1 秒频控时
+        // 回退 shell screencap（无频控，可连续调用）；最后才是录屏
         if (mode == 0) {
-            String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
-            if (err == null) {
-                Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
-                if (mirrored != null) return mirrored;
-                top.bogey.touch_tool.utils.AppLog.add("截图", "主屏镜像", "建屏成功但暂无帧，本次回退其他来源");
-            } else {
-                top.bogey.touch_tool.utils.AppLog.add("截图", "主屏镜像", "建屏失败：" + err + "（ROM 可能拦截 createDisplay），已回退");
-            }
+            long t0 = SystemClock.elapsedRealtime();
+            Bitmap shot = getScreenShotByAccessibility();
+            // screenShotAt >= t0-100ms 说明是本次新截（或 100ms 内缓存），可直接用；
+            // 更旧的图说明无障碍被 1 秒频控挡了（返回旧缓存），换 screencap 兜底
+            if (shot != null && !shot.isRecycled() && screenShotAt >= t0 - SCREEN_SHOT_CACHE_MS) return shot;
+            shot = getScreenShotByShellCap();
+            if (shot != null) return shot;
         }
         // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
         if (mode != 2) {
@@ -1204,6 +1203,54 @@ public class MainAccessibilityService extends AccessibilityService {
         }
 
         return null;
+    }
+
+    /**
+     * shell 截屏（screencap）：Shizuku 下用系统 screencap 命令落盘 PNG，再 base64
+     * 分块拉回解码（PNG 几 MB 超 binder 单次限制）。无弹窗、无频控、可连续调用，
+     * 单次全程约 300~700ms——速度不如无障碍截屏，但不吃 1 秒频控，适合连续轮询。
+     */
+    public Bitmap getScreenShotByShellCap() {
+        if (!(SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser)) {
+            return null;
+        }
+        top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser su =
+                (top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) SuperUser.getInstance();
+        String file = "/data/local/tmp/.ttx_shot.png";
+        try {
+            top.bogey.touch_tool.service.super_user.CmdResult r =
+                    su.runCommand("screencap -p " + file + " && wc -c < " + file);
+            if (r == null || !r.getResult()) return null;
+            long size = 0;
+            try {
+                size = Long.parseLong(r.getOutput().trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+            if (size <= 0 || size > 64L * 1024 * 1024) return null;
+
+            StringBuilder b64 = new StringBuilder((int) ((size + 3) / 3 * 4) + 16);
+            long chunk = 400_000L;
+            for (long off = 0; off < size; off += chunk) {
+                top.bogey.touch_tool.service.super_user.CmdResult part = su.runCommand(
+                        "tail -c +" + (off + 1) + " " + file + " | head -c " + chunk + " | base64 -w 0");
+                if (part == null || !part.getResult()) {
+                    su.runCommand("rm -f " + file);
+                    return null;
+                }
+                b64.append(part.getOutput().trim());
+            }
+            su.runCommand("rm -f " + file);
+
+            byte[] data = android.util.Base64.decode(b64.toString(), android.util.Base64.DEFAULT);
+            Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+            if (bitmap != null) replaceScreenShot(bitmap);
+            return bitmap;
+        } catch (Throwable throwable) {
+            su.runCommand("rm -f " + file);
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+            return null;
+        }
     }
 
     /**

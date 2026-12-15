@@ -22,7 +22,4 @@ interface IShizukuService {
     String getLastVirtualDisplayError() = 13;
     boolean injectMoves(int displayId, in float[] xs, in float[] ys) = 14;
     String setVirtualDisplaySurface(int displayId, in Surface surface) = 15;
-    // 主屏镜像（SurfaceControl.createDisplay + setDisplayLayerStack(0)，scrcpy 同款原理）
-    int createMainMirror(int width, int height, in Surface surface) = 17;
-    void releaseMainMirror() = 18;
 }
