@@ -349,28 +349,55 @@ public class ShizukuService extends IShizukuService.Stub {
         return null;
     }
 
-    /** 取内置主屏的 SurfaceControl token（多版本签名兼容）。 */
+    /** 取内置主屏的 SurfaceControl token（多版本签名兼容，scrcpy 同款优先走 DisplayControl）。 */
     private Object getInternalDisplayToken() {
+        StringBuilder err = new StringBuilder();
+        // 1) scrcpy 同款：android.hardware.display.DisplayControl（shell 进程可用的隐藏类）
+        try {
+            Class<?> dc = Class.forName("android.hardware.display.DisplayControl");
+            long[] ids = (long[]) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(dc, null, "getPhysicalDisplayIds");
+            if (ids != null && ids.length > 0) {
+                Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(dc, null, "getPhysicalDisplayToken", ids[0]);
+                if (t != null) return t;
+                err.append("DisplayControl token=null; ");
+            } else {
+                err.append("DisplayControl ids=").append(ids == null ? "null" : ids.length).append("; ");
+            }
+        } catch (Throwable t) {
+            err.append("DisplayControl: ").append(t.getClass().getSimpleName()).append("; ");
+        }
+        // 2) SurfaceControl.getInternalDisplayToken
         try {
             Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                     android.view.SurfaceControl.class, null, "getInternalDisplayToken");
             if (t != null) return t;
-        } catch (Throwable ignored) {
+            err.append("InternalDisplayToken=null; ");
+        } catch (Throwable t) {
+            err.append("InternalDisplayToken: ").append(t.getClass().getSimpleName()).append("; ");
         }
+        // 3) SurfaceControl.getPhysicalDisplayIds / getPhysicalDisplayToken
         try {
             long[] ids = (long[]) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                     android.view.SurfaceControl.class, null, "getPhysicalDisplayIds");
             if (ids != null && ids.length > 0) {
-                return org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                         android.view.SurfaceControl.class, null, "getPhysicalDisplayToken", ids[0]);
+                if (t != null) return t;
             }
-        } catch (Throwable ignored) {
+            err.append("SC ids=").append(ids == null ? "null" : ids.length).append("; ");
+        } catch (Throwable t) {
+            err.append("SC: ").append(t.getClass().getSimpleName()).append("; ");
         }
+        // 4) SurfaceControl.getBuiltInDisplay(BUILT_IN_DISPLAY_ID_MAIN)
         try {
-            return org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+            Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                     android.view.SurfaceControl.class, null, "getBuiltInDisplay", 0);
-        } catch (Throwable ignored) {
+            if (t != null) return t;
+            err.append("BuiltInDisplay=null");
+        } catch (Throwable t) {
+            err.append("BuiltInDisplay: ").append(t.getClass().getSimpleName());
         }
+        captureDiag = (captureDiag == null ? "" : captureDiag) + " | token 获取: " + err;
         return null;
     }
 
