@@ -35,6 +35,15 @@ public class MainScreenMirror {
     private static long cacheTs = 0;
     private static long lastCopyTs = 0;
     private static String lastError = "";
+    /** 最近一次任务取图时间：5 秒内取过图 → 心跳全速 2fps；否则降 0.5fps 省电（#3）。 */
+    private static volatile long lastFetchTs = 0;
+    /** 备用副本池（#2）：闲时预 copy 好的缓存副本，取图直接交出去，免 10-20ms 现场拷贝。 */
+    private static Bitmap spare;
+    /** 心跳复用位图（#5）：rowPadding==0 时固定一张反复擦写，消除每 500ms 一次的大分配。 */
+    private static Bitmap heartBitmap;
+    /** 旋转跟随（#1）：主屏宽高变化（横竖屏切换）时自动重建镜像。 */
+    private static android.hardware.display.DisplayManager regDm;
+    private static android.hardware.display.DisplayManager.DisplayListener rotListener;
     /**
      * 会话级黑名单：无帧看门狗触发过一次即判定本 ROM 不给 shell 虚拟屏合成内容，
      * 之后取图直接跳过镜像（不再反复建屏白等），进程重启才重置。
@@ -119,11 +128,58 @@ public class MainScreenMirror {
                     stop();
                 }
             }, 2500L);
+            registerRotationListener();
             return null;
         } catch (Throwable throwable) {
             lastError = throwable.getMessage();
             cleanup();
             return lastError;
+        }
+    }
+
+    /** 旋转跟随（#1）：监听主屏变化，宽高变了（横竖屏切换/分屏）延迟 500ms 重建镜像。 */
+    private static void registerRotationListener() {
+        if (regDm != null || rotListener != null) return;
+        try {
+            regDm = (android.hardware.display.DisplayManager) top.bogey.touch_tool.MainApplication.getInstance()
+                    .getSystemService(android.content.Context.DISPLAY_SERVICE);
+            rotListener = new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override
+                public void onDisplayAdded(int displayId) {
+                }
+
+                @Override
+                public void onDisplayRemoved(int displayId) {
+                }
+
+                @Override
+                public void onDisplayChanged(int displayId) {
+                    if (displayId != android.view.Display.DEFAULT_DISPLAY || !running) return;
+                    Handler h = frameHandler;
+                    if (h == null) return;
+                    // 延迟 500ms：旋转过程系统会连发多次 onDisplayChanged，等尺寸稳定再重建
+                    h.postDelayed(() -> {
+                        if (!running || regDm == null) return;
+                        android.view.Display d = regDm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                        if (d == null) return;
+                        android.graphics.Point real = new android.graphics.Point();
+                        d.getRealSize(real);
+                        if (real.x != width || real.y != height) {
+                            top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "旋转重建",
+                                    width + "x" + height + " → " + real.x + "x" + real.y);
+                            stop();
+                            String err = start();
+                            if (err != null) {
+                                top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "旋转重建失败", err);
+                            }
+                        }
+                    }, 500L);
+                }
+            };
+            regDm.registerDisplayListener(rotListener, frameHandler);
+        } catch (Throwable ignored) {
+            regDm = null;
+            rotListener = null;
         }
     }
 
@@ -154,36 +210,91 @@ public class MainScreenMirror {
             frameThread = null;
             frameHandler = null;
         }
+        if (regDm != null && rotListener != null) {
+            try {
+                regDm.unregisterDisplayListener(rotListener);
+            } catch (Throwable ignored) {
+            }
+            regDm = null;
+            rotListener = null;
+        }
         synchronized (frameLock) {
             cache = null;
             cacheTs = 0;
+            spare = null;
+            heartBitmap = null;
         }
     }
 
-    /** 心跳路径：ImageReader 回调线程。2fps 节流拷贝，其余排水防缓冲堵死。 */
+    /** 心跳路径：ImageReader 回调线程。动态节拍拷贝进缓存，其余排水防缓冲堵死。 */
     private static void onImageAvailable(ImageReader r) {
         try {
             Image image = r.acquireLatestImage();
             if (image == null) return;
             long now = SystemClock.elapsedRealtime();
-            if (now - lastCopyTs < 500L) {
+            // #3 自适应节拍：5 秒内取过图 → 500ms 全速保证新鲜；长时间没人取 → 2000ms 省电
+            long throttle = (now - lastFetchTs < 5000L) ? 500L : 2000L;
+            if (now - lastCopyTs < throttle) {
                 // 排水：不到拷贝节拍，关掉帧防缓冲池耗尽（主屏合成不受阻）
                 image.close();
                 return;
             }
             lastCopyTs = now;
-            Bitmap fresh = toSoftwareBitmap(image);
+            copyHeartbeat(image);
             image.close();
-            if (fresh == null) return;
             synchronized (frameLock) {
-                Bitmap previous = cache;
-                cache = fresh;
                 cacheTs = SystemClock.elapsedRealtime();
-                // 旧帧交给 GC（换新瞬时可能有取用方持有引用，跨线程 recycle 有竞态）
-                previous = null;
+            }
+            refillSpare();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 心跳拷贝（#5）：rowPadding==0 时复用固定 heartBitmap 反复擦写（cache 永远不返回
+     * 本体——取图方拿到的是 spare 或 copy，所以可以安全复用）；rowPadding>0 走老路新建。
+     */
+    private static void copyHeartbeat(Image image) {
+        try {
+            Image.Plane plane = image.getPlanes()[0];
+            ByteBuffer buffer = plane.getBuffer().order(ByteOrder.nativeOrder());
+            int rowStride = plane.getRowStride();
+            int pixelStride = plane.getPixelStride();
+            int rowPadding = rowStride - pixelStride * width;
+            Bitmap target;
+            if (rowPadding == 0) {
+                if (heartBitmap == null) {
+                    heartBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                }
+                buffer.rewind();
+                heartBitmap.copyPixelsFromBuffer(buffer);
+                target = heartBitmap;
+            } else {
+                target = toSoftwareBitmap(image);
+            }
+            if (target != null) {
+                synchronized (frameLock) {
+                    cache = target;
+                }
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /** 闲时预 copy 备用副本（#2 后半）：取图方拿走一份后立刻补货，不占取图线程。 */
+    private static void refillSpare() {
+        Handler h = frameHandler;
+        if (h == null) return;
+        h.post(() -> {
+            synchronized (frameLock) {
+                if (spare == null && cache != null && !cache.isRecycled()) {
+                    try {
+                        spare = cache.copy(Bitmap.Config.ARGB_8888, false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
     }
 
     /** Image(RGBA_8888) → 软件 ARGB 位图（处理行对齐 padding）。 */
@@ -216,6 +327,7 @@ public class MainScreenMirror {
      */
     public static Bitmap getLatestMainFrame() {
         long t0 = SystemClock.elapsedRealtime();
+        lastFetchTs = t0; // #3：有人取图，心跳恢复全速
         try {
             Image image = reader.acquireLatestImage();
             if (image != null) {
@@ -235,9 +347,18 @@ public class MainScreenMirror {
         } catch (Throwable ignored) {
         }
         synchronized (frameLock) {
-            // 同 ShellFrameStream：回退共享缓存时必须返回防御性副本，防外部 recycle 污染缓存
-            Bitmap result = (cache != null && !cache.isRecycled())
-                    ? cache.copy(Bitmap.Config.ARGB_8888, false) : null;
+            Bitmap result = null;
+            // #2 备用副本池：闲时预 copy 好的独占副本直接交出去（~0ms），
+            // 池空才现场 copy（10-20ms），取完立刻让心跳线程补货
+            if (cache != null && !cache.isRecycled()) {
+                if (spare != null && !spare.isRecycled()) {
+                    result = spare;
+                    spare = null;
+                } else {
+                    result = cache.copy(Bitmap.Config.ARGB_8888, false);
+                }
+                refillSpare();
+            }
             lastFetchCost = SystemClock.elapsedRealtime() - t0;
             return result;
         }
