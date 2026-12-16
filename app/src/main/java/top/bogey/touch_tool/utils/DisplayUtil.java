@@ -357,12 +357,12 @@ public class DisplayUtil {
         return maxWidth;
     }
 
-    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, long cache, long hub);
+    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, long cache);
 
     // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
     public static final int FEATURE_MATCH_SPEED = 3;
 
-    public static native MatchResult nativeMatchFeature(Bitmap bitmap, Bitmap template, long cache, long hub);
+    public static native MatchResult nativeMatchFeature(Bitmap bitmap, Bitmap template, long cache);
 
     // 模板缓存（性能优化 #1）：native 侧预生成灰度/自动蒙版/ORB特征，按模板对象跨帧复用；
     // 模板 bitmap 由 Action 持有，此处强引用同一对象不额外占内存；超限全清重建
@@ -436,36 +436,6 @@ public class DisplayUtil {
     public static native void nativeReleaseTemplate(long cache);
 
     public static native void nativeWarmupGpu();
-
-    // ===== 帧共享中枢（一期重构）：同一帧的转换产物全任务共享 =====
-    private static Bitmap hubBitmap;    // 当前中枢持有的帧（对象身份判断）
-    private static long hubHandle;
-
-    /** 获取（或创建）帧中枢：并行卡同帧时只有第一张付转换成本 */
-    private static synchronized long acquireFrameHub(Bitmap frame) {
-        if (frame == null) return 0;
-        if (hubHandle != 0 && hubBitmap == frame) return hubHandle;
-        releaseFrameHub();
-        hubHandle = nativeFramePrepare(frame);
-        hubBitmap = frame;
-        return hubHandle;
-    }
-
-    private static synchronized void releaseFrameHub() {
-        if (hubHandle != 0) nativeFrameRelease(hubHandle);
-        hubHandle = 0;
-        hubBitmap = null;
-    }
-
-    public static native long nativeFramePrepare(Bitmap frame);
-
-    public static native void nativeFrameRelease(long hub);
-
-    /** LineMod 灰区验证：返回目标位置的梯度结构分（0~1） */
-    public static native double nativeLineModVerify(long hub, long cache, int cx, int cy);
-
-    // 多尺度链最高原始分（供失败早退决策；近似值，多线程下略有竞争但只影响是否省一次特征兜底）
-    private static volatile float lastMultiScaleScore = 0f;
 
     // 动态 ROI：把上次命中区域围绕中心放大 factor 倍（2.0 = 长宽各翻倍）并夹回图片边界，
     // 用于「先在附近找、找不到再全图」的加速搜索
@@ -562,8 +532,8 @@ public class DisplayUtil {
 
     public static native int nativeGpuState();
 
-    private static String frameKey(Bitmap template, int similarity, int speed, boolean canny, boolean gray, boolean automask) {
-        return System.identityHashCode(template) + "_" + similarity + "_" + speed + (canny ? "c" : "") + (gray ? "g" : "") + (automask ? "m" : "");
+    private static String frameKey(Bitmap template, int speed, boolean canny, boolean gray, boolean automask) {
+        return System.identityHashCode(template) + "_" + speed + (canny ? "c" : "") + (gray ? "g" : "") + (automask ? "m" : "");
     }
 
     // 自动蒙版（图片识别1）：native 侧按模板梯度生成蒙版，精匹配阶段剔除低对比/易变区域
@@ -581,7 +551,7 @@ public class DisplayUtil {
         synchronized (frameLock) {
             fp = frameFingerprint(bitmap);
             if (fp != 0) {
-                key = frameKey(template, similarity, speed, canny, gray, automask);
+                key = frameKey(template, speed, canny, gray, automask);
                 if (fp == lastFp) {
                     if (frameResults.containsKey(key)) {
                         MatchResult cached = frameResults.get(key);
@@ -599,9 +569,6 @@ public class DisplayUtil {
             }
         }
 
-        // 帧共享中枢（一期）：全帧匹配（无区域裁剪）时共享一次转换；区域匹配的裁剪图小，自行转换
-        long hub = area.isEmpty() ? acquireFrameHub(bitmap) : 0;
-
         Bitmap tmp = null;
         if (!area.isEmpty()) {
             bitmap = safeClipBitmap(bitmap, area.left, area.top, area.width(), area.height());
@@ -611,7 +578,7 @@ public class DisplayUtil {
 
         // 特征点匹配（ORB）：不参与降采样加速与 Canny，引擎内自带尺度和旋转鲁棒性
         if (speed == FEATURE_MATCH_SPEED) {
-            MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template), hub);
+            MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             if (tmp != null) tmp.recycle();
             boolean ok = matchResult != null && matchResult.value * 100 >= similarity;
             // 帧复用：缓存结论（命中存未偏移局部坐标；未命中存 null）
@@ -625,7 +592,7 @@ public class DisplayUtil {
             return matchResult;
         }
 
-        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template), hub);
+        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
         if (tmp != null) tmp.recycle();
         boolean ok = matchResult != null && matchResult.value * 100 >= similarity;
         // 帧复用：缓存结论（命中存未偏移局部坐标；未命中存 null）
@@ -649,7 +616,6 @@ public class DisplayUtil {
 
     public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
-        float best = 0f;
         for (int i = 0; i < MULTI_SCALES.length; i++) {
             float scale = MULTI_SCALES[i];
             Bitmap t = template;
@@ -661,33 +627,18 @@ public class DisplayUtil {
                 t = scaledTemplate(template, i, w, h);
                 if (t == null || t == template) continue;
             }
-            // speed=2（金字塔粗筛+精匹配），灰度单通道；similarity 传 0 拿原始分数（记录最高分供失败早退）
-            MatchResult r = matchTemplateResult(bitmap, t, area, 0, 2, canny, true, automask);
-            if (r != null && r.value * 100 >= similarity) return r;
-            if (r != null && r.value > best) best = (float) r.value;
+            // speed=2（K=4 金字塔粗筛+精匹配），灰度单通道
+            MatchResult r = matchTemplateResult(bitmap, t, area, similarity, 2, canny, true, automask);
+            if (r != null) return r;
         }
-        lastMultiScaleScore = best;
         return null;
     }
 
-    // 自动策略链（一期+二期重构）：灰度多尺度模板 → LineMod 灰区否决 → ORB/BRISK 特征点
+    // 自动策略链（Airtest CVStrategy 方案）：灰度多尺度模板 → ORB 特征点，命中即停
     public static MatchResult matchAutoStrategy(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
         MatchResult r = matchTemplateMultiScale(bitmap, template, area, similarity, canny, automask);
-        if (r != null) {
-            // LineMod 灰区否决（二期）：NCC 分数不够高时，用梯度方向结构复核该位置——
-            // 结构不符（动态背景/相似干扰物导致的假阳性）直接判未命中；高置信命中跳过复核
-            if (r.value < 0.92) {
-                long hub = acquireFrameHub(bitmap);
-                if (hub != 0) {
-                    double lm = nativeLineModVerify(hub, prepareTemplate(template), r.area.centerX(), r.area.centerY());
-                    if (lm >= 0 && lm < 0.42) r = null;
-                }
-            }
-            if (r != null) return r;
-        }
-        // 失败早退（一期）：多尺度全档最高分过低，说明屏幕上没有相似结构，特征点兜底也无意义
-        if (lastMultiScaleScore < 0.5f) return null;
+        if (r != null) return r;
         // 降级到特征点匹配（对旋转/缩放/轻微形变鲁棒）
         return matchTemplateResult(bitmap, template, area, similarity, FEATURE_MATCH_SPEED, false, false, false);
     }

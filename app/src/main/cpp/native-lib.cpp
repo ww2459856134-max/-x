@@ -74,105 +74,7 @@ struct TplEntry {
     Mat mask;                 // 自动蒙版（可能为空 = 放弃蒙版）
     vector<KeyPoint> kps;     // ORB 模板特征点
     Mat desc;                 // ORB 模板描述子
-    vector<Point> lmPts;      // LineMod 梯度特征点（鲁棒复核引擎，二期）
-    vector<uchar> lmDirs;     // 对应梯度方向（0~7 量化）
 };
-
-// 帧共享中枢（一期重构核心）：同一帧的派生数据全任务共享。
-// 并行 N 卡匹配同一帧时，bitmap→Mat→灰度转换只做一次（原先 N 次）。
-struct FrameHub {
-    Mat bgr;                          // 全屏 BGR（prepare 时生成）
-    Mat gray;                         // 全屏灰度（懒生成）
-    Mat rsp[8];                       // LineMod 扩散方向响应图（懒生成，0/255）
-    bool grayReady = false;
-    bool rspReady = false;
-    std::mutex mtx;
-};
-
-static Mat &hubGray(FrameHub *fh) {
-    std::lock_guard<std::mutex> lk(fh->mtx);
-    if (!fh->grayReady) {
-        cvtColor(fh->bgr, fh->gray, COLOR_BGR2GRAY);
-        fh->grayReady = true;
-    }
-    return fh->gray;
-}
-
-// LineMod（二期）：梯度方向响应图。8 方向量化 → 各方向 dilate 扩散（容错 ±3px）。
-// 匹配时查表累加方向余弦差，抗光照突变/动态背景/半遮挡。
-static void buildLineModResponse(const Mat &gray, Mat *rsp) {
-    Mat blurred;
-    GaussianBlur(gray, blurred, Size(5, 5), 0);
-    Mat sx, sy, mag;
-    Sobel(blurred, sx, CV_32F, 1, 0, 3);
-    Sobel(blurred, sy, CV_32F, 0, 1, 3);
-    magnitude(sx, sy, mag);
-    Mat quant(gray.size(), CV_8U, Scalar(8)); // 8 = 无方向
-    for (int y = 0; y < gray.rows; y++) {
-        const float *px = sx.ptr<float>(y);
-        const float *py = sy.ptr<float>(y);
-        const float *pm = mag.ptr<float>(y);
-        uchar *pq = quant.ptr<uchar>(y);
-        for (int x = 0; x < gray.cols; x++) {
-            if (pm[x] < 60) continue; // 弱梯度丢弃
-            // 无符号方向量化 8 类（atan2 全范围 → mod 8）
-            float ang = fastAtan2(py[x], px[x]); // 0~360
-            int dir = ((int) (ang / 45.0f + 0.5f)) % 8;
-            pq[x] = (uchar) dir;
-        }
-    }
-    // 各方向扩散（dilate 3 次 ≈ ±3px 容错）
-    Mat kern = getStructuringElement(MORPH_RECT, Size(3, 3));
-    for (int d = 0; d < 8; d++) {
-        Mat m = (quant == d);
-        dilate(m, m, kern, Point(-1, -1), 3);
-        m.convertTo(rsp[d], CV_8U, 1.0 / 255.0); // 0/1
-    }
-}
-
-// 方向差 → 余弦量化分（0~4），预计算查表
-static uchar g_cosDiff[8][8];
-static bool g_cosDiffInit = false;
-
-static inline uchar cosDiffScore(int a, int b) {
-    if (!g_cosDiffInit) {
-        for (int i = 0; i < 8; i++)
-            for (int j = 0; j < 8; j++) {
-                int diff = abs(i - j);
-                if (diff > 4) diff = 8 - diff;
-                static const uchar tbl[5] = {4, 3, 2, 1, 0};
-                g_cosDiff[i][j] = tbl[diff];
-            }
-        g_cosDiffInit = true;
-    }
-    return g_cosDiff[a][b];
-}
-
-// LineMod 打分：在模板特征位置查响应图累加余弦分，归一化到 0~1
-static double lineModScore(FrameHub *fh, const TplEntry *e, int cx, int cy) {
-    int ox = cx - e->gray.cols / 2;
-    int oy = cy - e->gray.rows / 2;
-    if (ox < 0 || oy < 0 || ox + e->gray.cols > fh->bgr.cols || oy + e->gray.rows > fh->bgr.rows) return -1;
-    Mat &g = hubGray(fh);
-    // 响应图懒生成（首次调用时全屏 Sobel+dilate，约几十 ms，同帧共享）
-    {
-        std::lock_guard<std::mutex> lk(fh->mtx);
-        if (!fh->rspReady) {
-            buildLineModResponse(g, fh->rsp);
-            fh->rspReady = true;
-        }
-    }
-    long sum = 0;
-    int n = (int) e->lmPts.size();
-    if (n == 0) return -1;
-    for (int i = 0; i < n; i++) {
-        int x = ox + e->lmPts[i].x;
-        int y = oy + e->lmPts[i].y;
-        // 特征方向在自己的扩散响应图里命中 → 满分 4，否则 0（扩散区 ±3px 容错）
-        if (fh->rsp[e->lmDirs[i]].at<uchar>(y, x) > 0) sum += 4;
-    }
-    return (double) sum / (4.0 * n);
-}
 
 static float calculateIoU(const Rect &a, const Rect &b) {
     int inner_x1 = max(a.x, b.x);
@@ -389,12 +291,10 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, co
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jlong cache, jlong hub) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jlong cache) {
     int scale = speed;
     // 模板缓存（性能优化 #1）：模板派生物（灰度/蒙版/ORB）跨帧复用
     TplEntry *entry = cache ? reinterpret_cast<TplEntry *>(cache) : nullptr;
-    // 帧共享中枢（一期）：同帧并行匹配共享一次转换
-    FrameHub *fh = hub ? reinterpret_cast<FrameHub *>(hub) : nullptr;
 
     // 两阶段匹配（加速档专用）：降采样粗定位 + 原图邻域精匹配，
     // 保留加速档的速度，同时把命中坐标恢复到像素级精度。
@@ -402,18 +302,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     // 灰度引擎（图片识别1）：降采样直出灰度，粗筛/精匹配全链单通道（约 3 倍提速）
     if (scale > 1) {
         double factor = 1.0 / scale;
-        // 粗筛源图：优先取帧中枢（灰度已就绪，只做纯 resize），回退走 bitmap 转换
-        Mat srcBase;
-        if (fh && (gray || canny)) srcBase = hubGray(fh);
-        else if (fh) srcBase = fh->bgr;
-        Mat srcSmall, tmpSmall;
-        if (!srcBase.empty()) {
-            resize(srcBase, srcSmall, Size(), factor, factor, INTER_AREA);
-            tmpSmall = bitmap_to_cv_mat_resized(env, temp, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
-        } else {
-            srcSmall = bitmap_to_cv_mat_resized(env, bitmap, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
-            tmpSmall = bitmap_to_cv_mat_resized(env, temp, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
-        }
+        Mat srcSmall = bitmap_to_cv_mat_resized(env, bitmap, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
+        Mat tmpSmall = bitmap_to_cv_mat_resized(env, temp, factor, gray ? COLOR_RGBA2GRAY : COLOR_RGBA2BGR);
         if (srcSmall.empty() || tmpSmall.empty()
                 || tmpSmall.cols > srcSmall.cols || tmpSmall.rows > srcSmall.rows) {
             return createMatchResult(env, 0, 0, 0, 0, 0);
@@ -442,14 +332,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         srcSmall.release();
         tmpSmall.release();
 
-        // 精匹配阶段全帧：优先取帧中枢（零转换），否则零拷贝包装转换
-        Mat src;
-        if (fh) {
-            src = (gray || canny) ? hubGray(fh) : fh->bgr;
-        } else {
-            src = bitmap_to_cv_mat(env, bitmap);
-            if (gray) toGrayIfNeeded(src);
-        }
+        // 精匹配阶段才取全帧（零拷贝包装转换，无全帧 memcpy）；模板从缓存取
+        Mat src = bitmap_to_cv_mat(env, bitmap);
         Mat tmp;
         if (entry && !entry->gray.empty()) {
             tmp = gray ? entry->gray : entry->bgr;
@@ -460,6 +344,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         if (src.empty() || tmp.empty()) {
             return createMatchResult(env, 0, 0, 0, 0, 0);
         }
+        if (gray) toGrayIfNeeded(src);
         // 自动蒙版：只在精匹配阶段启用（工业避坑指南：粗筛无蒙版提速，精匹配带蒙版防干扰）
         Mat fineMask = automask ? (entry ? entry->mask : buildAutoMask(tmp)) : Mat();
 
@@ -484,14 +369,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         return createMatchResult(env, cMax, cx, cy, tw, th);
     }
 
-    // 原图模式全帧：优先取帧中枢（零转换）
-    Mat src;
-    if (fh) {
-        src = (gray || canny) ? hubGray(fh) : fh->bgr;
-    } else {
-        src = bitmap_to_cv_mat(env, bitmap);
-        if (gray) toGrayIfNeeded(src);
-    }
+    Mat src = bitmap_to_cv_mat(env, bitmap);
     Mat tmp;
     if (entry && !entry->gray.empty()) {
         tmp = gray ? entry->gray : entry->bgr;
@@ -502,6 +380,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     if (src.empty() || tmp.empty() || tmp.cols > src.cols || tmp.rows > src.rows) {
         return createMatchResult(env, 0, 0, 0, 0, 0);
     }
+    if (gray) toGrayIfNeeded(src);
 
     // 金字塔粗筛（原图模式提速）：先在 1/K 缩小图上粗筛候选点，再回原图逐一精匹配；
     // 无候选或小图场景直接回退全图精确匹配，保证结果与直接全图匹配一致
@@ -638,16 +517,8 @@ static bool featureMatchPipeline(const Mat &srcGray, const Mat &tmpGray,
 // 方案 #3 串联兜底：ORB（最快，但无尺度不变）分数不足时自动换 BRISK
 // （有尺度不变性、精度高一档）再试一次，取两者更优结果。
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jlong cache, jlong hub) {
-    // 屏幕灰度：优先取帧中枢（一期）
-    Mat src;
-    if (hub) {
-        src = hubGray(reinterpret_cast<FrameHub *>(hub));
-    } else {
-        src = bitmap_to_cv_mat(env, bitmap);
-        if (src.empty()) return createMatchResult(env, 0, 0, 0, 0, 0);
-        cvtColor(src, src, COLOR_BGR2GRAY);
-    }
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jlong cache) {
+    Mat src = bitmap_to_cv_mat(env, bitmap);
     // 模板端（特征点+描述子）从缓存取（性能优化 #1）：省掉每帧重复的 detectAndCompute
     TplEntry *entry = cache ? reinterpret_cast<TplEntry *>(cache) : nullptr;
     Mat tmp;
@@ -661,6 +532,8 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
     if (src.empty() || tmp.cols > src.cols || tmp.rows > src.rows || tmp.cols < 24 || tmp.rows < 24) {
         return createMatchResult(env, 0, 0, 0, 0, 0);
     }
+
+    cvtColor(src, src, COLOR_BGR2GRAY);
 
     // 方案 #2：屏幕端特征提点降采样——全屏 3.2M 像素提 1000 点太贵，
     // 大屏时先 1/2 降采样提点/匹配（特征点数不变），坐标 ×2 还原
@@ -724,65 +597,12 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativePrepareTemplate(JNIEnv *env, 
         Ptr<ORB> orb = ORB::create(1000, 1.2f, 8, 31, 0, 2, ORB::HARRIS_SCORE, 31, 20);
         orb->detectAndCompute(e->gray, noArray(), e->kps, e->desc);
     }
-    // LineMod 模板特征（二期）：强梯度像素取前 120 个，最小间距 3px 保证分布均匀
-    {
-        Mat sx, sy, mag;
-        Sobel(e->gray, sx, CV_32F, 1, 0, 3);
-        Sobel(e->gray, sy, CV_32F, 0, 1, 3);
-        magnitude(sx, sy, mag);
-        vector<pair<float, Point>> cand;
-        for (int y = 2; y < e->gray.rows - 2; y += 2) {
-            const float *pm = mag.ptr<float>(y);
-            for (int x = 2; x < e->gray.cols - 2; x += 2) {
-                if (pm[x] > 120) cand.push_back({pm[x], Point(x, y)});
-            }
-        }
-        sort(cand.begin(), cand.end(), [](auto &a, auto &b) { return a.first > b.first; });
-        for (auto &c : cand) {
-            bool near = false;
-            for (auto &p : e->lmPts) {
-                if (abs(p.x - c.second.x) < 3 && abs(p.y - c.second.y) < 3) { near = true; break; }
-            }
-            if (!near) {
-                float ang = fastAtan2(sy.at<float>(c.second.y, c.second.x), sx.at<float>(c.second.y, c.second.x));
-                e->lmPts.push_back(c.second);
-                e->lmDirs.push_back((uchar) (((int) (ang / 45.0f + 0.5f)) % 8));
-            }
-            if (e->lmPts.size() >= 120) break;
-        }
-    }
     return reinterpret_cast<jlong>(e);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeReleaseTemplate(JNIEnv *env, jclass clazz, jlong cache) {
     if (cache) delete reinterpret_cast<TplEntry *>(cache);
-}
-
-// ===== 帧共享中枢（一期）/ LineMod 鲁棒复核（二期） JNI =====
-
-extern "C" JNIEXPORT jlong JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeFramePrepare(JNIEnv *env, jclass clazz, jobject bitmap) {
-    Mat bgr = bitmap_to_cv_mat(env, bitmap);
-    if (bgr.empty()) return 0;
-    auto *fh = new FrameHub();
-    fh->bgr = bgr;
-    return reinterpret_cast<jlong>(fh);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeFrameRelease(JNIEnv *env, jclass clazz, jlong hub) {
-    if (hub) delete reinterpret_cast<FrameHub *>(hub);
-}
-
-// LineMod 验证：给定 NCC 命中位置，返回该处的梯度结构分（0~1，<0.42 判为误命中）
-extern "C" JNIEXPORT jdouble JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeLineModVerify(JNIEnv *env, jclass clazz, jlong hub, jlong cache, jint cx, jint cy) {
-    if (!hub || !cache) return -1;
-    FrameHub *fh = reinterpret_cast<FrameHub *>(hub);
-    TplEntry *e = reinterpret_cast<TplEntry *>(cache);
-    if (e->lmPts.empty()) return -1;
-    return lineModScore(fh, e, cx, cy);
 }
 
 extern "C" JNIEXPORT jobject JNICALL
