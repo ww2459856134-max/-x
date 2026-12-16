@@ -359,6 +359,9 @@ public class DisplayUtil {
 
     public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, long cache, long hub);
 
+    // 多尺度批量并行匹配：全部缩放档一次提交 native 并行，返回全局最优原始分数
+    public static native MatchResult nativeMatchMultiScale(Bitmap bitmap, Bitmap template, float[] scales, boolean automask, long cache, long hub);
+
     // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
     public static final int FEATURE_MATCH_SPEED = 3;
 
@@ -517,8 +520,14 @@ public class DisplayUtil {
     // value 为 null 表示"未命中"缓存
     private static final HashMap<String, MatchResult> frameResults = new HashMap<>();
 
+    // 指纹按帧共享（三期提速）：并行 N 卡同一帧时指纹只算一次（原先每卡一次，
+    // 10 卡 = 10 次 createScaledBitmap+哈希）。同一 bitmap 对象内容不变（中枢同假设）。
+    private static Bitmap fpCacheBitmap = null;
+    private static long fpCacheValue = 0;
+
     private static long frameFingerprint(Bitmap b) {
         try {
+            if (b == fpCacheBitmap && fpCacheValue != 0) return fpCacheValue;
             int w = Math.max(1, b.getWidth() / 16);
             int h = Math.max(1, b.getHeight() / 16);
             Bitmap s = Bitmap.createScaledBitmap(b, w, h, false);
@@ -536,6 +545,8 @@ public class DisplayUtil {
                     hash = hash * 31 + (px[base + x] & 0xFFFFFF);
                 }
             }
+            fpCacheBitmap = b;
+            fpCacheValue = hash;
             return hash;
         } catch (Throwable t) {
             return 0;
@@ -649,25 +660,76 @@ public class DisplayUtil {
 
     public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
-        float best = 0f;
-        for (int i = 0; i < MULTI_SCALES.length; i++) {
-            float scale = MULTI_SCALES[i];
-            Bitmap t = template;
-            if (Math.abs(scale - 1f) > 0.01f) {
-                int w = Math.round(template.getWidth() * scale);
-                int h = Math.round(template.getHeight() * scale);
-                if (w < 8 || h < 8 || w >= bitmap.getWidth() || h >= bitmap.getHeight()) continue;
-                // 缩放模板走缓存（性能优化 #1）：同一模板每帧复用，不再重复 createScaledBitmap
-                t = scaledTemplate(template, i, w, h);
-                if (t == null || t == template) continue;
+        if (bitmap.getWidth() < template.getWidth() || bitmap.getHeight() < template.getHeight()) return null;
+        if (area == null) area = new Rect();
+
+        // Canny 路径保持逐档（批量引擎为灰度设计）
+        if (canny) {
+            float best = 0f;
+            for (int i = 0; i < MULTI_SCALES.length; i++) {
+                float scale = MULTI_SCALES[i];
+                Bitmap t = template;
+                if (Math.abs(scale - 1f) > 0.01f) {
+                    int w = Math.round(template.getWidth() * scale);
+                    int h = Math.round(template.getHeight() * scale);
+                    if (w < 8 || h < 8 || w >= bitmap.getWidth() || h >= bitmap.getHeight()) continue;
+                    t = scaledTemplate(template, i, w, h);
+                    if (t == null || t == template) continue;
+                }
+                MatchResult r = matchTemplateResult(bitmap, t, area, 0, 2, true, true, automask);
+                if (r != null && r.value * 100 >= similarity) return r;
+                if (r != null && r.value > best) best = (float) r.value;
             }
-            // speed=2（金字塔粗筛+精匹配），灰度单通道；similarity 传 0 拿原始分数（记录最高分供失败早退）
-            MatchResult r = matchTemplateResult(bitmap, t, area, 0, 2, canny, true, automask);
-            if (r != null && r.value * 100 >= similarity) return r;
-            if (r != null && r.value > best) best = (float) r.value;
+            lastMultiScaleScore = best;
+            return null;
         }
-        lastMultiScaleScore = best;
-        return null;
+
+        // 帧复用（多尺度整链一个缓存条目）：画面没变直接复用结论
+        long fp = 0;
+        String key = null;
+        synchronized (frameLock) {
+            fp = frameFingerprint(bitmap);
+            if (fp != 0) {
+                key = "ms_" + frameKey(template, similarity, 2, false, true, automask);
+                if (fp == lastFp) {
+                    if (frameResults.containsKey(key)) {
+                        MatchResult cached = frameResults.get(key);
+                        if (cached == null) return null;
+                        MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
+                        r.area.offset(area.left, area.top);
+                        frameReuseHits++;
+                        return r;
+                    }
+                    frameReuseMisses++;
+                } else {
+                    lastFp = fp;
+                    frameResults.clear();
+                }
+            }
+        }
+
+        // 帧中枢：全帧匹配共享一次转换
+        long hub = area.isEmpty() ? acquireFrameHub(bitmap) : 0;
+        Bitmap tmp = null;
+        if (!area.isEmpty()) {
+            bitmap = safeClipBitmap(bitmap, area.left, area.top, area.width(), area.height());
+            tmp = bitmap;
+            if (bitmap == null) return null;
+        }
+
+        // 三期提速：全部缩放档一次提交 native 并行匹配，取全局最优原始分数
+        MatchResult r = nativeMatchMultiScale(bitmap, template, MULTI_SCALES, automask, prepareTemplate(template), hub);
+        if (tmp != null) tmp.recycle();
+        lastMultiScaleScore = r != null ? (float) r.value : 0f;
+        boolean ok = r != null && r.value * 100 >= similarity;
+        synchronized (frameLock) {
+            if (fp != 0 && fp == lastFp && key != null) {
+                frameResults.put(key, ok ? new MatchResult(r.value, r.area.left, r.area.top, r.area.width(), r.area.height()) : null);
+            }
+        }
+        if (!ok) return null;
+        r.area.offset(area.left, area.top);
+        return r;
     }
 
     // 自动策略链（一期+二期重构）：灰度多尺度模板 → LineMod 灰区否决 → ORB/BRISK 特征点
