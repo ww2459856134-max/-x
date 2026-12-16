@@ -500,6 +500,26 @@ public class DisplayUtil {
         }
     }
 
+    // 帧复用诊断计数：命中=指纹相同且复用了缓存结果；落空=指纹相同但该模板无缓存
+    public static volatile long frameReuseHits = 0;
+    public static volatile long frameReuseMisses = 0;
+
+    // 识图诊断：模板预生成缓存是否就绪
+    public static boolean templateReady(Bitmap template) {
+        if (template == null) return false;
+        synchronized (tplCache) {
+            Long h = tplCache.get(template);
+            return h != null && h != 0;
+        }
+    }
+
+    // 识图诊断：GPU 探测状态（-1 未探测 / 0 未启用 / 1 已启用），不触发探测
+    public static int gpuState() {
+        return nativeGpuState();
+    }
+
+    public static native int nativeGpuState();
+
     private static String frameKey(Bitmap template, int speed, boolean canny, boolean gray, boolean automask) {
         return System.identityHashCode(template) + "_" + speed + (canny ? "c" : "") + (gray ? "g" : "") + (automask ? "m" : "");
     }

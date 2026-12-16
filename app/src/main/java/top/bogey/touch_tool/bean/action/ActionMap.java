@@ -76,6 +76,7 @@ public class ActionMap {
                     ActionType.NODE_TOUCH,
                     ActionType.TOUCH_IMAGE,
                     ActionType.TOUCH_IMAGE1,
+                    ActionType.IMAGE_DIAGNOSIS,
                     ActionType.DRAG_IMAGE,
                     ActionType.TOUCH_COLOR
             ));

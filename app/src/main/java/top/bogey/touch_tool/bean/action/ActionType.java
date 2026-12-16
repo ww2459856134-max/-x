@@ -228,6 +228,7 @@ public enum ActionType {
     TOUCH_IMAGE,
     TOUCH_IMAGE1,
     TOUCH_IMAGE_ALL,
+    IMAGE_DIAGNOSIS,
     DRAG_IMAGE,
     CREATE_QRCODE,
     PARSE_QRCODE,

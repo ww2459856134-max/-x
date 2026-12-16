@@ -484,6 +484,7 @@ public class ActionInfo {
     private final static ActionInfo IS_IMAGE_EXIST_INFO = new ActionInfo(ActionType.IS_IMAGE_EXIST, IsImageExistAction.class, R.drawable.icon_check, R.string.is_image_exist_action, R.string.is_image_exist_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo TOUCH_IMAGE_INFO = new ActionInfo(ActionType.TOUCH_IMAGE, TouchImageAction.class, R.drawable.icon_touch_app, R.string.touch_image_action, R.string.touch_image_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo TOUCH_IMAGE1_INFO = new ActionInfo(ActionType.TOUCH_IMAGE1, top.bogey.touch_tool.bean.action.image.TouchImage1Action.class, R.drawable.icon_touch_app, R.string.touch_image1_action, R.string.touch_image1_action_desc, 0, NormalActionCard.class);
+    private final static ActionInfo IMAGE_DIAGNOSIS_INFO = new ActionInfo(ActionType.IMAGE_DIAGNOSIS, top.bogey.touch_tool.bean.action.image.ImageDiagnosisAction.class, R.drawable.icon_data_array, R.string.image_diagnosis_action, R.string.image_diagnosis_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo TOUCH_IMAGE_ALL_INFO = new ActionInfo(ActionType.TOUCH_IMAGE_ALL, TouchImageAllAction.class, R.drawable.icon_data_array, R.string.touch_image_all_action, R.string.touch_image_all_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo HTTP_REQUEST_INFO = new ActionInfo(ActionType.HTTP_REQUEST, HttpRequestAction.class, R.drawable.icon_globe, R.string.http_request_action, R.string.http_request_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo JSON_GET_VALUE_INFO = new ActionInfo(ActionType.JSON_GET_VALUE, JsonGetValueAction.class, R.drawable.icon_data_array, R.string.json_get_value_action, R.string.json_get_value_action_desc, 0, NormalActionCard.class);
@@ -780,6 +781,7 @@ public class ActionInfo {
             case IS_IMAGE_EXIST -> IS_IMAGE_EXIST_INFO;
             case TOUCH_IMAGE -> TOUCH_IMAGE_INFO;
             case TOUCH_IMAGE1 -> TOUCH_IMAGE1_INFO;
+            case IMAGE_DIAGNOSIS -> IMAGE_DIAGNOSIS_INFO;
             case TOUCH_IMAGE_ALL -> TOUCH_IMAGE_ALL_INFO;
             case HTTP_REQUEST -> HTTP_REQUEST_INFO;
             case JSON_GET_VALUE -> JSON_GET_VALUE_INFO;

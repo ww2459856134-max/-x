@@ -235,6 +235,12 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeWarmupGpu(JNIEnv *env, jclass
     gpuEnabled();
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeGpuState(JNIEnv *env, jclass clazz) {
+    // 只读状态不触发探测：-1 未探测 / 0 未启用 / 1 已启用
+    return g_gpuState.load(std::memory_order_relaxed);
+}
+
 static void matchTemplateCore(const Mat &a, const Mat &b, const Mat &mask, Mat &result) {
     // GPU 状态懒探测（可被 nativeWarmupGpu 提前预热，首匹配不再承担探测成本）
     if (gpuEnabled() && mask.empty() && a.total() > 300000) {

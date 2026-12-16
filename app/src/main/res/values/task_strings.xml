@@ -931,6 +931,9 @@
     <string name="find_image1_action_desc">灰度引擎提速约3倍，多尺度链对分辨率/缩放差异更鲁棒</string>
     <string name="touch_image1_action">点击图片1（灰度多尺度）</string>
     <string name="touch_image1_action_desc">灰度多尺度识别后点击，支持点击后复核未生效自动重试</string>
+    <string name="image_diagnosis_action">识图诊断</string>
+    <string name="image_diagnosis_action_desc">截屏→识图全链路体检：截屏耗时与来源、无障碍1巡逻状态、GPU/帧复用/模板缓存、两次匹配实测</string>
+    <string name="image_diagnosis_report">报告</string>
     <string name="touch_image1_verify">点击后复核（未生效自动重试）</string>
     <string name="image_action_strategy">识别策略</string>
     <string name="image_action_auto_mask">自动蒙版（剔除模板易变区域）</string>
