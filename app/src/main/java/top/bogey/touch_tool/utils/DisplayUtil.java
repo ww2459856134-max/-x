@@ -479,12 +479,9 @@ public class DisplayUtil {
 
     // 帧复用（毫秒级识图方案 #1）：等待循环中屏幕静止时（相邻帧指纹相同）直接复用上次
     // 匹配结果，一次像素匹配都不做。指纹取 1/16 缩略图哈希（约 1~3ms），远低于一次完整匹配；
-    // 画面变化指纹变 → 自动失效重算，无陈旧风险。
-    // 未命中结论同样缓存（方案 #1）：画面没变时"不存在"的结论也不变——等待场景
-    // （等弹窗/加载）每轮从全链兜底几百 ms 降到 ~1ms；帧一变缓存失效立刻真实匹配
+    // 画面变化指纹变 → 自动失效重算，无陈旧风险。只缓存成功命中结果。
     private static final Object frameLock = new Object();
     private static long lastFp = 0;
-    // value 为 null 表示"未命中"缓存
     private static final HashMap<String, MatchResult> frameResults = new HashMap<>();
 
     private static long frameFingerprint(Bitmap b) {
@@ -495,17 +492,8 @@ public class DisplayUtil {
             int[] px = new int[w * h];
             s.getPixels(px, 0, w, 0, 0, w, h);
             s.recycle();
-            // 跳过顶部 ~1/16 区域（状态栏）：时钟/电量/网速每秒都在变，纳入指纹
-            // 会让帧复用永远失效。识图目标几乎不会出现在状态栏，跳过是安全取舍；
-            // 帧真正变化（目标出现/消失）时主体区域指纹依然会变，不影响正确性
-            int skipRows = Math.max(1, h / 16);
             long hash = 1125899906842597L;
-            for (int y = skipRows; y < h; y++) {
-                int base = y * w;
-                for (int x = 0; x < w; x++) {
-                    hash = hash * 31 + (px[base + x] & 0xFFFFFF);
-                }
-            }
+            for (int v : px) hash = hash * 31 + (v & 0xFFFFFF);
             return hash;
         } catch (Throwable t) {
             return 0;
@@ -545,7 +533,7 @@ public class DisplayUtil {
 
         if (area == null) area = new Rect();
 
-        // 帧复用：画面没变且该模板匹配过（无论命中与否）→ 直接复用结论
+        // 帧复用：画面没变且上次该模板命中过 → 直接复用结果
         long fp = 0;
         String key = null;
         synchronized (frameLock) {
@@ -553,15 +541,12 @@ public class DisplayUtil {
             if (fp != 0) {
                 key = frameKey(template, speed, canny, gray, automask);
                 if (fp == lastFp) {
-                    if (frameResults.containsKey(key)) {
-                        MatchResult cached = frameResults.get(key);
-                        if (cached == null) return null; // 未命中缓存：画面没变，结论不变
+                    MatchResult cached = frameResults.get(key);
+                    if (cached != null) {
                         MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
                         r.area.offset(area.left, area.top);
-                        frameReuseHits++;
                         return r;
                     }
-                    frameReuseMisses++;
                 } else {
                     lastFp = fp;
                     frameResults.clear();
@@ -580,28 +565,27 @@ public class DisplayUtil {
         if (speed == FEATURE_MATCH_SPEED) {
             MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             if (tmp != null) tmp.recycle();
-            boolean ok = matchResult != null && matchResult.value * 100 >= similarity;
-            // 帧复用：缓存结论（命中存未偏移局部坐标；未命中存 null）
+            if (matchResult == null || matchResult.value * 100 < similarity) return null;
+            // 帧复用：缓存本次命中（存未偏移的局部坐标）
             synchronized (frameLock) {
                 if (fp != 0 && fp == lastFp && key != null) {
-                    frameResults.put(key, ok ? new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()) : null);
+                    frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
                 }
             }
-            if (!ok) return null;
             matchResult.area.offset(area.left, area.top);
             return matchResult;
         }
 
         MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
         if (tmp != null) tmp.recycle();
-        boolean ok = matchResult != null && matchResult.value * 100 >= similarity;
-        // 帧复用：缓存结论（命中存未偏移局部坐标；未命中存 null）
+        if (matchResult == null) return null;
+        if (matchResult.value * 100 < similarity) return null;
+        // 帧复用：缓存本次命中（存未偏移的局部坐标）
         synchronized (frameLock) {
             if (fp != 0 && fp == lastFp && key != null) {
-                frameResults.put(key, ok ? new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()) : null);
+                frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
             }
         }
-        if (!ok) return null;
         matchResult.area.offset(area.left, area.top);
         return matchResult;
     }

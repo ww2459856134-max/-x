@@ -456,13 +456,10 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
 }
 
 // 特征点匹配公共管线（方案 #3）：检测器无关的 KNN→RANSAC→投影→相关匹配流程。
-// srcGray 可为降采样图（scaleOut=2 表示坐标需 ×2 还原到原图），
-// 投影/打分全程在降采样图上进行，分数与原图量纲基本一致。
 // 返回真实相似度分数（与像素匹配同量纲），失败返回 false
 static bool featureMatchPipeline(const Mat &srcGray, const Mat &tmpGray,
                                  const vector<KeyPoint> &tmpKps, const Mat &tmpDesc,
                                  const Ptr<Feature2D> &srcDetector,
-                                 double scaleOut,
                                  double &outScore, Rect &outBox) {
     vector<KeyPoint> srcKps;
     Mat srcDesc;
@@ -506,9 +503,7 @@ static bool featureMatchPipeline(const Mat &srcGray, const Mat &tmpGray,
     Point minLoc, maxLoc;
     minMaxLoc(result, &minValue, &maxValue, &minLoc, &maxLoc);
     outScore = maxValue;
-    outBox = Rect((int) (box.x * scaleOut), (int) (box.y * scaleOut),
-                  (int) (box.width * scaleOut), (int) (box.height * scaleOut));
-    outBox &= Rect(0, 0, srcGray.cols * (int) scaleOut, srcGray.rows * (int) scaleOut);
+    outBox = box;
     return true;
 }
 
@@ -535,17 +530,6 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
 
     cvtColor(src, src, COLOR_BGR2GRAY);
 
-    // 方案 #2：屏幕端特征提点降采样——全屏 3.2M 像素提 1000 点太贵，
-    // 大屏时先 1/2 降采样提点/匹配（特征点数不变），坐标 ×2 还原
-    Mat srcFeat;
-    double scaleOut = 1.0;
-    if (src.cols * src.rows > 1500000) {
-        resize(src, srcFeat, Size(), 0.5, 0.5, INTER_AREA);
-        scaleOut = 2.0;
-    } else {
-        srcFeat = src;
-    }
-
     static vector<KeyPoint> emptyKps;
     static Mat emptyDesc;
     vector<KeyPoint> &tmpKps = (entry && !entry->kps.empty()) ? entry->kps : emptyKps;
@@ -562,7 +546,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
                                   const_cast<vector<KeyPoint> &>(tmpKps), tmpDesc);
         }
         double s; Rect box;
-        if (featureMatchPipeline(srcFeat, tmp, tmpKps, tmpDesc, orb, scaleOut, s, box) && s > bestScore) {
+        if (featureMatchPipeline(src, tmp, tmpKps, tmpDesc, orb, s, box) && s > bestScore) {
             bestScore = s;
             bestBox = box;
         }
@@ -574,7 +558,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
         vector<KeyPoint> tk; Mat td;
         brisk->detectAndCompute(tmp, noArray(), tk, td);
         double s; Rect box;
-        if (featureMatchPipeline(srcFeat, tmp, tk, td, brisk, scaleOut, s, box) && s > bestScore) {
+        if (featureMatchPipeline(src, tmp, tk, td, brisk, s, box) && s > bestScore) {
             bestScore = s;
             bestBox = box;
         }
