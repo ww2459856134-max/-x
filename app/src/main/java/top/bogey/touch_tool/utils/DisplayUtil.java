@@ -495,8 +495,17 @@ public class DisplayUtil {
             int[] px = new int[w * h];
             s.getPixels(px, 0, w, 0, 0, w, h);
             s.recycle();
+            // 跳过顶部 ~1/16 区域（状态栏）：时钟/电量/网速每秒都在变，纳入指纹
+            // 会让帧复用永远失效。识图目标几乎不会出现在状态栏，跳过是安全取舍；
+            // 帧真正变化（目标出现/消失）时主体区域指纹依然会变，不影响正确性
+            int skipRows = Math.max(1, h / 16);
             long hash = 1125899906842597L;
-            for (int v : px) hash = hash * 31 + (v & 0xFFFFFF);
+            for (int y = skipRows; y < h; y++) {
+                int base = y * w;
+                for (int x = 0; x < w; x++) {
+                    hash = hash * 31 + (px[base + x] & 0xFFFFFF);
+                }
+            }
             return hash;
         } catch (Throwable t) {
             return 0;
