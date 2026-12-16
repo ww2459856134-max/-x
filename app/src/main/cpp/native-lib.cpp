@@ -9,6 +9,8 @@
 #include "logging.h"
 #include "opencv2/core/ocl.hpp"
 
+#include <atomic>
+
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 
 #include <arm_neon.h>
@@ -216,10 +218,26 @@ static bool probeGpu() {
     }
 }
 
+// GPU 探测状态缓存：-1 未探测，0 = CPU，1 = GPU（探测可能上百 ms，支持预热）
+static std::atomic<int> g_gpuState{-1};
+
+static bool gpuEnabled() {
+    int s = g_gpuState.load(std::memory_order_relaxed);
+    if (s < 0) {
+        s = probeGpu() ? 1 : 0;
+        g_gpuState.store(s, std::memory_order_relaxed);
+    }
+    return s == 1;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeWarmupGpu(JNIEnv *env, jclass clazz) {
+    gpuEnabled();
+}
+
 static void matchTemplateCore(const Mat &a, const Mat &b, const Mat &mask, Mat &result) {
-    // 函数级 static：C++11 魔法静态保证基准探测只做一次且线程安全
-    static const bool useGpu = probeGpu();
-    if (useGpu && mask.empty() && a.total() > 300000) {
+    // GPU 状态懒探测（可被 nativeWarmupGpu 提前预热，首匹配不再承担探测成本）
+    if (gpuEnabled() && mask.empty() && a.total() > 300000) {
         try {
             UMat ua, ub, ur;
             a.copyTo(ua);

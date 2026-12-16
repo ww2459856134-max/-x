@@ -368,6 +368,36 @@ public class DisplayUtil {
     // 模板 bitmap 由 Action 持有，此处强引用同一对象不额外占内存；超限全清重建
     private static final HashMap<Bitmap, Long> tplCache = new HashMap<>();
 
+    // 模板/GPU 预热线程（首次识图优化）：预生成成本（灰度+蒙版+ORB特征几十 ms、
+    // GPU 探测可能上百 ms）全部移出匹配路径，在卡片延时/等待循环期间后台完成
+    private static final java.util.concurrent.ExecutorService warmPool =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "match-warmup");
+                t.setPriority(Thread.MIN_PRIORITY);
+                t.setDaemon(true);
+                return t;
+            });
+
+    static {
+        // 应用启动即后台预热 GPU 探测（OpenCL 首次初始化最贵，绝不该发生在首次匹配里）
+        warmPool.execute(DisplayUtil::nativeWarmupGpu);
+    }
+
+    // 异步预热模板：卡片执行入口调用，把预生成成本藏进延时/等待窗口；
+    // 未命中缓存时后台生成，匹配线程若赶在前面会同步兜底
+    public static void prepareTemplateAsync(Bitmap template) {
+        if (template == null) return;
+        synchronized (tplCache) {
+            if (tplCache.containsKey(template)) return;
+        }
+        warmPool.execute(() -> {
+            try {
+                prepareTemplate(template);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     public static synchronized long prepareTemplate(Bitmap template) {
         Long h = tplCache.get(template);
         if (h == null || h == 0) {
@@ -404,6 +434,8 @@ public class DisplayUtil {
     public static native long nativePrepareTemplate(Bitmap template);
 
     public static native void nativeReleaseTemplate(long cache);
+
+    public static native void nativeWarmupGpu();
 
     // 动态 ROI：把上次命中区域围绕中心放大 factor 倍（2.0 = 长宽各翻倍）并夹回图片边界，
     // 用于「先在附近找、找不到再全图」的加速搜索

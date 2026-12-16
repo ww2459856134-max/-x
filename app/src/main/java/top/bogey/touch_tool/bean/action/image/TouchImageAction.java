@@ -139,6 +139,8 @@ public class TouchImageAction extends ExecuteAction implements TestRunAble {
         MainAccessibilityService service = MainApplication.getInstance().getService();
 
         PinImage template = getPinValue(runnable, templatePin);
+        // 首次识图优化：模板预生成排进后台，利用等待循环首拍前的窗口
+        if (template != null) DisplayUtil.prepareTemplateAsync(template.getImage());
         PinNumber<?> similarity = getPinValue(runnable, similarityPin);
         PinArea area = getPinValue(runnable, areaPin);
         PinSingleSelect scale = getPinValue(runnable, scalePin);

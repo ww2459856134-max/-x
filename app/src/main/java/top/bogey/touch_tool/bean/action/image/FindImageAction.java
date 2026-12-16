@@ -61,6 +61,10 @@ public class FindImageAction extends FindExecuteAction implements TestRunAble {
 
     @Override
     public boolean find(TaskRunnable runnable) {
+        // 首次识图优化：模板预生成排进后台，利用延时窗口，首匹配不再承担预生成成本
+        PinImage earlyTemplate = getPinValue(runnable, templatePin);
+        if (earlyTemplate != null) DisplayUtil.prepareTemplateAsync(earlyTemplate.getImage());
+
         // 每次识别前随机延时（最小到最大之间），等待界面稳定
         PinValueArea delay = getPinValue(runnable, delayPin);
         runnable.sleep(delay.getRandomValue());
