@@ -101,6 +101,10 @@ public class SettingSaver {
     /// 主屏镜像共享批次帧（261222）：同批并行识图共享领队帧对象（零拷贝，对齐录屏通道纪律）。
     /// 前提是调用方只读不 recycle；若未来出现会回收截图位图的调用方，改 prefs 关回独占副本模式
     public final static SettingSave<Boolean> IMAGE_MIRROR_SHARED_FRAME = new SettingSave<>("IMAGE_MIRROR_SHARED_FRAME", true);
+    /// 识别学习器总开关（默认开）：关闭后热度 ROI / 负样本抑制 / 失败学习 / 阈值建议全部旁路，
+    /// 识图退回「不学习」的裸路径（动态 ROI 仅存于内存）。用于 A/B 对比验证学习器贡献：
+    /// 改 prefs IMAGE_LEARNER_ENABLE=false 跑同任务对比耗时与命中率
+    public final static SettingSave<Boolean> IMAGE_LEARNER_ENABLE = new SettingSave<>("IMAGE_LEARNER_ENABLE", true);
 
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);

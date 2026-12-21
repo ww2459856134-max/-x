@@ -103,6 +103,12 @@ public class RecognitionLearner {
         prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
     }
 
+    /** 学习器总开关（A/B 对比验证用）：关掉后所有学习/快扫/建议旁路，识图走裸路径。
+     *  动态 ROI（lastMatchArea）不在学习器内，进程内存里仍有，但跨进程记忆归零 */
+    private static boolean enabled() {
+        return top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_LEARNER_ENABLE.get();
+    }
+
     // ---------------- 模板指纹 ----------------
 
     /**
@@ -140,7 +146,7 @@ public class RecognitionLearner {
 
     /** 每次命中后记录分数（0-100），供阈值体质报告使用 */
     public void recordScore(String key, double score) {
-        if (key == null) return;
+        if (key == null || !enabled()) return;
         synchronized (dataLock) {
             TplData data = getData(key);
             data.scores.add((int) Math.round(score));
@@ -153,6 +159,7 @@ public class RecognitionLearner {
      * 返回建议值，无需调整返回 -1。
      */
     public int suggestThreshold(String key, int current) {
+        if (!enabled()) return -1;
         List<Integer> sorted;
         synchronized (dataLock) {
             TplData data = getData(key); // 懒加载：进程重启后 prefs 数据立即可用
@@ -174,7 +181,7 @@ public class RecognitionLearner {
 
     /** 每次命中后更新热度图（坐标按屏幕归一化，旋转/换机后仍大致有效） */
     public void recordHit(String key, MatchResult result, int screenW, int screenH) {
-        if (key == null || result == null || screenW <= 0 || screenH <= 0) return;
+        if (key == null || result == null || screenW <= 0 || screenH <= 0 || !enabled()) return;
         synchronized (dataLock) {
             TplData data = getData(key);
             int gx = Math.min(GRID_W - 1, Math.max(0, result.area.centerX() * GRID_W / screenW));
@@ -191,7 +198,7 @@ public class RecognitionLearner {
      * 返回这些高频网格合并后的像素区域，搜索时优先扫这里。
      */
     public Rect hotRoi(String key, int screenW, int screenH) {
-        if (key == null || screenW <= 0 || screenH <= 0) return null;
+        if (key == null || screenW <= 0 || screenH <= 0 || !enabled()) return null;
         // 必须走 getData（懒加载）：进程重启后学习数据在 prefs 里，直接读 dataCache
         // 会拿不到，导致重启后第一轮全部跳过热度快扫、退化成全图扫描
         TplData data = getData(key);
@@ -246,7 +253,7 @@ public class RecognitionLearner {
      * 识别线程上同步做会拖慢失败分支。frame 引用安全：识图帧是共享位图，按纪律不 recycle。
      */
     public void recordFailure(String key, Bitmap frame, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
-        if (key == null || frame == null || frame.isRecycled() || template == null) return;
+        if (key == null || frame == null || frame.isRecycled() || template == null || !enabled()) return;
         try {
             learnerService.execute(() -> doRecordFailure(key, frame, template, area, similarity, speed, canny));
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
@@ -326,7 +333,8 @@ public class RecognitionLearner {
      */
     public MatchResult matchWithLearning(String key, Bitmap frame, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
         if (frame == null || template == null) return null;
-        if (speed == DisplayUtil.FEATURE_MATCH_SPEED) {
+        if (speed == DisplayUtil.FEATURE_MATCH_SPEED || !enabled()) {
+            // 开关关闭：无负样本裸匹配路径（与无学习数据的模板完全一致）
             return DisplayUtil.matchTemplateResult(frame, template, area, similarity, speed, canny);
         }
 
