@@ -70,7 +70,12 @@ public class TaskRunnable implements Runnable {
 
     @Override
     public void run() {
-        RunResultSaver.getInstance().beginRun(task.getId());
+        // 并行分支不推进"本轮运行开始时间"：分支各自 beginRun 会互相覆盖 runMark，
+        // 后启动分支的时间戳会把先启动分支刚写入的执行记录误判为"上次残留"（角标灰点）。
+        // 一次并行执行 = 一次运行，runBeginTime 由父任务唯一确立。
+        if (!(startAction instanceof InnerStartAction)) {
+            RunResultSaver.getInstance().beginRun(task.getId());
+        }
         if (startAction instanceof InnerStartAction) {
             cacheLog = true;
         }
