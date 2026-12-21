@@ -169,6 +169,11 @@ public class FindImage1Action extends FindExecuteAction {
         }
         appendDiagAttempt(roundPath, strategyLabel + "未中(" + cost + "ms)");
         diagRoundTexts.add(roundPath);
+        // 失败学习（优化①）：把最接近命中的候选记为疑似干扰负样本（异步，不拖慢本分支）。
+        // 之前这张主力识图卡只记命中不记失败，负样本抑制对它一直没生效
+        if (learnKey != null) {
+            learner.recordFailure(learnKey, bitmap, template.getImage(), null, sim, 2, false);
+        }
         return false;
     }
 

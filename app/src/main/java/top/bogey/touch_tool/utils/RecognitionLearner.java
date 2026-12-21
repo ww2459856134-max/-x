@@ -53,10 +53,27 @@ public class RecognitionLearner {
     private final Gson gson = new Gson();
     private final SharedPreferences prefs;
     // 模板指纹缓存：指纹计算要采样像素，同一 Bitmap 实例只算一次
-    // 修复（审查#3）：多动作并行识图会并发读写，改用 ConcurrentHashMap 防止 CME 与状态损坏
-    private final Map<Bitmap, String> keyCache = new ConcurrentHashMap<>();
+    // LRU（优化⑤）：超限逐出最旧而不是全清，避免偶发批量逐出后指纹全量重算的冷启动抖动
+    private final Map<Bitmap, String> keyCache = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, true));
     // 内存缓存：避免每次匹配都反序列化（负样本 Bitmap 解码较贵）
     private final Map<String, TplData> dataCache = new ConcurrentHashMap<>();
+    // dataCache 的访问顺序队列（LRU 优化⑤）：dataCache 保持 ConcurrentHashMap 保证并发读，
+    // 淘汰顺序由这把队列在 dataLock 内维护
+    private final java.util.ArrayDeque<String> lruOrder = new java.util.ArrayDeque<>();
+
+    // 失败学习专用单线程（优化①）：失败学习要再跑一次全图扫描 + NCC 去重 + PNG 编码，
+    // 在识别线程上同步做会让失败分支多等几十到几百 ms。异步学不阻塞识别，
+    // 队列满（极端连续失败风暴）丢弃最旧任务——学习是尽力而为，不排队等
+    private final java.util.concurrent.ThreadPoolExecutor learnerService = new java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(8),
+            r -> {
+                Thread t = new Thread(r, "learner-async");
+                t.setDaemon(true);
+                return t;
+            },
+            new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
 
     // TplData 内部的 scores/negatives 是普通 ArrayList，map 本身线程安全不代表内容安全：
     // 并行识图分支同时命中同一模板时，一个线程在 gson.toJson 遍历 scores，
@@ -108,8 +125,14 @@ public class RecognitionLearner {
             }
         }
         String key = Long.toHexString(hash);
-        if (keyCache.size() > 64) keyCache.clear();
-        keyCache.put(template, key);
+        synchronized (keyCache) {
+            if (keyCache.size() >= 64) {
+                java.util.Iterator<Bitmap> it = keyCache.keySet().iterator();
+                if (it.hasNext()) it.next(); // LRU：只逐出最旧一个，不清空
+                it.remove();
+            }
+            keyCache.put(template, key);
+        }
         return key;
     }
 
@@ -185,7 +208,11 @@ public class RecognitionLearner {
                 }
             }
         }
-        if (total < 5 || max < 3 || maxX < 0) return null;
+        // 过线条件放宽（优化③）：原 total≥5/max≥3 要连续命中好几轮才产出 ROI，
+        // 冷启动期（界面刚打开/学习器重启后）迟迟过不了线，分支白白跌全图扫描。
+        // total≥3/max≥2 让第二轮命中就能享受快扫；万一 ROI 焦点漂移，
+        // 快扫未中后仍会走动态 ROI/全图兜底，不会漏识别
+        if (total < 3 || max < 2 || maxX < 0) return null;
 
         int x0 = GRID_W, y0 = GRID_H, x1 = -1, y1 = -1;
         for (int y = 0; y < GRID_H; y++) {
@@ -214,12 +241,20 @@ public class RecognitionLearner {
     // ---------------- Q1：负样本抑制 ----------------
 
     /**
-     * 识别超时失败后的自动学习：找出「最接近命中但差一点」的候选（阈值 -15 以内），
-     * 存为疑似干扰负样本。软降权机制保证即使误存了真目标也不会造成误失——
-     * 真目标分数更高时照样胜出。
+     * 识别超时失败后的自动学习（优化①：异步执行）。
+     * 实际学习在 learner-async 单线程上做：全图重扫 + NCC 去重 + PNG 编码都不便宜，
+     * 识别线程上同步做会拖慢失败分支。frame 引用安全：识图帧是共享位图，按纪律不 recycle。
      */
     public void recordFailure(String key, Bitmap frame, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
         if (key == null || frame == null || frame.isRecycled() || template == null) return;
+        try {
+            learnerService.execute(() -> doRecordFailure(key, frame, template, area, similarity, speed, canny));
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
+
+    private void doRecordFailure(String key, Bitmap frame, Bitmap template, Rect area, int similarity, int speed, boolean canny) {
+        if (frame.isRecycled()) return;
         int low = Math.max(1, similarity - 15);
         if (speed == DisplayUtil.FEATURE_MATCH_SPEED) speed = 0;
         List<MatchResult> candidates = DisplayUtil.matchAllTemplate(frame, template, area, low, speed, canny);
@@ -232,15 +267,24 @@ public class RecognitionLearner {
         crop.recycle();
         if (small == null) return;
 
+        // 去重比较移出 dataLock（优化①）：原来持锁期间 decode 负样本 + 逐个 NCC，
+        // 会阻塞其他并行分支的 recordHit/recordScore。解码缓存后比较在外、提交在内
+        List<Bitmap> existing = getDecodedNegatives(key);
+        if (existing != null) {
+            for (Bitmap old : existing) {
+                if (grayNcc(small, old) >= 0.92) {
+                    small.recycle();
+                    return;
+                }
+            }
+        }
+
         synchronized (dataLock) {
             TplData data = getData(key);
-            // 与已有负样本重复则不重复存
-            for (String encoded : data.negatives) {
-                Bitmap old = decode(encoded);
-                if (old != null) {
-                    boolean same = grayNcc(small, old) >= 0.92;
-                    old.recycle();
-                    if (same) {
+            // 双重检查：拿到锁的间隙里可能已有另一条失败学习写入了相同干扰
+            if (data.decodedNegatives != null) {
+                for (Bitmap old : data.decodedNegatives) {
+                    if (grayNcc(small, old) >= 0.92) {
                         small.recycle();
                         return;
                     }
@@ -250,9 +294,28 @@ public class RecognitionLearner {
             data.negatives.add(encode(small));
             small.recycle();
             while (data.negatives.size() > MAX_NEGATIVES) data.negatives.remove(0);
+            data.decodedNegatives = null; // 负样本集合变了：解码缓存失效，下次访问重建
             save(key, data);
+            Log.i("RecognitionLearner", "negative sample learned: " + key + " (" + data.negatives.size() + ")");
         }
-        Log.i("RecognitionLearner", "negative sample learned: " + key + " (" + dataCache.get(key).negatives.size() + ")");
+    }
+
+    /** 负样本解码缓存（优化②）：24×24 PNG 每 matchWithLearning 都 decode 5 张纯属重复劳动，
+     *  解码结果缓存在 TplData（≤5 张 × 2KB 内存），集合变化时整体失效重建。 */
+    private List<Bitmap> getDecodedNegatives(String key) {
+        synchronized (dataLock) {
+            TplData data = getData(key);
+            if (data == null || data.negatives.isEmpty()) return null;
+            if (data.decodedNegatives == null) {
+                List<Bitmap> decoded = new ArrayList<>();
+                for (String encoded : data.negatives) {
+                    Bitmap bitmap = decode(encoded);
+                    if (bitmap != null) decoded.add(bitmap);
+                }
+                data.decodedNegatives = decoded;
+            }
+            return data.decodedNegatives;
+        }
     }
 
     // ---------------- 带学习的匹配入口 ----------------
@@ -284,16 +347,11 @@ public class RecognitionLearner {
 
         TplData data = precheck;
         if (data != null && !data.negatives.isEmpty()) {
-            // 锁内快照负样本字符串（拷贝便宜），锁外 decode，避免遍历时被并行分支的 recordFailure 修改
-            List<String> snapshot;
-            synchronized (dataLock) {
-                snapshot = new ArrayList<>(data.negatives);
-            }
-            // 先按分数排序（matchAllTemplate 已按 value 升序），从高到低选第一个「非干扰」候选
-            List<Bitmap> negatives = new ArrayList<>();
-            for (String encoded : snapshot) {
-                Bitmap bitmap = decode(encoded);
-                if (bitmap != null) negatives.add(bitmap);
+            // 解码缓存（优化②）：直接拿 TplData 缓存的解码位图，不再每次匹配 decode 5 张 PNG。
+            // 返回的是与 TplData 共享的缓存对象——调用后不许 recycle，缓存生命周期内一直复用
+            List<Bitmap> negatives = getDecodedNegatives(key);
+            if (negatives == null || negatives.isEmpty()) {
+                return DisplayUtil.matchTemplateResult(frame, template, area, similarity, speed, canny);
             }
             MatchResult best = null;
             double bestScore = -1;
@@ -311,7 +369,6 @@ public class RecognitionLearner {
                     best = candidate;
                 }
             }
-            for (Bitmap negative : negatives) negative.recycle();
             // 所有候选都被降权但仍要选一个（不否决），退回最高原始分
             if (best == null) best = candidates.get(candidates.size() - 1);
             return best;
@@ -393,16 +450,44 @@ public class RecognitionLearner {
 
     private TplData getData(String key) {
         TplData data = dataCache.get(key);
-        if (data != null) return data;
+        if (data != null) {
+            trackLru(key);
+            return data;
+        }
         String json = prefs.getString("tpl_" + key, null);
         data = json != null ? gson.fromJson(json, TplData.class) : new TplData();
         if (data == null) data = new TplData();
         if (data.grid == null || data.grid.length != GRID_W * GRID_H) data.grid = new int[GRID_W * GRID_H];
         if (data.scores == null) data.scores = new ArrayList<>();
         if (data.negatives == null) data.negatives = new ArrayList<>();
-        if (dataCache.size() > 128) dataCache.clear();
+        if (dataCache.size() > 128) evictLru();
         dataCache.put(key, data);
+        trackLru(key);
         return data;
+    }
+
+    /** LRU 淘汰（优化⑤）：原实现超 128 全清——并行识图 10 分支 × 多模板一次就能触发，
+     *  清完紧接着全部冷启动重读 prefs。改逐出最旧访问的条目；
+     *  被逐出条目若有未落盘的脏数据，先同步写盘再逐出，避免缓存里的修改丢失 */
+    private void evictLru() {
+        synchronized (dataLock) {
+            while (dataCache.size() > 128) {
+                String eldest = lruOrder.pollFirst();
+                if (eldest == null) break;
+                TplData removed = dataCache.remove(eldest);
+                if (removed != null && pendingSaves.remove(eldest)) {
+                    prefs.edit().putString("tpl_" + eldest, gson.toJson(removed)).apply();
+                }
+            }
+        }
+    }
+
+    /** dataCache 访问顺序维护：每次getData 记录一次，淘汰时取队头（最久未访问） */
+    private void trackLru(String key) {
+        synchronized (dataLock) {
+            lruOrder.remove(key);
+            lruOrder.addLast(key);
+        }
     }
 
     private void save(String key, TplData data) {
@@ -417,5 +502,8 @@ public class RecognitionLearner {
         int[] grid = new int[GRID_W * GRID_H];
         List<Integer> scores = new ArrayList<>();
         List<String> negatives = new ArrayList<>();
+        // 负样本解码缓存（优化②，transient 不参与 Gson 序列化）：
+        // 集合变化时置 null，下次访问重建；缓存位图与调用方共享，不许 recycle
+        transient List<Bitmap> decodedNegatives;
     }
 }
