@@ -258,6 +258,11 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
      * 这种分支若照常启动，InnerStartAction 里解析不到目标就静默结束，
      * 表现为"连了线却什么都不执行、汇总日志一条不少"，极难排查。
      * 这里提前解析验证，失效分支单独点名日志。
+     * <p>
+     * 收集条件不依赖 isDynamic：卡上第一个固定的执行针脚（secondPin）也是合法分支入口，
+     * 历史存档若 dynamic 属性丢失会导致它被漏收——连在它上面的卡永远不执行、没角标、
+     * 日志里也没它（正是"输出日志卡不执行"问题的根源嫌疑）。
+     * timeoutPin 之后、addPin 之前的所有输出执行针脚一律按分支收集。
      */
     private void collectBranches(TaskRunnable runnable, List<Pin> branchPins, List<Integer> skippedIndexes) {
         Task task = runnable.getTask();
@@ -265,15 +270,23 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         int displayIndex = 0;
         for (Pin pin : all) {
             if (pin == addPin) break;
-            if (pin.isDynamic() && pin.isOut() && pin.isSameClass(PinExecute.class)) {
+            if (pin.isOut() && pin.isSameClass(PinExecute.class)) {
                 displayIndex++; // 对外分支序号按针脚位置计，与卡片上的针脚顺序一致
                 if (!pin.isLinked()) {
                     skippedIndexes.add(displayIndex);
-                } else if (pin.getLinkedPin(task) == null) {
-                    // 有连线记录但对端解析失败：幽灵连线，单独点名
-                    runnable.addLog("并行执行：分支针脚 " + displayIndex + " 连线失效（对端卡已删除或针脚已重建），请删除该连线后重新连接");
                 } else {
-                    branchPins.add(pin);
+                    Pin target = pin.getLinkedPin(task);
+                    if (target == null) {
+                        // 有连线记录但对端解析失败：幽灵连线，单独点名
+                        runnable.addLog("并行执行：分支针脚 " + displayIndex + " 连线失效（对端卡已删除或针脚已重建），请删除该连线后重新连接");
+                    } else {
+                        branchPins.add(pin);
+                        // 分支映射：让日志直接可见每个分支启动的是哪张卡，
+                        // “这张卡为什么没执行”从此一眼可查
+                        Action targetAction = task.getAction(target.getOwnerId());
+                        runnable.addLog("并行执行：分支" + displayIndex + " → 「"
+                                + (targetAction == null ? "未知卡" : targetAction.getTitle()) + "」");
+                    }
                 }
             }
         }
