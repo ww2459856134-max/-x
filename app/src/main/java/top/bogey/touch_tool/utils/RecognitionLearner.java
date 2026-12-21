@@ -132,7 +132,7 @@ public class RecognitionLearner {
     public int suggestThreshold(String key, int current) {
         List<Integer> sorted;
         synchronized (dataLock) {
-            TplData data = dataCache.get(key);
+            TplData data = getData(key); // 懒加载：进程重启后 prefs 数据立即可用
             if (data == null || data.scores.size() < 20) return -1;
             sorted = new ArrayList<>(data.scores); // 锁内快照，防止遍历时被并发修改
         }
@@ -169,7 +169,9 @@ public class RecognitionLearner {
      */
     public Rect hotRoi(String key, int screenW, int screenH) {
         if (key == null || screenW <= 0 || screenH <= 0) return null;
-        TplData data = dataCache.get(key);
+        // 必须走 getData（懒加载）：进程重启后学习数据在 prefs 里，直接读 dataCache
+        // 会拿不到，导致重启后第一轮全部跳过热度快扫、退化成全图扫描
+        TplData data = getData(key);
         if (data == null) return null;
         int total = 0, max = 0, maxX = -1, maxY = -1;
         for (int y = 0; y < GRID_H; y++) {
@@ -269,7 +271,8 @@ public class RecognitionLearner {
         // 原实现一律先以"相似度-15"跑全图 matchAllTemplate 多候选扫描（含 NMS+排序），
         // 然后把低于阈值的候选全部丢掉只取最高分，与单结果匹配答案相同却贵数倍。
         // 有负样本时才需要放宽阈值拿候选池做降权选优。
-        TplData precheck = key == null ? null : dataCache.get(key);
+        // 懒加载：进程重启后 prefs 里的负样本立即可用，抑制不失效
+        TplData precheck = key == null ? null : getData(key);
         if (precheck == null || precheck.negatives.isEmpty()) {
             return DisplayUtil.matchTemplateResult(frame, template, area, similarity, speed, canny);
         }

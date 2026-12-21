@@ -1550,6 +1550,22 @@ public class MainAccessibilityService extends AccessibilityService {
         int shotDisplay = clearStaleTargetDisplay();
         if (shotDisplay > 0) {
             Bitmap mirrored = ShizukuVirtualDisplayManager.getLatestFrame(shotDisplay);
+            if (mirrored == null) {
+                // 会话冷启动兜底：进程刚重启/刚设目标屏时镜像首帧需要几百毫秒就绪。
+                // 此前直接返回 null，识图卡第一轮全部截图失败、各自白烧一轮 200ms 重试。
+                // 这里做有限等待（最多 300ms），就绪即返，超时仍按"无镜像帧"失败，
+                // 不改变"宁可明确失败也不用错屏"的语义
+                long deadline = android.os.SystemClock.elapsedRealtime() + 300;
+                while (mirrored == null && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    try {
+                        Thread.sleep(50);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return null;
+                    }
+                    mirrored = ShizukuVirtualDisplayManager.getLatestFrame(shotDisplay);
+                }
+            }
             if (mirrored != null) return mirrored;
             top.bogey.touch_tool.utils.AppLog.add("截图", "目标副屏", "displayId=" + shotDisplay + " 无镜像帧，图像识别失败；请确认副屏存在且已启动应用");
             return null;

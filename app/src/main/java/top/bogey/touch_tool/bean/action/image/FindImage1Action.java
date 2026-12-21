@@ -129,7 +129,7 @@ public class FindImage1Action extends FindExecuteAction {
                 MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), hotRoi, sim, 2, false, true, automask);
                 long cost = Math.max(1, (System.nanoTime() - t) / 1_000_000);
                 if (quick != null) {
-                    roundPath.append("热度ROI命中(").append(cost).append("ms,").append((int) (quick.value * 100)).append("分)");
+                    appendDiagAttempt(roundPath, "热度ROI命中(" + cost + "ms," + (int) (quick.value * 100) + "分)");
                     applyResult(quick, learnKey, learner, bitmap);
                     diagRoundTexts.add(roundPath);
                     return true;

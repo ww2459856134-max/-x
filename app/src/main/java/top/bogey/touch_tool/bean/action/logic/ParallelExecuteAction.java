@@ -180,8 +180,11 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                         if (debug && modeDiagLogged.compareAndSet(false, true)) {
                             runnable.addLog("并行执行：[诊断] 运行时完成模式=" + mode + "（0赛马/1汇合/2快速失败）");
                         }
-                        // 坑4修复：用实际分支数判断，赛马且尚未有胜者时，本分支即胜者
-                        if (mode == 0 && !winnerSet.get() && !run.isInterrupt()) {
+                        // 坑4修复：用实际分支数判断，赛马且尚未有胜者时，本分支即胜者。
+                        // 注意用 isFinishedNormally() 而非 isInterrupt()——run() 的 finally
+                        // 先置中断再回调 onFinish，isInterrupt() 在这里恒为 true，
+                        // 会让赛马永远无胜出、汇合永不打完成日志（曾经的真实 bug）
+                        if (mode == 0 && !winnerSet.get() && run.isFinishedNormally()) {
                             if (winnerSet.compareAndSet(false, true)) {
                                 winnerPin.getValue(PinInteger.class).setValue(branchIndex);
                                 resultPin.getValue(PinBoolean.class).setValue(true);
@@ -195,7 +198,7 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                                 runnable.addLog("并行执行：" + branchLabel + "失败" + costLabel + "，快速停止其他分支");
                                 stopOthers.run();
                             }
-                        } else if (mode == 1 && !run.isInterrupt()) {
+                        } else if (mode == 1 && run.isFinishedNormally()) {
                             runnable.addLog("并行执行：" + branchLabel + "完成" + costLabel);
                         }
                     } catch (Exception e) {

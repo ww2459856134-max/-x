@@ -44,6 +44,11 @@ public class TaskRunnable implements Runnable {
     private volatile boolean interrupt = false;
     private volatile long pauseTime = -1;
     private volatile boolean forcePaused = false;
+    // 完成状态快照：run() 的 finally 里会先把 interrupt 置 true（标记本 runnable 已结束、
+    // 供 cleanInterruptTask 清理），然后才回调 onFinish 监听器。监听器里若用
+    // isInterrupt() 判断"自然跑完还是被停止"会恒为 true——并行执行赛马模式
+    // 从未胜出、汇合模式完成日志从不打印，就是这个原因。快照必须在置中断前取。
+    private volatile boolean finishedNormally = false;
 
     private boolean cacheLog = false;
     private final List<LogInfo> cacheLogList = new ArrayList<>();
@@ -136,10 +141,17 @@ public class TaskRunnable implements Runnable {
         } catch (Exception e) {
             e.printStackTrace();
         } finally {
+            // 快照必须在置中断之前：true=自然跑完，false=中途被 stop
+            finishedNormally = !interrupt;
             interrupt = true;
             teardownRunScreen();
         for (ITaskListener l : listeners) if (l != null) l.onFinish(this);
         }
+    }
+
+    /** onFinish 回调时判断本次运行是否自然完成（未中途被 stop） */
+    public boolean isFinishedNormally() {
+        return finishedNormally;
     }
 
     // ===== 运行屏幕（任务级虚拟屏）=====
