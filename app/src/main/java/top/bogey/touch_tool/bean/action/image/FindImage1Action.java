@@ -175,7 +175,7 @@ public class FindImage1Action extends FindExecuteAction {
         if (learnKey != null) {
             MatchResult rejected = DisplayUtil.takeBestRejected();
             if (rejected != null && rejected.area != null && !rejected.area.isEmpty()) {
-                learner.recordFailureCandidate(learnKey, bitmap, rejected.area);
+                learner.recordFailureCandidate(learnKey, bitmap, template.getImage(), rejected.area);
             } else {
                 learner.recordFailure(learnKey, bitmap, template.getImage(), null, sim, 2, false);
             }

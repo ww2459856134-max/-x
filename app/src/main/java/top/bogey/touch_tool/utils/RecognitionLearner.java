@@ -36,6 +36,12 @@ public class RecognitionLearner {
     private static final int GRID_H = 8;
     private static final int MAX_SCORES = 60;
     private static final int MAX_NEGATIVES = 5;
+    // ①多位置记忆：目标可能在 2~3 个位置间切换，只记一个矩形会让切换场景连续快扫落空
+    private static final int MAX_HIT_RECTS = 3;
+    // ④负样本过期：界面改版后旧干扰图失去意义还占降权判定，超期自动淘汰
+    private static final long NEGATIVE_TTL_MS = 14L * 24 * 60 * 60 * 1000;
+    // ②冲突自检：负样本与模板自身缩略的灰度 NCC 超过此值视为「真目标低分截图」，拒绝入库
+    private static final double NEGATIVE_TEMPLATE_CONFLICT = 0.90;
     // 负样本软降权幅度：足够翻转「干扰分略高于真目标」的局面，又不会把唯一候选否决掉
     private static final double NEGATIVE_PENALTY = 0.15;
     // 两张图缩小到这个尺寸做灰度相关比较，足够区分按钮级干扰，开销毫秒级
@@ -187,14 +193,41 @@ public class RecognitionLearner {
             int gx = Math.min(GRID_W - 1, Math.max(0, result.area.centerX() * GRID_W / screenW));
             int gy = Math.min(GRID_H - 1, Math.max(0, result.area.centerY() * GRID_H / screenH));
             data.grid[gy * GRID_W + gx]++;
-            // ②持久化 lastHitRect：上次命中的精确矩形按屏幕归一化（×10000）存储，
-            // 随 TplData 落盘——重启/换机后第一轮即可用它做精准快扫，
-            // 不必等热度网格重新攒过线（这正是重启后第一轮必全图扫的根治）
+            // ①多位置记忆：新命中先找近邻槽位（中心距 ≤12% 屏幕宽/高）更新矩形并计数，
+            // 找不到才开新槽；超过 MAX_HIT_RECTS 淘汰计数最小的槽——
+            // 目标在 2~3 个位置间切换时每个位置都有精准快扫区，切换场景零冷启动损失
             Rect a = result.area;
-            data.lastRect[0] = Math.max(0, Math.min(10000, a.left * 10000 / screenW));
-            data.lastRect[1] = Math.max(0, Math.min(10000, a.top * 10000 / screenH));
-            data.lastRect[2] = Math.max(0, Math.min(10000, a.right * 10000 / screenW));
-            data.lastRect[3] = Math.max(0, Math.min(10000, a.bottom * 10000 / screenH));
+            int nl = Math.max(0, Math.min(10000, a.left * 10000 / screenW));
+            int nt = Math.max(0, Math.min(10000, a.top * 10000 / screenH));
+            int nr = Math.max(0, Math.min(10000, a.right * 10000 / screenW));
+            int nb = Math.max(0, Math.min(10000, a.bottom * 10000 / screenH));
+            int cx = (nl + nr) / 2, cy = (nt + nb) / 2;
+            int[] found = null;
+            for (int[] r : data.rects) {
+                if (r.length < 5 || r[2] <= r[0] || r[3] <= r[1]) continue;
+                if (Math.abs(cx - (r[0] + r[2]) / 2) <= 1200 && Math.abs(cy - (r[1] + r[3]) / 2) <= 1200) {
+                    found = r;
+                    break;
+                }
+            }
+            if (found != null) {
+                found[0] = nl;
+                found[1] = nt;
+                found[2] = nr;
+                found[3] = nb;
+                found[4]++;
+            } else {
+                data.rects.add(new int[]{nl, nt, nr, nb, 1});
+                if (data.rects.size() > MAX_HIT_RECTS) {
+                    int minIdx = 0;
+                    for (int i = 1; i < data.rects.size(); i++) {
+                        int[] r = data.rects.get(i);
+                        int[] m = data.rects.get(minIdx);
+                        if (r.length >= 5 && (m.length < 5 || r[4] < m[4])) minIdx = i;
+                    }
+                    data.rects.remove(minIdx);
+                }
+            }
             // 热度自然衰减：长期不来的区域权重慢慢降低，界面改版后能自动迁移
             if (data.grid[gy * GRID_W + gx] > 500) decay(data);
             save(key, data);
@@ -212,19 +245,28 @@ public class RecognitionLearner {
         TplData data = getData(key);
         if (data == null) return null;
 
-        // ②lastHitRect 精准快扫区：上次命中的精确矩形外扩 50%（至少 2% 屏幕边）。
-        // 比热度网格合并区小得多也准得多，进程重启后第一轮就有；
-        // 目标被挪走时快扫未中仅损失几 ms，动态 ROI/全图兜底照常覆盖，新命中立即刷新 lastRect
-        int[] lr = data.lastRect;
-        if (lr != null && lr.length == 4 && lr[2] > lr[0] && lr[3] > lr[1]) {
-            int w = lr[2] - lr[0], h = lr[3] - lr[1];
-            int mx = Math.max(screenW / 50, w / 2);
-            int my = Math.max(screenH / 50, h / 2);
-            int x0 = Math.max(0, lr[0] * screenW / 10000 - mx);
-            int y0 = Math.max(0, lr[1] * screenH / 10000 - my);
-            int x1 = Math.min(screenW, lr[2] * screenW / 10000 + mx);
-            int y1 = Math.min(screenH, lr[3] * screenH / 10000 + my);
-            if (x1 > x0 && y1 > y0) return new Rect(x0, y0, x1, y1);
+        // ①多位置记忆精准快扫区：每个槽位矩形外扩 50%（至少 2% 屏幕边），
+        // 多槽位合并成包围盒——但包围盒超过 30% 屏幕面积说明记忆位置分散，
+        // 合并区已接近全图失去快扫意义，此时只取命中次数最高的槽位。
+        // 进程重启后第一轮就有精准快扫区（随 TplData 持久化）
+        if (!data.rects.isEmpty()) {
+            Rect merged = null, bestRect = null;
+            int bestCount = -1;
+            for (int[] r : data.rects) {
+                if (r.length < 5 || r[2] <= r[0] || r[3] <= r[1]) continue;
+                Rect e = expandNormRect(r[0], r[1], r[2], r[3], screenW, screenH);
+                if (e == null) continue;
+                if (merged == null) merged = new Rect(e);
+                else merged.union(e);
+                if (r[4] > bestCount) {
+                    bestCount = r[4];
+                    bestRect = e;
+                }
+            }
+            if (merged != null && bestRect != null) {
+                if ((long) merged.width() * merged.height() <= 30L * screenW * screenH / 100) return merged;
+                return bestRect;
+            }
         }
 
         int total = 0, max = 0, maxX = -1, maxY = -1;
@@ -269,6 +311,20 @@ public class RecognitionLearner {
         for (int i = 0; i < data.grid.length; i++) data.grid[i] /= 2;
     }
 
+    /** 归一化矩形（×10000）转像素坐标并外扩 50%（至少 2% 屏幕边），无效返回 null */
+    private Rect expandNormRect(int x0, int y0, int x1, int y1, int screenW, int screenH) {
+        int w = x1 - x0, h = y1 - y0;
+        if (w <= 0 || h <= 0) return null;
+        int mx = Math.max(screenW / 50, w / 2);
+        int my = Math.max(screenH / 50, h / 2);
+        int px0 = Math.max(0, x0 * screenW / 10000 - mx);
+        int py0 = Math.max(0, y0 * screenH / 10000 - my);
+        int px1 = Math.min(screenW, x1 * screenW / 10000 + mx);
+        int py1 = Math.min(screenH, y1 * screenH / 10000 + my);
+        if (px1 <= px0 || py1 <= py0) return null;
+        return new Rect(px0, py0, px1, py1);
+    }
+
     // ---------------- Q1：负样本抑制 ----------------
 
     /**
@@ -297,7 +353,7 @@ public class RecognitionLearner {
         Bitmap small = DisplayUtil.createScaledBitmap(crop, COMPARE_SIZE, COMPARE_SIZE);
         crop.recycle();
         if (small == null) return;
-        submitNegative(key, small);
+        submitNegative(key, small, template);
     }
 
     /**
@@ -306,26 +362,46 @@ public class RecognitionLearner {
      * 后台不再为定位干扰重扫一遍全图（原路径的白吃 CPU 是并行识图抢核来源之一）。
      * frame 引用安全：识图帧是共享位图，按纪律不 recycle。
      */
-    public void recordFailureCandidate(String key, Bitmap frame, Rect nearMiss) {
+    public void recordFailureCandidate(String key, Bitmap frame, Bitmap template, Rect nearMiss) {
         if (key == null || frame == null || frame.isRecycled() || nearMiss == null || nearMiss.isEmpty() || !enabled()) return;
         try {
-            learnerService.execute(() -> doRecordFailureCandidate(key, frame, nearMiss));
+            learnerService.execute(() -> doRecordFailureCandidate(key, frame, template, nearMiss));
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
         }
     }
 
-    private void doRecordFailureCandidate(String key, Bitmap frame, Rect nearMiss) {
+    private void doRecordFailureCandidate(String key, Bitmap frame, Bitmap template, Rect nearMiss) {
         if (frame.isRecycled()) return;
         Bitmap crop = DisplayUtil.safeClipBitmap(frame, nearMiss.left, nearMiss.top, nearMiss.width(), nearMiss.height());
         if (crop == null || crop.getWidth() < 8 || crop.getHeight() < 8) return;
         Bitmap small = DisplayUtil.createScaledBitmap(crop, COMPARE_SIZE, COMPARE_SIZE);
         crop.recycle();
         if (small == null) return;
-        submitNegative(key, small);
+        submitNegative(key, small, template);
     }
 
-    /** 负样本提交（共享尾段）：锁外 NCC 去重、锁内写入落盘，重复干扰静默丢弃 */
-    private void submitNegative(String key, Bitmap small) {
+    /**
+     * 负样本提交（共享尾段）：②冲突自检 → 锁外 NCC 去重 + ④过期清理 → 锁内写入落盘。
+     * 重复干扰静默丢弃；与模板自身太像的候选拒绝入库（防误学真目标）。
+     */
+    private void submitNegative(String key, Bitmap small, Bitmap template) {
+        // ②冲突自检：失败学习记的「最接近命中的落选者」存在把真目标低分截图
+        // （半透明动画帧/截屏时机不对）误记为负样本的可能——入库会软降权真目标，
+        // 极端时"这张卡再也识别不出来"。与模板缩略 NCC ≥ 0.90 即拒绝。
+        // 误拒的代价只是少学一条干扰（廉价），误收的代价是识别点错位置（昂贵）
+        if (template != null && !template.isRecycled()) {
+            Bitmap tpl = DisplayUtil.createScaledBitmap(template, COMPARE_SIZE, COMPARE_SIZE);
+            if (tpl != null) {
+                double conflict = grayNcc(small, tpl);
+                if (tpl != template) tpl.recycle();
+                if (conflict >= NEGATIVE_TEMPLATE_CONFLICT) {
+                    small.recycle();
+                    Log.i("RecognitionLearner", "negative sample rejected (too similar to template): " + key);
+                    return;
+                }
+            }
+        }
+
         // 去重比较移出 dataLock（优化①）：原来持锁期间 decode 负样本 + 逐个 NCC，
         // 会阻塞其他并行分支的 recordHit/recordScore。解码缓存后比较在外、提交在内
         List<Bitmap> existing = getDecodedNegatives(key);
@@ -351,8 +427,23 @@ public class RecognitionLearner {
             }
 
             data.negatives.add(encode(small));
+            data.negativeTs.add(System.currentTimeMillis());
             small.recycle();
-            while (data.negatives.size() > MAX_NEGATIVES) data.negatives.remove(0);
+            // ④负样本过期：入库时顺带清理，超 14 天自动淘汰；
+            // ts==0 的旧版本数据年代不明，不参与过期，避免误删历史积累
+            long now = System.currentTimeMillis();
+            for (int i = data.negatives.size() - 1; i >= 0 && i < data.negativeTs.size(); i--) {
+                long ts = data.negativeTs.get(i);
+                if (ts > 0 && now - ts > NEGATIVE_TTL_MS) {
+                    data.negatives.remove(i);
+                    data.negativeTs.remove(i);
+                    data.decodedNegatives = null;
+                }
+            }
+            while (data.negatives.size() > MAX_NEGATIVES) {
+                data.negatives.remove(0);
+                if (!data.negativeTs.isEmpty()) data.negativeTs.remove(0);
+            }
             data.decodedNegatives = null; // 负样本集合变了：解码缓存失效，下次访问重建
             save(key, data);
             Log.i("RecognitionLearner", "negative sample learned: " + key + " (" + data.negatives.size() + ")");
@@ -360,11 +451,34 @@ public class RecognitionLearner {
     }
 
     /** 负样本解码缓存（优化②）：24×24 PNG 每 matchWithLearning 都 decode 5 张纯属重复劳动，
-     *  解码结果缓存在 TplData（≤5 张 × 2KB 内存），集合变化时整体失效重建。 */
+     *  解码结果缓存在 TplData（≤5 张 × 2KB 内存），集合变化时整体失效重建。
+     *  ④过期清理顺带在此执行：即使长期没有新失败，旧干扰图到期也会停止参与降权。 */
     private List<Bitmap> getDecodedNegatives(String key) {
         synchronized (dataLock) {
             TplData data = getData(key);
             if (data == null || data.negatives.isEmpty()) return null;
+            // ④过期清理：有过期项时先剔除（索引与 negativeTs 同步维护）
+            long now = System.currentTimeMillis();
+            boolean expired = false;
+            for (int i = 0; i < data.negatives.size() && i < data.negativeTs.size(); i++) {
+                long ts = data.negativeTs.get(i);
+                if (ts > 0 && now - ts > NEGATIVE_TTL_MS) {
+                    expired = true;
+                    break;
+                }
+            }
+            if (expired) {
+                for (int i = data.negatives.size() - 1; i >= 0 && i < data.negativeTs.size(); i--) {
+                    long ts = data.negativeTs.get(i);
+                    if (ts > 0 && now - ts > NEGATIVE_TTL_MS) {
+                        data.negatives.remove(i);
+                        data.negativeTs.remove(i);
+                    }
+                }
+                data.decodedNegatives = null;
+                save(key, data);
+            }
+            if (data.negatives.isEmpty()) return null;
             if (data.decodedNegatives == null) {
                 List<Bitmap> decoded = new ArrayList<>();
                 for (String encoded : data.negatives) {
@@ -520,6 +634,16 @@ public class RecognitionLearner {
         if (data.grid == null || data.grid.length != GRID_W * GRID_H) data.grid = new int[GRID_W * GRID_H];
         if (data.scores == null) data.scores = new ArrayList<>();
         if (data.negatives == null) data.negatives = new ArrayList<>();
+        // ④时间戳补齐：旧版本负样本没有时间戳，补 0（年代不明不参与过期）
+        if (data.negativeTs == null) data.negativeTs = new ArrayList<>();
+        while (data.negativeTs.size() < data.negatives.size()) data.negativeTs.add(0L);
+        while (data.negativeTs.size() > data.negatives.size()) data.negativeTs.remove(data.negativeTs.size() - 1);
+        // ①位置槽位补齐 + 旧版 lastRect 只读迁移
+        if (data.rects == null) data.rects = new ArrayList<>();
+        if (data.rects.isEmpty() && data.lastRect != null && data.lastRect.length == 4
+                && data.lastRect[2] > data.lastRect[0] && data.lastRect[3] > data.lastRect[1]) {
+            data.rects.add(new int[]{data.lastRect[0], data.lastRect[1], data.lastRect[2], data.lastRect[3], 1});
+        }
         if (data.lastRect == null || data.lastRect.length != 4) data.lastRect = new int[4];
         if (dataCache.size() > 128) evictLru();
         dataCache.put(key, data);
@@ -563,8 +687,13 @@ public class RecognitionLearner {
         int[] grid = new int[GRID_W * GRID_H];
         List<Integer> scores = new ArrayList<>();
         List<String> negatives = new ArrayList<>();
-        // ②持久化 lastHitRect：上次命中矩形，屏幕归一化坐标 ×10000（x0,y0,x1,y1）。
-        // 全 0/逆序视为无效，随 TplData 走 Gson 落盘，进程重启后立即可用
+        // ④负样本时间戳（与 negatives 一一对应）：超 NEGATIVE_TTL_MS 自动淘汰。
+        // 0 表示旧版本数据年代不明，不参与过期，避免误删历史积累
+        List<Long> negativeTs = new ArrayList<>();
+        // ①多位置记忆：最近命中的矩形槽位（最多 MAX_HIT_RECTS 个），每槽
+        // [x0,y0,x1,y1,命中次数]，坐标屏幕归一化 ×10000，随 TplData 走 Gson 落盘
+        List<int[]> rects = new ArrayList<>();
+        // 旧版单矩形（只读迁移用）：升级后首访问并入 rects，此后不再写入
         int[] lastRect = new int[4];
         // 负样本解码缓存（优化②，transient 不参与 Gson 序列化）：
         // 集合变化时置 null，下次访问重建；缓存位图与调用方共享，不许 recycle
