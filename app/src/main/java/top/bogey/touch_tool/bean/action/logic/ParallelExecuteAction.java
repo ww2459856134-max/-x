@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -97,6 +98,7 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         List<Pin> validPins = new ArrayList<>();
         List<Integer> skippedIndexes = new ArrayList<>();
         collectBranches(runnable, validPins, skippedIndexes);
+        checkBrokenExecuteLinks(runnable.getTask(), runnable);
         if (!skippedIndexes.isEmpty()) {
             StringBuilder skipped = new StringBuilder();
             for (Integer idx : skippedIndexes) {
@@ -280,6 +282,54 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     private int modeIndex() {
         PinSingleSelect mode = modePin.getValue(PinSingleSelect.class);
         return mode == null ? 1 : mode.getIndex();
+    }
+
+    // ==================== 断线巡检 ====================
+    /**
+     * 全任务执行链断线巡检（只在发现问题时打日志，正常任务零开销日志）。
+     * <p>
+     * 执行引擎的驱动方向是「上游输出针脚 → 遍历它 links 里记录的下游」，
+     * 所以一条执行线要真正导通，必须<b>双向登记</b>：下游输入针脚记着上游，
+     * 上游输出针脚也得记着下游。collectBranches 只能查「分支针脚→下游」方向；
+     * 这里补反向：卡片输入针脚记着一个已经不存在的上游（卡被删/针脚重建），
+     * 或上游根本没回连（单向死线）——画布上看起来有线，运行时永远轮不到这张卡执行。
+     * <p>
+     * 典型症状就是「这张卡明明看着连了线，却永远不执行、没角标、日志里也没它」。
+     */
+    private void checkBrokenExecuteLinks(Task task, TaskRunnable runnable) {
+        if (task == null) return;
+        List<String> broken = new ArrayList<>();
+        for (Action action : task.getActions()) {
+            if (action == null) continue;
+            for (Pin pin : action.getPins()) {
+                if (pin == null || pin.isOut() || pin.isHide()) continue;
+                if (!(pin.getValue() instanceof PinExecute)) continue; // 只查执行链，数据线不拦任务
+                Map<String, String> links = pin.getLinks();
+                if (links == null || links.isEmpty()) continue;
+                for (Map.Entry<String, String> entry : links.entrySet()) {
+                    Action upstream = task.getAction(entry.getValue());
+                    if (upstream == null) {
+                        broken.add("「" + action.getTitle() + "」的输入连线指向了不存在的卡（可能已删除）");
+                        continue;
+                    }
+                    Pin upstreamPin = upstream.getPinById(entry.getKey());
+                    if (upstreamPin == null) {
+                        broken.add("「" + action.getTitle() + "」的输入连线的上游针脚已不存在（上游卡可能重建过）");
+                        continue;
+                    }
+                    // 双向校验：上游输出针脚必须回连本卡，执行链才会导通
+                    Map<String, String> upLinks = upstreamPin.getLinks();
+                    if (upLinks == null || !action.getId().equals(upLinks.get(pin.getId()))) {
+                        broken.add("「" + upstream.getTitle() + "」→「" + action.getTitle() + "」的连线只有半边登记（单向死线），不会执行");
+                    }
+                }
+            }
+        }
+        if (!broken.isEmpty()) {
+            List<String> unique = new ArrayList<>(new java.util.LinkedHashSet<>(broken));
+            runnable.addLog("断线巡检发现 " + unique.size() + " 条无效执行连线（画布上可能仍显示有线）：");
+            for (String line : unique) runnable.addLog("　· " + line);
+        }
     }
 
     /**
