@@ -3,6 +3,7 @@ package top.bogey.touch_tool.bean.save.log;
 import com.google.gson.annotations.SerializedName;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -38,6 +39,18 @@ public class LogSaver {
         LogSave logSave = getLogSave(key);
         logSave.addLog(log, autoUid);
         if (autoUid) listeners.stream().filter(Objects::nonNull).forEach(v -> v.onNewLog(logSave, log));
+    }
+
+    /** 批量落盘（性能优化 #11），单条 listener 通知语义与逐条 addLog 一致 */
+    public void addLogs(String key, List<LogInfo> logs, boolean autoUid) {
+        if (logs == null || logs.isEmpty()) return;
+        LogSave logSave = getLogSave(key);
+        logSave.addLogs(logs, autoUid);
+        if (autoUid) {
+            for (LogInfo log : logs) {
+                if (log != null) listeners.stream().filter(Objects::nonNull).forEach(v -> v.onNewLog(logSave, log));
+            }
+        }
     }
 
     public void clearLog(String key) {

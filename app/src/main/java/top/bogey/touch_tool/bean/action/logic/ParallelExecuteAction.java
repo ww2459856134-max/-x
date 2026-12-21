@@ -436,22 +436,24 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     }
 
     private List<String> saveLogs(TaskRunnable runnable, List<LogInfo> logList) {
+        // 性能优化 #11：整树展开成扁平列表后一次性批量落盘，
+        // 替代逐条 addLog 的 N 次锁 + N 次 MMKV 编码
         List<String> logs = new ArrayList<>();
+        List<LogInfo> flat = new ArrayList<>();
         for (LogInfo logInfo : logList) {
-            LogSaver.getInstance().addLog(runnable.getStartTask().getId(), logInfo, false);
-            saveChildLogs(runnable, logInfo.getChildrenData());
-            // 只收顶层条目的 uid：子条目的层级关系已由各自的 children 维护，
-            // 若把全部后代平铺进分支根的 children，深层条目会被渲染两遍
             logs.add(logInfo.getUid());
+            flat.add(logInfo);
+            collectChildLogs(logInfo.getChildrenData(), flat);
         }
+        LogSaver.getInstance().addLogs(runnable.getStartTask().getId(), flat, false);
         return logs;
     }
 
-    private void saveChildLogs(TaskRunnable runnable, List<ITreeNodeData> childrenData) {
+    private void collectChildLogs(List<ITreeNodeData> childrenData, List<LogInfo> flat) {
         for (ITreeNodeData child : childrenData) {
             LogInfo childLogInfo = (LogInfo) child;
-            LogSaver.getInstance().addLog(runnable.getStartTask().getId(), childLogInfo, false);
-            saveChildLogs(runnable, childLogInfo.getChildrenData());
+            flat.add(childLogInfo);
+            collectChildLogs(childLogInfo.getChildrenData(), flat);
         }
     }
 

@@ -46,15 +46,23 @@ public class ActionLog extends Log {
 
         for (Pin pin : action.getPins()) {
             PinBase value = pin.getValue();
-            if (value instanceof PinObject pinObject) {
-                // 图片不再原样进日志，缩小一下
-                if (value instanceof PinImage pinImage) {
-                    Bitmap bitmap = DisplayUtil.safeScaleBitmap(pinImage.getImage(), 100, 100);
+            if (!(value instanceof PinObject pinObject)) continue;
+            // 性能优化 #10：执行针脚没有展示值，跳过（每张卡 2~10 个，纯浪费）
+            if (value instanceof top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute) continue;
+            if (value instanceof PinImage pinImage) {
+                Bitmap bitmap = pinImage.getImage();
+                if (bitmap == null) continue;
+                if (bitmap.getWidth() > 200 || bitmap.getHeight() > 200) {
+                    // 大图（截图帧）缩到 100x100 防止日志持住大位图
+                    Bitmap scaled = DisplayUtil.safeScaleBitmap(bitmap, 100, 100);
                     PinImage copy = (PinImage) pinImage.copy();
-                    copy.setImage(bitmap);
+                    copy.setImage(scaled);
                     values.put(pin.getId(), copy);
-                } else values.put(pin.getId(), pinObject);
-            }
+                } else {
+                    // 小模板图直接引用，免缩放免拷贝（与其他 PinObject 的引用语义一致）
+                    values.put(pin.getId(), pinObject);
+                }
+            } else values.put(pin.getId(), pinObject);
         }
 
         StringBuilder builder = new StringBuilder();

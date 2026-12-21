@@ -4,6 +4,8 @@ import com.google.gson.annotations.SerializedName;
 
 import com.tencent.mmkv.MMKV;
 
+import java.util.List;
+
 import top.bogey.touch_tool.bean.other.log.LogInfo;
 import top.bogey.touch_tool.utils.GsonUtil;
 import top.bogey.touch_tool.utils.tree.ILazyTreeNodeData;
@@ -47,6 +49,25 @@ public class LogSave implements ITreeNodeDataLoader {
         } else {
             mmkv.encode(log.getUid(), GsonUtil.toJson(log));
         }
+        time = System.currentTimeMillis();
+    }
+
+    /**
+     * 批量落盘（性能优化 #11）：并行分支收尾的整树日志一次写完，
+     * 只加一次锁、计数只编码一次，替代 N 次 addLog 的 N 次锁竞争 + N 次 count 编码
+     */
+    public synchronized void addLogs(List<LogInfo> logs, boolean autoUid) {
+        if (logs == null || logs.isEmpty()) return;
+        int index = autoUid ? getLogCount() : 0;
+        for (LogInfo log : logs) {
+            if (log == null) continue;
+            if (autoUid) {
+                index++;
+                log.setUid(String.valueOf(index));
+            }
+            mmkv.encode(log.getUid(), GsonUtil.toJson(log));
+        }
+        if (autoUid) mmkv.encode(COUNT, index);
         time = System.currentTimeMillis();
     }
 

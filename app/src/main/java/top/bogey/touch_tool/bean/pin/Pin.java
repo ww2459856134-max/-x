@@ -125,7 +125,14 @@ public class Pin extends Identity {
     }
 
     public Pin getLinkedPin(Task task) {
-        return getLinkedPin(task.getActions());
+        // 性能优化 #8：task.getAction 走 id 索引 O(1)，原实现每条连线都对全任务动作线性扫
+        for (Map.Entry<String, String> entry : links.entrySet()) {
+            Action action = task.getAction(entry.getValue());
+            if (action == null) continue;
+            Pin pin = action.getPinById(entry.getKey());
+            if (pin != null) return pin;
+        }
+        return null;
     }
 
     public Pin getLinkedPin(List<Action> actions) {
