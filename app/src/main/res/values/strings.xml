@@ -334,6 +334,9 @@
     <string name="app_setting_hide_back">隐藏后台</string>
     <string name="app_setting_hide_back_desc">在最近任务列表里隐藏本应用</string>
 
+    <string name="setting_image_learner">识别学习器</string>
+    <string name="setting_image_learner_desc">识图卡自动积累命中位置热度、失败干扰样本与分数分布，越用越快越准；关闭后走不学习的裸路径，用于对比验证学习器的实际贡献</string>
+
     <string name="app_setting_ignore_battery">忽略电量限制</string>
     <string name="app_setting_ignore_battery_desc">忽略电量限制来加强应用后台存活能力</string>
 

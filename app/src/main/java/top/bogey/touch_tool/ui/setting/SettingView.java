@@ -192,6 +192,10 @@ public class SettingView extends Fragment {
         binding.hideBackSwitch.setOnSwitchClickListener(v -> SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.set(activity, binding.hideBackSwitch.isChecked()));
         binding.hideBackSwitch.setChecked(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get());
 
+        // 识别学习器总开关（A/B 对比验证用）：关掉后热度 ROI/负样本/失败学习/阈值建议全部旁路
+        binding.imageLearnerSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_LEARNER_ENABLE.set(activity, binding.imageLearnerSwitch.isChecked()));
+        binding.imageLearnerSwitch.setChecked(SettingSaver.IMAGE_LEARNER_ENABLE.get());
+
         // 忽略电量限制
         binding.ignoreBatterySwitch.setOnSwitchClickListener(v -> {
             if (binding.ignoreBatterySwitch.isChecked()) {

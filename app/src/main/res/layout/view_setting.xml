@@ -103,6 +103,14 @@
                         app:title="@string/app_setting_hide_back" />
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/imageLearnerSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_image_learner_desc"
+                        app:icon="@drawable/icon_visibility"
+                        app:title="@string/setting_image_learner" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
