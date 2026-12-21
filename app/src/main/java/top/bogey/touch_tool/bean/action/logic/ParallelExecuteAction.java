@@ -143,7 +143,7 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                     // 日志先落盘（无论哪种模式都需要）
                     List<LogInfo> logList = run.getCacheLogList();
                     List<String> logs = saveLogs(runnable, logList);
-                    LogInfo logInfo = new LogInfo(new ActionLog(runnable.getProgress() + 1, currTask, ParallelExecuteAction.this, true));
+                    LogInfo logInfo = new LogInfo(new ActionLog(runnable.getProgress() + 1, currTask, ParallelExecuteAction.this, false));
                     logInfo.setChildren(logs);
                     runnable.addLog(logInfo, 0);
 
