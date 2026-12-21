@@ -64,6 +64,12 @@ public class MainScreenMirror {
     /** 最近一批次共享份数（诊断用）：领队后有多少分支走了副本池。 */
     public static volatile int lastBatchShared = 0;
 
+    /** 共享批次帧（261222）：领队取到的独占新帧作为只读对象直接共享给同批 joiner，零拷贝。
+     *  纪律与录屏通道一致（getScreenShotByCapture 窗内共享同一缓存位图多年无事故）：
+     *  前提 = 调用方只读、不 recycle、不改写。该对象永不进 cache、永不与 heartBitmap 混用。 */
+    private static volatile Bitmap batchFrame = null;
+    private static volatile long batchFrameTs = 0;
+
     /** 建屏失败/无帧后调用：本会话不再尝试镜像。 */
     public static synchronized void banForSession() {
         bannedForSession = true;
@@ -131,6 +137,8 @@ public class MainScreenMirror {
             cacheTs = 0;
             lastCopyTs = 0;
             batchLeadTs = 0;
+            batchFrame = null;
+            batchFrameTs = 0;
             lastBatchShared = 0;
             lastError = "";
             top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动", width + "x" + height);
@@ -243,6 +251,9 @@ public class MainScreenMirror {
             spares.clear();
             heartBitmap = null;
         }
+        // 共享批次帧不 recycle：可能有分支还在只读使用，交给 GC 兜底
+        batchFrame = null;
+        batchFrameTs = 0;
     }
 
     /** 心跳路径：ImageReader 回调线程。动态节拍拷贝进缓存，其余排水防缓冲堵死。 */
@@ -366,14 +377,17 @@ public class MainScreenMirror {
         long t0 = SystemClock.elapsedRealtime();
         lastFetchTs = t0; // #3：有人取图，心跳恢复全速
 
+        // 共享批次帧（#⓪，默认开）：领队新帧只读共享，joiner 零拷贝。
+        // 开关回退：关掉时 joiner 走副本池独占副本（261221 行为）
+        boolean sharedOn = top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_MIRROR_SHARED_FRAME.get();
+        Bitmap shared = sharedOn ? batchFrame : null;
         boolean batchJoin = t0 - batchLeadTs < BATCH_WINDOW_MS;
-        boolean freshCache = t0 - cacheTs < 50L;
-        if (batchJoin || freshCache) {
-            lastBatchShared = batchJoin ? lastBatchShared + 1 : 1;
-            Bitmap joiner = takeSpareFrame(t0);
-            if (joiner != null) return joiner;
-            // 副本池空：不领队（本帧已在批次里），锁内现场 copy 兜底
-        } else {
+        if (shared != null && !shared.isRecycled() && (batchJoin || t0 - batchFrameTs < 50L)) {
+            lastBatchShared = lastBatchShared + 1;
+            lastFetchCost = SystemClock.elapsedRealtime() - t0;
+            return shared;
+        }
+        if (!batchJoin) {
             lastBatchShared = 0;
         }
 
@@ -387,9 +401,11 @@ public class MainScreenMirror {
                     Bitmap fresh = toSoftwareBitmap(image);
                     image.close();
                     if (fresh != null) {
-                        // 领队拿到独占新帧：自己直接返回（零拷贝），同时 copy 一份入缓存
-                        // 并立即补货副本池——同批 joiner 们领备用副本（~0ms）。
-                        // 缓存不能直接引用 fresh：调用方若 recycle 返回位图会连坐污染缓存
+                        // 领队：新帧自己返回（作为共享批次帧，同批 joiner 零拷贝直用），
+                        // 同时 copy 一份入缓存并立即补货副本池（关共享开关时的回退通道）。
+                        // 缓存不能直接引用 fresh：心跳纪律要求 cache 与外发对象隔离
+                        batchFrame = fresh;
+                        batchFrameTs = now;
                         Bitmap cacheCopy = fresh.copy(Bitmap.Config.ARGB_8888, false);
                         if (cacheCopy != null) {
                             synchronized (frameLock) {

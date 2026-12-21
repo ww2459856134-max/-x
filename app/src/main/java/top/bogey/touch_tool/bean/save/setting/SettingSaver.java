@@ -98,6 +98,9 @@ public class SettingSaver {
     /// 261221 用户实测所有命中都在档1(1.0x)，梯子只拖慢未命中路径 → 默认关闭只扫原尺寸；
     /// DPI/分辨率差异明显的模板识别失败时可手动改 prefs 开回（IMAGE_MULTI_SCALE=true）
     public final static SettingSave<Boolean> IMAGE_MULTI_SCALE = new SettingSave<>("IMAGE_MULTI_SCALE", false);
+    /// 主屏镜像共享批次帧（261222）：同批并行识图共享领队帧对象（零拷贝，对齐录屏通道纪律）。
+    /// 前提是调用方只读不 recycle；若未来出现会回收截图位图的调用方，改 prefs 关回独占副本模式
+    public final static SettingSave<Boolean> IMAGE_MIRROR_SHARED_FRAME = new SettingSave<>("IMAGE_MIRROR_SHARED_FRAME", true);
 
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);
