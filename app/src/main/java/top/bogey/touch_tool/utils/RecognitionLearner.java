@@ -58,6 +58,29 @@ public class RecognitionLearner {
     // 内存缓存：避免每次匹配都反序列化（负样本 Bitmap 解码较贵）
     private final Map<String, TplData> dataCache = new ConcurrentHashMap<>();
 
+    // TplData 内部的 scores/negatives 是普通 ArrayList，map 本身线程安全不代表内容安全：
+    // 并行识图分支同时命中同一模板时，一个线程在 gson.toJson 遍历 scores，
+    // 另一个线程在 add/remove —— 直接 ConcurrentModificationException 砸断整个分支。
+    // 所有对 TplData 内部结构的读写一律过这把锁；只读 int[] grid 的 hotRoi 除外（int 写原子）。
+    private final Object dataLock = new Object();
+
+    // 保存节流：并行分支一次跑完可能对同一模板连续 save 十几次，
+    // 每次都全量 Gson 序列化（含负样本 PNG base64）。改为脏标记 + 500ms 合并落盘，
+    // 内存缓存始终最新，进程存活期间不丢数据，落盘时机与原 apply() 同为异步。
+    private final java.util.Set<String> pendingSaves = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final android.os.Handler saveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable saveTask = this::flushPendingSaves;
+
+    private void flushPendingSaves() {
+        synchronized (dataLock) {
+            for (String key : pendingSaves) {
+                TplData data = dataCache.get(key);
+                if (data != null) prefs.edit().putString("tpl_" + key, gson.toJson(data)).apply();
+            }
+            pendingSaves.clear();
+        }
+    }
+
     private RecognitionLearner() {
         Context context = MainApplication.getInstance();
         prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
@@ -95,20 +118,24 @@ public class RecognitionLearner {
     /** 每次命中后记录分数（0-100），供阈值体质报告使用 */
     public void recordScore(String key, double score) {
         if (key == null) return;
-        TplData data = getData(key);
-        data.scores.add((int) Math.round(score));
-        while (data.scores.size() > MAX_SCORES) data.scores.remove(0);
-        save(key, data);
+        synchronized (dataLock) {
+            TplData data = getData(key);
+            data.scores.add((int) Math.round(score));
+            while (data.scores.size() > MAX_SCORES) data.scores.remove(0);
+            save(key, data);
+        }
     }
 
-    /**
-     * 阈值建议：分数样本足够（≥20）时，对比当前阈值与历史分布。
+    /** 阈值建议：分数样本足够（≥20）时，对比当前阈值与历史分布。
      * 返回建议值，无需调整返回 -1。
      */
     public int suggestThreshold(String key, int current) {
-        TplData data = dataCache.get(key);
-        if (data == null || data.scores.size() < 20) return -1;
-        List<Integer> sorted = new ArrayList<>(data.scores);
+        List<Integer> sorted;
+        synchronized (dataLock) {
+            TplData data = dataCache.get(key);
+            if (data == null || data.scores.size() < 20) return -1;
+            sorted = new ArrayList<>(data.scores); // 锁内快照，防止遍历时被并发修改
+        }
         Collections.sort(sorted);
         int n = sorted.size();
         int p10 = sorted.get(Math.max(0, (int) Math.floor(n * 0.1)) - (n > 10 ? 1 : 0));
@@ -125,13 +152,15 @@ public class RecognitionLearner {
     /** 每次命中后更新热度图（坐标按屏幕归一化，旋转/换机后仍大致有效） */
     public void recordHit(String key, MatchResult result, int screenW, int screenH) {
         if (key == null || result == null || screenW <= 0 || screenH <= 0) return;
-        TplData data = getData(key);
-        int gx = Math.min(GRID_W - 1, Math.max(0, result.area.centerX() * GRID_W / screenW));
-        int gy = Math.min(GRID_H - 1, Math.max(0, result.area.centerY() * GRID_H / screenH));
-        data.grid[gy * GRID_W + gx]++;
-        // 热度自然衰减：长期不来的区域权重慢慢降低，界面改版后能自动迁移
-        if (data.grid[gy * GRID_W + gx] > 500) decay(data);
-        save(key, data);
+        synchronized (dataLock) {
+            TplData data = getData(key);
+            int gx = Math.min(GRID_W - 1, Math.max(0, result.area.centerX() * GRID_W / screenW));
+            int gy = Math.min(GRID_H - 1, Math.max(0, result.area.centerY() * GRID_H / screenH));
+            data.grid[gy * GRID_W + gx]++;
+            // 热度自然衰减：长期不来的区域权重慢慢降低，界面改版后能自动迁移
+            if (data.grid[gy * GRID_W + gx] > 500) decay(data);
+            save(key, data);
+        }
     }
 
     /**
@@ -195,31 +224,33 @@ public class RecognitionLearner {
         if (candidates == null || candidates.isEmpty()) return;
         MatchResult best = candidates.get(candidates.size() - 1);
 
-        TplData data = getData(key);
         Bitmap crop = DisplayUtil.safeClipBitmap(frame, best.area.left, best.area.top, best.area.width(), best.area.height());
         if (crop == null || crop.getWidth() < 8 || crop.getHeight() < 8) return;
         Bitmap small = DisplayUtil.createScaledBitmap(crop, COMPARE_SIZE, COMPARE_SIZE);
         crop.recycle();
         if (small == null) return;
 
-        // 与已有负样本重复则不重复存
-        for (String encoded : data.negatives) {
-            Bitmap old = decode(encoded);
-            if (old != null) {
-                boolean same = grayNcc(small, old) >= 0.92;
-                old.recycle();
-                if (same) {
-                    small.recycle();
-                    return;
+        synchronized (dataLock) {
+            TplData data = getData(key);
+            // 与已有负样本重复则不重复存
+            for (String encoded : data.negatives) {
+                Bitmap old = decode(encoded);
+                if (old != null) {
+                    boolean same = grayNcc(small, old) >= 0.92;
+                    old.recycle();
+                    if (same) {
+                        small.recycle();
+                        return;
+                    }
                 }
             }
-        }
 
-        data.negatives.add(encode(small));
-        small.recycle();
-        while (data.negatives.size() > MAX_NEGATIVES) data.negatives.remove(0);
-        save(key, data);
-        Log.i("RecognitionLearner", "negative sample learned: " + key + " (" + data.negatives.size() + ")");
+            data.negatives.add(encode(small));
+            small.recycle();
+            while (data.negatives.size() > MAX_NEGATIVES) data.negatives.remove(0);
+            save(key, data);
+        }
+        Log.i("RecognitionLearner", "negative sample learned: " + key + " (" + dataCache.get(key).negatives.size() + ")");
     }
 
     // ---------------- 带学习的匹配入口 ----------------
@@ -250,9 +281,14 @@ public class RecognitionLearner {
 
         TplData data = precheck;
         if (data != null && !data.negatives.isEmpty()) {
+            // 锁内快照负样本字符串（拷贝便宜），锁外 decode，避免遍历时被并行分支的 recordFailure 修改
+            List<String> snapshot;
+            synchronized (dataLock) {
+                snapshot = new ArrayList<>(data.negatives);
+            }
             // 先按分数排序（matchAllTemplate 已按 value 升序），从高到低选第一个「非干扰」候选
             List<Bitmap> negatives = new ArrayList<>();
-            for (String encoded : data.negatives) {
+            for (String encoded : snapshot) {
                 Bitmap bitmap = decode(encoded);
                 if (bitmap != null) negatives.add(bitmap);
             }
@@ -367,7 +403,10 @@ public class RecognitionLearner {
     }
 
     private void save(String key, TplData data) {
-        prefs.edit().putString("tpl_" + key, gson.toJson(data)).apply();
+        // 节流落盘：只做脏标记，500ms 内的连续命中合并成一次 Gson 序列化 + 写盘
+        pendingSaves.add(key);
+        saveHandler.removeCallbacks(saveTask);
+        saveHandler.postDelayed(saveTask, 500);
     }
 
     /** 单张模板的学习数据 */
