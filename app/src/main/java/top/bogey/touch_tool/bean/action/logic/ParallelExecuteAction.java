@@ -95,7 +95,16 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
 
         // 收集已连线的分支针脚
         List<Pin> validPins = new ArrayList<>();
-        collectBranches(validPins);
+        List<Integer> skippedIndexes = new ArrayList<>();
+        collectBranches(validPins, skippedIndexes);
+        if (!skippedIndexes.isEmpty()) {
+            StringBuilder skipped = new StringBuilder();
+            for (Integer idx : skippedIndexes) {
+                if (skipped.length() > 0) skipped.append("、");
+                skipped.append(idx);
+            }
+            runnable.addLog("并行执行：分支针脚 " + skipped + " 未连线（或连线类型不符），已跳过");
+        }
 
         int branchCount = validPins.size();
         if (branchCount == 0) {
@@ -242,12 +251,18 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     /**
      * 分支针脚 = 已连线的动态执行针脚。
      */
-    private void collectBranches(List<Pin> branchPins) {
+    private void collectBranches(List<Pin> branchPins, List<Integer> skippedIndexes) {
         List<Pin> all = getPins();
+        int displayIndex = 0;
         for (Pin pin : all) {
             if (pin == addPin) break;
-            if (pin.isDynamic() && pin.isOut() && pin.isLinked() && pin.isSameClass(PinExecute.class)) {
-                branchPins.add(pin);
+            if (pin.isDynamic() && pin.isOut() && pin.isSameClass(PinExecute.class)) {
+                displayIndex++; // 对外分支序号按针脚位置计，与卡片上的针脚顺序一致
+                if (pin.isLinked()) {
+                    branchPins.add(pin);
+                } else {
+                    skippedIndexes.add(displayIndex);
+                }
             }
         }
     }
