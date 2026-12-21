@@ -49,17 +49,33 @@ public class SequenceExecuteAction extends Action implements DynamicPinsAction {
 
     @Override
     public void execute(TaskRunnable runnable, Pin pin) {
-        Action startAction = runnable.getAction();
         PinNumber<?> interval = getPinValue(runnable, intervalPin);
         int intervalValue = Math.max(0, interval.intValue());
         List<Pin> dynamicPins = getDynamicPins();
+
+        // debug 时点名未连线分支（正常跑不打扰）：顺序卡对未连线分支是静默跳过，
+        // 之前并行卡排查发现"连了线的卡不执行"极难定位，这里保持同等可见性
+        if (runnable.isDebug()) {
+            List<Integer> skipped = new ArrayList<>();
+            for (int i = 0; i < dynamicPins.size(); i++) {
+                if (!dynamicPins.get(i).isLinked()) skipped.add(i + 1);
+            }
+            if (!skipped.isEmpty()) {
+                StringBuilder sb = new StringBuilder("顺序执行：分支");
+                for (int i = 0; i < skipped.size(); i++) {
+                    if (i > 0) sb.append("、");
+                    sb.append(skipped.get(i));
+                }
+                sb.append(" 未连线，将跳过");
+                runnable.addLog(sb.toString());
+            }
+        }
+
         for (int i = 0; i < dynamicPins.size(); i++) {
             if (runnable.isCurrentInterrupt()) return;
-            if (!startAction.equals(runnable.getAction())) return;
             // 从第二个分支开始，每个分支前等待指定毫秒（可被任务停止打断）
             if (i > 0 && intervalValue > 0) runnable.sleep(intervalValue);
             if (runnable.isCurrentInterrupt()) return;
-            if (!startAction.equals(runnable.getAction())) return;
             executeNext(runnable, dynamicPins.get(i));
         }
         executeNext(runnable, completePin);
