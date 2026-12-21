@@ -169,8 +169,10 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
                         @Override
                         public void run() {
                             // 单卡失效：只重建结果变化的那张卡，不再摧毁整库 RenderNode（每条运行结果都全清一次）
+                            // 注意必须连 tile 缓存一起失效，否则瓦片里还是旧画面，角标不显示
                             if (actionId != null) {
                                 BlueprintCanvasView.this.renderCache.invalidateCard(actionId);
+                                BlueprintCanvasView.this.tileCache.invalidateCardBounds(BlueprintCanvasView.this.getScene(), actionId);
                             } else {
                                 BlueprintCanvasView.this.renderCache.clear();
                             }

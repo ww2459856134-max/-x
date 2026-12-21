@@ -282,26 +282,20 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     private List<String> saveLogs(TaskRunnable runnable, List<LogInfo> logList) {
         List<String> logs = new ArrayList<>();
         for (LogInfo logInfo : logList) {
-            logs.add(logInfo.getUid());
             LogSaver.getInstance().addLog(runnable.getStartTask().getId(), logInfo, false);
-            List<String> children = new ArrayList<>();
-            for (ITreeNodeData child : logInfo.getChildrenData()) {
-                LogInfo childLogInfo = (LogInfo) child;
-                children.add(childLogInfo.getUid());
-                LogSaver.getInstance().addLog(runnable.getStartTask().getId(), childLogInfo, false);
-                saveChildLogs(runnable, childLogInfo.getChildrenData(), children);
-            }
-            logInfo.setChildren(children);
+            saveChildLogs(runnable, logInfo.getChildrenData());
+            // 只收顶层条目的 uid：子条目的层级关系已由各自的 children 维护，
+            // 若把全部后代平铺进分支根的 children，深层条目会被渲染两遍
+            logs.add(logInfo.getUid());
         }
         return logs;
     }
 
-    private void saveChildLogs(TaskRunnable runnable, List<ITreeNodeData> childrenData, List<String> children) {
+    private void saveChildLogs(TaskRunnable runnable, List<ITreeNodeData> childrenData) {
         for (ITreeNodeData child : childrenData) {
             LogInfo childLogInfo = (LogInfo) child;
-            children.add(childLogInfo.getUid());
             LogSaver.getInstance().addLog(runnable.getStartTask().getId(), childLogInfo, false);
-            saveChildLogs(runnable, childLogInfo.getChildrenData(), children);
+            saveChildLogs(runnable, childLogInfo.getChildrenData());
         }
     }
 
