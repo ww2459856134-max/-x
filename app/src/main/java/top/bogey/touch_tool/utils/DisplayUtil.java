@@ -709,7 +709,9 @@ public class DisplayUtil {
     public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
         resetMatchDetail(); // 识别路径诊断：多尺度是引擎链顶层，进链先清残留
-        for (int i = 0; i < MULTI_SCALES.length; i++) {
+        // 多尺度档开关（261221 默认关）：实测命中全在档1(1.0x)，缩放梯子只拖慢未命中路径
+        int tierCount = top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_MULTI_SCALE.get() ? MULTI_SCALES.length : 1;
+        for (int i = 0; i < tierCount; i++) {
             float scale = MULTI_SCALES[i];
             Bitmap t = template;
             if (Math.abs(scale - 1f) > 0.01f) {

@@ -94,6 +94,11 @@ public class SettingSaver {
     public final static SettingSave<Boolean> TASK_DETAIL_LOG = new SettingSave<>("TASK_DETAIL_LOG", true);
     public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
 
+    /// 图像识别多尺度档扫描（1.0/0.9/1.1/0.8/1.25 缩放模板梯子）：
+    /// 261221 用户实测所有命中都在档1(1.0x)，梯子只拖慢未命中路径 → 默认关闭只扫原尺寸；
+    /// DPI/分辨率差异明显的模板识别失败时可手动改 prefs 开回（IMAGE_MULTI_SCALE=true）
+    public final static SettingSave<Boolean> IMAGE_MULTI_SCALE = new SettingSave<>("IMAGE_MULTI_SCALE", false);
+
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);
     public final static SettingSave<Boolean> VD_PUBLIC = new SettingSave<>("VD_PUBLIC", false);
