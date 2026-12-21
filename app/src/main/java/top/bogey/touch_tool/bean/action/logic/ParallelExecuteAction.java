@@ -126,6 +126,10 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
 
         List<TaskRunnable> runnableList = new ArrayList<>();
         List<Boolean> startedList = new ArrayList<>();
+        // 分支计时基准：onFinish 时算「分支耗时 = 结束时刻 - 启动基准」，
+        // 完成日志带耗时，debug 模式再打一张耗时汇总表，多分支一眼看出谁拖后腿
+        long submitStart = System.currentTimeMillis();
+        long[] branchCosts = new long[branchCount];
 
         // stopOthers：停掉所有已启动且未结束的分支（幂等）
         Runnable stopOthers = () -> {
@@ -145,12 +149,17 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
             // 阻塞等 latch，分支若也排共享池，嵌套并行时池线程会被"等待中的父任务"占满，
             // 队列里的分支永远无法上车（P1-1 死锁的根因）。独立池后父子互不抢桌。
             TaskRunnable taskRunnable = service.runTask(currTask, new InnerStartAction(dynamicPin), new ITaskListener() {
+                private final long startTime = submitStart;
+
                 @Override
                 public void onExecute(TaskRunnable run, Action action, int progress) {
                     if (runnable.isCurrentInterrupt()) run.stop();
                 }
                 @Override
                 public void onFinish(TaskRunnable run) {
+                    long cost = System.currentTimeMillis() - startTime;
+                    branchCosts[branchIndex - 1] = cost;
+                    String costLabel = "（耗时 " + cost + "ms）";
                     // 日志先落盘（无论哪种模式都需要）
                     List<LogInfo> logList = run.getCacheLogList();
                     List<String> logs = saveLogs(runnable, logList);
@@ -167,18 +176,18 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                         if (winnerSet.compareAndSet(false, true)) {
                             winnerPin.getValue(PinInteger.class).setValue(branchIndex);
                             resultPin.getValue(PinBoolean.class).setValue(true);
-                            runnable.addLog("并行执行：" + branchLabel + "最先完成（赛马胜出）");
+                            runnable.addLog("并行执行：" + branchLabel + "最先完成" + costLabel + "（赛马胜出）");
                             stopOthers.run();
                         }
                     } else if (mode == 2 && !stopped.get()) {
                         // 快速失败：分支以"未达"状态结束（链路上有动作走了 else 分支）
                         if (branchFailed(run, currTask)) {
                             resultPin.getValue(PinBoolean.class).setValue(false);
-                            runnable.addLog("并行执行：" + branchLabel + "失败，快速停止其他分支");
+                            runnable.addLog("并行执行：" + branchLabel + "失败" + costLabel + "，快速停止其他分支");
                             stopOthers.run();
                         }
                     } else if (mode == 1 && !run.isInterrupt()) {
-                        runnable.addLog("并行执行：" + branchLabel + "完成");
+                        runnable.addLog("并行执行：" + branchLabel + "完成" + costLabel);
                     }
                 }
             }, true);
@@ -239,6 +248,24 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
             resultPin.getValue(PinBoolean.class).setValue(false);
         }
 
+        // debug 时打耗时汇总：分支N:xxms 一行列出，定位拖后腿分支
+        if (debug) {
+            StringBuilder costs = new StringBuilder("并行执行：分支耗时汇总——");
+            long maxCost = 0;
+            int maxIndex = 0;
+            for (int i = 0; i < branchCount; i++) {
+                long cost = branchCosts[i];
+                if (cost > maxCost) {
+                    maxCost = cost;
+                    maxIndex = i + 1;
+                }
+                if (i > 0) costs.append("、");
+                costs.append("分支").append(i + 1).append(":").append(cost).append("ms");
+            }
+            if (maxCost > 0) costs.append("（最慢：分支").append(maxIndex).append("）");
+            runnable.addLog(costs.toString());
+        }
+
         runnable.removeListener(listener);
 
         try {
@@ -281,11 +308,12 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                         runnable.addLog("并行执行：分支针脚 " + displayIndex + " 连线失效（对端卡已删除或针脚已重建），请删除该连线后重新连接");
                     } else {
                         branchPins.add(pin);
-                        // 分支映射：让日志直接可见每个分支启动的是哪张卡，
-                        // “这张卡为什么没执行”从此一眼可查
-                        Action targetAction = task.getAction(target.getOwnerId());
-                        runnable.addLog("并行执行：分支" + displayIndex + " → 「"
-                                + (targetAction == null ? "未知卡" : targetAction.getTitle()) + "」");
+                        // 分支映射只在 debug 时打印：排查工具，正常跑不需要 10 行日志
+                        if (runnable.isDebug()) {
+                            Action targetAction = task.getAction(target.getOwnerId());
+                            runnable.addLog("并行执行：分支" + displayIndex + " → 「"
+                                    + (targetAction == null ? "未知卡" : targetAction.getTitle()) + "」");
+                        }
                     }
                 }
             }
@@ -298,6 +326,11 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     }
 
     // ==================== 断线巡检 ====================
+    // 断线巡检结果缓存：键为任务实例，值为「链路签名 + 巡检结果」。
+    // 签名 = 动作数 + 全任务执行链输入连线总数，任何加卡/删卡/连线的编辑都会改变签名，
+    // 签名一致即任务未改动，直接复用上次结果，避免每次并行执行都全任务 O(N×M) 重扫
+    private static final Map<Task, Map.Entry<Long, List<String>>> inspectionCache = new java.util.WeakHashMap<>();
+
     /**
      * 全任务执行链断线巡检（只在发现问题时打日志，正常任务零开销日志）。
      * <p>
@@ -311,6 +344,33 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
      */
     private void checkBrokenExecuteLinks(Task task, TaskRunnable runnable) {
         if (task == null) return;
+
+        // 先算签名（纯计数，无分配开销），签名没变就复用上次结果
+        long sig = task.getActions().size();
+        for (Action action : task.getActions()) {
+            if (action == null) continue;
+            for (Pin pin : action.getPins()) {
+                if (pin == null || pin.isOut()) continue;
+                if (pin.getValue() instanceof PinExecute) sig += pin.getLinks() == null ? 0 : pin.getLinks().size();
+            }
+        }
+        Map.Entry<Long, List<String>> cached = inspectionCache.get(task);
+        List<String> broken;
+        if (cached != null && cached.getKey() == sig) {
+            broken = cached.getValue();
+        } else {
+            broken = scanBrokenExecuteLinks(task);
+            inspectionCache.put(task, new java.util.AbstractMap.SimpleEntry<>(sig, broken));
+        }
+
+        if (!broken.isEmpty()) {
+            List<String> unique = new ArrayList<>(new java.util.LinkedHashSet<>(broken));
+            runnable.addLog("断线巡检发现 " + unique.size() + " 条无效执行连线（画布上可能仍显示有线）：");
+            for (String line : unique) runnable.addLog("　· " + line);
+        }
+    }
+
+    private List<String> scanBrokenExecuteLinks(Task task) {
         List<String> broken = new ArrayList<>();
         for (Action action : task.getActions()) {
             if (action == null) continue;
@@ -338,11 +398,7 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                 }
             }
         }
-        if (!broken.isEmpty()) {
-            List<String> unique = new ArrayList<>(new java.util.LinkedHashSet<>(broken));
-            runnable.addLog("断线巡检发现 " + unique.size() + " 条无效执行连线（画布上可能仍显示有线）：");
-            for (String line : unique) runnable.addLog("　· " + line);
-        }
+        return broken;
     }
 
     /**
