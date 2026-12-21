@@ -169,10 +169,16 @@ public class FindImage1Action extends FindExecuteAction {
         }
         appendDiagAttempt(roundPath, strategyLabel + "未中(" + cost + "ms)");
         diagRoundTexts.add(roundPath);
-        // 失败学习（优化①）：把最接近命中的候选记为疑似干扰负样本（异步，不拖慢本分支）。
+        // 失败学习（增强①零重扫）：本轮匹配的「最高落选候选」DisplayUtil 已捕获在案，
+        // 直接交后台裁剪入库，不再重扫全图定位干扰；拿不到候选才走旧路径兜底。
         // 之前这张主力识图卡只记命中不记失败，负样本抑制对它一直没生效
         if (learnKey != null) {
-            learner.recordFailure(learnKey, bitmap, template.getImage(), null, sim, 2, false);
+            MatchResult rejected = DisplayUtil.takeBestRejected();
+            if (rejected != null && rejected.area != null && !rejected.area.isEmpty()) {
+                learner.recordFailureCandidate(learnKey, bitmap, rejected.area);
+            } else {
+                learner.recordFailure(learnKey, bitmap, template.getImage(), null, sim, 2, false);
+            }
         }
         return false;
     }

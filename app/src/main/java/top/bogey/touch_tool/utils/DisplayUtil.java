@@ -567,8 +567,26 @@ public class DisplayUtil {
     // 未及时 take 的残留由下一次 reset 清空，不会跨轮污染。
     private static final ThreadLocal<StringBuilder> matchDetail = ThreadLocal.withInitial(StringBuilder::new);
 
+    // 失败学习零重扫（261222）：捕获当轮匹配里「分数最高但低于阈值」的落选候选（全帧坐标）。
+    // 识图卡失败时直接把这个区域交给学习器做负样本，后台不再为了定位干扰重扫一遍全图
+    private static final ThreadLocal<MatchResult> bestRejected = new ThreadLocal<>();
+
     public static void resetMatchDetail() {
         matchDetail.get().setLength(0);
+        bestRejected.remove();
+    }
+
+    private static void noteRejected(MatchResult r) {
+        if (r == null || r.value <= 0) return;
+        MatchResult cur = bestRejected.get();
+        if (cur == null || r.value > cur.value) bestRejected.set(r);
+    }
+
+    /** 取走并清空当轮最高落选候选（全帧坐标），无则返回 null。与 resetMatchDetail 配对使用 */
+    public static MatchResult takeBestRejected() {
+        MatchResult r = bestRejected.get();
+        bestRejected.remove();
+        return r;
     }
 
     /** 取走并清空路径详情（形如「帧缓存复用→多尺度档3(1.10x)」，无标记返回空串） */
@@ -669,6 +687,10 @@ public class DisplayUtil {
             MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             if (tmp != null) tmp.recycle();
             if (matchResult == null || matchResult.value * 100 < similarity) {
+                if (matchResult != null) {
+                    matchResult.area.offset(area.left, area.top);
+                    noteRejected(matchResult);
+                }
                 cacheFrameMiss(frameFresh, key, matchResult == null);
                 return null;
             }
@@ -685,6 +707,10 @@ public class DisplayUtil {
         MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
         if (tmp != null) tmp.recycle();
         if (matchResult == null || matchResult.value * 100 < similarity) {
+            if (matchResult != null) {
+                matchResult.area.offset(area.left, area.top); // 局部坐标转回全帧坐标再记录落选候选
+                noteRejected(matchResult);
+            }
             cacheFrameMiss(frameFresh, key, matchResult == null);
             return null;
         }
