@@ -262,6 +262,7 @@ public class TaskView extends Fragment implements TaskSaveListener {
                 Task task = TaskSaver.getInstance().getTask(id);
                 if (task == null) return;
                 Task copy = task.newCopy();
+                if (copy == null) return;
                 copy.setTitle(getString(R.string.copy_title, task.getTitle()));
                 copy.save();
             });

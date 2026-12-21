@@ -709,4 +709,23 @@
         <item>自定义</item>
         <item>本机</item>
     </string-array>
+
+    <!-- 定时执行卡片「生效模式」：解决多时间点 / 日期+间隔 / 倒计时 同时填写的冲突 -->
+    <string-array name="time_start_mode">
+        <item>默认模式</item>
+        <item>多段时间</item>
+        <item>倒计时模式</item>
+    </string-array>
+
+    <string-array name="time_start_countdown_unit">
+        <item>分钟</item>
+        <item>秒</item>
+    </string-array>
+
+    <string-array name="periodic_units">
+        <item>秒</item>
+        <item>分钟</item>
+        <item>小时</item>
+        <item>天</item>
+    </string-array>
 </resources>

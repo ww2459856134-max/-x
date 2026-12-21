@@ -112,7 +112,22 @@ public class TaskSave {
             Task parsed = migrated != null
                     ? GsonUtil.gson.fromJson(migrated, Task.class)
                     : GsonUtil.getAsObject(raw, Task.class, null);
-            if (parsed != null) parsed.setSchemaVersion(TaskMigrator.currentVersion());
+            if (parsed != null) {
+                parsed.setSchemaVersion(TaskMigrator.currentVersion());
+                // 卡片解析降级详情落到应用内日志，用户在日志页可见，不再只进 logcat
+                String err = top.bogey.touch_tool.bean.action.Action.ActionDeserializer.lastError;
+                if (err != null) {
+                    try {
+                        top.bogey.touch_tool.bean.save.log.LogSaver.getInstance().addLog(
+                                parsed.getId(),
+                                new top.bogey.touch_tool.bean.other.log.LogInfo(
+                                        new top.bogey.touch_tool.bean.other.log.NormalLog("任务加载时卡片解析失败已降级：" + err)),
+                                true);
+                    } catch (Exception ignored) {
+                    }
+                    top.bogey.touch_tool.bean.action.Action.ActionDeserializer.lastError = null;
+                }
+            }
             return parsed;
         } catch (Exception e) {
             e.printStackTrace();

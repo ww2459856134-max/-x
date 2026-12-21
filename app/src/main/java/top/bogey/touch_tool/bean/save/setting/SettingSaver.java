@@ -115,6 +115,16 @@ public class SettingSaver {
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);
     public final static SettingSave<android.graphics.Point> VD_FLOAT_POS = new SettingSave<>("VD_FLOAT_POS", new android.graphics.Point(0, 0));
+
+    // ===== 运行屏幕全局设置（运行屏幕弹窗里的"设置"入口，覆盖所有任务）=====
+    /// 任务运行屏幕为虚拟屏时，建屏后自动显示可拖动的悬浮预览小窗
+    public final static SettingSave<Boolean> VD_RUN_FLOAT_WINDOW = new SettingSave<>("VD_RUN_FLOAT_WINDOW", false);
+    /// 全局强制注销：开启后所有任务运行结束都销毁本次创建的虚拟屏（覆盖任务的"结束销毁"配置）
+    public final static SettingSave<Boolean> VD_RUN_DESTROY_ON_END = new SettingSave<>("VD_RUN_DESTROY_ON_END", false);
+    /// 虚拟屏结束（销毁/保留）后，把运行前主屏前台的应用拉回主屏前台
+    public final static SettingSave<Boolean> VD_RUN_BACK_TO_MAIN_APP = new SettingSave<>("VD_RUN_BACK_TO_MAIN_APP", true);
+    /// 微信读屏兼容：开启前备份的 enabled_accessibility_services 原始值，关闭时据此恢复
+    public final static SettingSave<String> VD_TALKBACK_BACKUP = new SettingSave<>("VD_TALKBACK_BACKUP", "");
     /// 副屏守护模式快照：JSON 数组 [{"id":427,"w":900,"h":2160,"dpi":480,"pkg":"..."}]，
     /// 进程被系统杀掉重启后据此自动重建副屏并拉回应用；用户手动关闭副屏时会同步删除条目
     public final static SettingSave<String> VD_SNAPSHOT = new SettingSave<>("VD_SNAPSHOT", "");
@@ -124,6 +134,8 @@ public class SettingSaver {
     public final static SettingSave<Boolean> TASK_RESET_DETAIL_LOG = new SettingSave<>("TASK_RESET_DETAIL_LOG", false);
     /// 是否启用音量键关闭任务
     public final static SettingSave<Boolean> TASK_VOLUME_KEY_STOP = new SettingSave<>("TASK_VOLUME_KEY_STOP", false);
+    /// 定时执行是否被通知栏一键全局暂停（不清配置，恢复后重排全部闹钟）
+    public final static SettingSave<Boolean> TIMERS_PAUSED = new SettingSave<>("TIMERS_PAUSED", false);
 
     /// 蓝图设置
     /// 蓝图是否可编辑

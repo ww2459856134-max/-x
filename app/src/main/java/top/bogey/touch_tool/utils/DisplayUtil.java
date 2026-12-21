@@ -30,9 +30,13 @@ import androidx.annotation.ColorInt;
 import androidx.appcompat.widget.ListPopupWindow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class DisplayUtil {
     private static int statusHeight = -1;
@@ -366,7 +370,34 @@ public class DisplayUtil {
 
     // 模板缓存（性能优化 #1）：native 侧预生成灰度/自动蒙版/ORB特征，按模板对象跨帧复用；
     // 模板 bitmap 由 Action 持有，此处强引用同一对象不额外占内存；超限全清重建
-    private static final HashMap<Bitmap, Long> tplCache = new HashMap<>();
+    // LRU 逐出（性能修复 #4）：满员时只移出最旧一个，替代原先"全清"造成的缓存雪崩；
+    // 被逐出的 native 句柄进墓碑队列延迟 30s 释放（修复 #2）：
+    // 匹配调用不持锁，立即释放可能命中正在使用该句柄的线程（use-after-free 闪退），
+    // 30s 远大于单次匹配耗时，可安全错开。
+    private static final LinkedHashMap<Bitmap, Long> tplCache = new LinkedHashMap<>(16, 0.75f, true);
+    private static final ArrayList<long[]> tplTombstones = new ArrayList<>();
+
+    private static void retireTemplate(long handle) {
+        if (handle == 0) return;
+        synchronized (tplCache) {
+            tplTombstones.add(new long[]{handle, android.os.SystemClock.elapsedRealtime() + 30_000L});
+        }
+    }
+
+    private static void reapTombstones() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        synchronized (tplCache) {
+            if (tplTombstones.isEmpty()) return;
+            Iterator<long[]> it = tplTombstones.iterator();
+            while (it.hasNext()) {
+                long[] t = it.next();
+                if (now >= t[1]) {
+                    nativeReleaseTemplate(t[0]);
+                    it.remove();
+                }
+            }
+        }
+    }
 
     // 模板/GPU 预热线程（首次识图优化）：预生成成本（灰度+蒙版+ORB特征几十 ms、
     // GPU 探测可能上百 ms）全部移出匹配路径，在卡片延时/等待循环期间后台完成
@@ -379,8 +410,19 @@ public class DisplayUtil {
             });
 
     static {
+        // 类加载时序兜底：DisplayUtil 可能被后台线程先于 Service/BaseActivity 初始化，
+        // 此时 libnative 尚未加载，native 调用会抛 UnsatisfiedLinkError——这里自行加载（重复加载是安全的空操作）
+        try {
+            System.loadLibrary("native");
+        } catch (Throwable ignored) {
+        }
         // 应用启动即后台预热 GPU 探测（OpenCL 首次初始化最贵，绝不该发生在首次匹配里）
-        warmPool.execute(DisplayUtil::nativeWarmupGpu);
+        warmPool.execute(() -> {
+            try {
+                nativeWarmupGpu();
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     // 异步预热模板：卡片执行入口调用，把预生成成本藏进延时/等待窗口；
@@ -402,25 +444,31 @@ public class DisplayUtil {
         Long h = tplCache.get(template);
         if (h == null || h == 0) {
             h = nativePrepareTemplate(template);
-            if (tplCache.size() >= 64) {
-                for (Long v : tplCache.values()) {
-                    if (v != null && v != 0) nativeReleaseTemplate(v);
-                }
-                tplCache.clear();
+            while (tplCache.size() >= 64) {
+                Iterator<Map.Entry<Bitmap, Long>> it = tplCache.entrySet().iterator();
+                Map.Entry<Bitmap, Long> oldest = it.next();
+                it.remove();
+                retireTemplate(oldest.getValue() == null ? 0 : oldest.getValue());
             }
             tplCache.put(template, h);
         }
+        reapTombstones();
         return h;
     }
 
-    // 多尺度档的缩放模板也缓存（避免每帧 createScaledBitmap），按 scale 下标存
-    private static final HashMap<Bitmap, Bitmap[]> scaledCache = new HashMap<>();
+    // 多尺度档的缩放模板也缓存（避免每帧 createScaledBitmap），按 scale 下标存；
+    // LRU 逐出（性能修复 #4）：满员移出最旧一项，替代原先"全清"
+    private static final LinkedHashMap<Bitmap, Bitmap[]> scaledCache = new LinkedHashMap<>(16, 0.75f, true);
 
     private static synchronized Bitmap scaledTemplate(Bitmap template, int index, int w, int h) {
         Bitmap[] arr = scaledCache.get(template);
         if (arr == null) {
             arr = new Bitmap[MULTI_SCALES.length];
-            if (scaledCache.size() >= 64) scaledCache.clear();
+            while (scaledCache.size() >= 64) {
+                Iterator<Map.Entry<Bitmap, Bitmap[]>> it = scaledCache.entrySet().iterator();
+                it.next();
+                it.remove();
+            }
             scaledCache.put(template, arr);
         }
         Bitmap b = arr[index];
@@ -481,10 +529,20 @@ public class DisplayUtil {
     // 匹配结果，一次像素匹配都不做。指纹取 1/16 缩略图哈希（约 1~3ms），远低于一次完整匹配；
     // 画面变化指纹变 → 自动失效重算，无陈旧风险。只缓存成功命中结果。
     private static final Object frameLock = new Object();
-    private static long lastFp = 0;
+    private static int[] lastThumb = null;
     private static final HashMap<String, MatchResult> frameResults = new HashMap<>();
+    // 同一帧内多尺度/多次调用复用同一份缩略图（截屏 bitmap 每帧新对象，按对象身份缓存）
+    private static final HashMap<Bitmap, int[]> thumbCache = new HashMap<>();
 
-    private static long frameFingerprint(Bitmap b) {
+    // 帧缩略图（性能修复 #3/#7）：1/16 下采样 + RGB 各通道量化到 16 级。
+    // 原逐位精确哈希对截屏压缩噪点/微抖动过于敏感 → 指纹每帧都变 → 帧缓存永远失效；
+    // 量化后比较吸收 ±7 级噪声，目标出现必然改变量化值 → 缓存既稳定又不会漏检。
+    private static int[] frameThumb(Bitmap b) {
+        if (b == null) return null;
+        synchronized (thumbCache) {
+            int[] t = thumbCache.get(b);
+            if (t != null) return t;
+        }
         try {
             int w = Math.max(1, b.getWidth() / 16);
             int h = Math.max(1, b.getHeight() / 16);
@@ -492,11 +550,14 @@ public class DisplayUtil {
             int[] px = new int[w * h];
             s.getPixels(px, 0, w, 0, 0, w, h);
             s.recycle();
-            long hash = 1125899906842597L;
-            for (int v : px) hash = hash * 31 + (v & 0xFFFFFF);
-            return hash;
+            for (int i = 0; i < px.length; i++) px[i] &= 0x00F0F0F0;
+            synchronized (thumbCache) {
+                if (thumbCache.size() >= 16) thumbCache.clear();
+                thumbCache.put(b, px);
+            }
+            return px;
         } catch (Throwable t) {
-            return 0;
+            return null;
         }
     }
 
@@ -520,9 +581,25 @@ public class DisplayUtil {
 
     public static native int nativeGpuState();
 
-    private static String frameKey(Bitmap template, int speed, boolean canny, boolean gray, boolean automask) {
-        return System.identityHashCode(template) + "_" + speed + (canny ? "c" : "") + (gray ? "g" : "") + (automask ? "m" : "");
+    private static String frameKey(Bitmap template, int speed, boolean canny, boolean gray, boolean automask, Rect area) {
+        // area 参与键（正确性修复 #1）：同帧同模板可能用不同 ROI 多次调用
+        // （热度区→上次命中区→全图三级查找），原键不含 area 会互相串缓存返回错位结果
+        return System.identityHashCode(template) + "_" + speed + (canny ? "c" : "") + (gray ? "g" : "") + (automask ? "m" : "")
+                + "_" + area.left + "," + area.top + "," + area.right + "," + area.bottom;
     }
+
+    // 未命中负缓存（性能修复 #3）：画面未变时记录该模板+ROI 的"未命中"状态（value 存 null），
+    // 轮询找图场景的大头提速——画面不变时未命中模板直接跳过整套多尺度+特征匹配
+    private static void cacheFrameMiss(boolean frameFresh, String key, boolean miss) {
+        if (!miss) return;
+        synchronized (frameLock) {
+            if (frameFresh && key != null) frameResults.put(key, null);
+        }
+    }
+
+    // 多目标帧缓存（性能修复 #4）：matchAllTemplate 原先每帧全量重跑，
+    // 现接入与单目标相同的帧复用/负缓存机制（缓存值存未偏移的局部坐标快照，null 表示未命中）
+    private static final HashMap<String, List<MatchResult>> frameAllResults = new HashMap<>();
 
     // 自动蒙版（图片识别1）：native 侧按模板梯度生成蒙版，精匹配阶段剔除低对比/易变区域
     public static MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny, boolean gray, boolean automask) {
@@ -534,23 +611,23 @@ public class DisplayUtil {
         if (area == null) area = new Rect();
 
         // 帧复用：画面没变且上次该模板命中过 → 直接复用结果
-        long fp = 0;
-        String key = null;
+        int[] thumb = frameThumb(bitmap);
+        String key = (thumb != null) ? frameKey(template, speed, canny, gray, automask, area) : null;
+        boolean frameFresh = false;
         synchronized (frameLock) {
-            fp = frameFingerprint(bitmap);
-            if (fp != 0) {
-                key = frameKey(template, speed, canny, gray, automask);
-                if (fp == lastFp) {
+            if (thumb != null && Arrays.equals(thumb, lastThumb)) {
+                frameFresh = true;
+                if (frameResults.containsKey(key)) {
                     MatchResult cached = frameResults.get(key);
-                    if (cached != null) {
-                        MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
-                        r.area.offset(area.left, area.top);
-                        return r;
-                    }
-                } else {
-                    lastFp = fp;
-                    frameResults.clear();
+                    if (cached == null) return null; // 上次该 ROI 下未命中 → 本帧直接跳过
+                    MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
+                    r.area.offset(area.left, area.top);
+                    return r;
                 }
+            } else {
+                lastThumb = thumb;
+                frameResults.clear();
+                frameAllResults.clear();
             }
         }
 
@@ -565,10 +642,13 @@ public class DisplayUtil {
         if (speed == FEATURE_MATCH_SPEED) {
             MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             if (tmp != null) tmp.recycle();
-            if (matchResult == null || matchResult.value * 100 < similarity) return null;
+            if (matchResult == null || matchResult.value * 100 < similarity) {
+                cacheFrameMiss(frameFresh, key, matchResult == null);
+                return null;
+            }
             // 帧复用：缓存本次命中（存未偏移的局部坐标）
             synchronized (frameLock) {
-                if (fp != 0 && fp == lastFp && key != null) {
+                if (frameFresh && key != null) {
                     frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
                 }
             }
@@ -578,11 +658,13 @@ public class DisplayUtil {
 
         MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
         if (tmp != null) tmp.recycle();
-        if (matchResult == null) return null;
-        if (matchResult.value * 100 < similarity) return null;
+        if (matchResult == null || matchResult.value * 100 < similarity) {
+            cacheFrameMiss(frameFresh, key, matchResult == null);
+            return null;
+        }
         // 帧复用：缓存本次命中（存未偏移的局部坐标）
         synchronized (frameLock) {
-            if (fp != 0 && fp == lastFp && key != null) {
+            if (frameFresh && key != null) {
                 frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
             }
         }
@@ -640,6 +722,36 @@ public class DisplayUtil {
         // 多目标暂不支持特征点引擎，按原图精确匹配处理
         if (speed == FEATURE_MATCH_SPEED) speed = 0;
 
+        // 帧复用（性能修复 #4）：画面没变且上次该模板+ROI 有结果集 → 直接复用；
+        // 未命中（null）同样缓存，画面不变的多目标轮询场景接近零耗时
+        int[] thumb = frameThumb(bitmap);
+        String allKey = null;
+        boolean frameFresh = false;
+        if (thumb != null) {
+            allKey = System.identityHashCode(template) + "_A" + speed + (canny ? "c" : "") + "_" + similarity
+                    + "_" + area.left + "," + area.top + "," + area.right + "," + area.bottom;
+            synchronized (frameLock) {
+                if (Arrays.equals(thumb, lastThumb)) {
+                    frameFresh = true;
+                    if (frameAllResults.containsKey(allKey)) {
+                        List<MatchResult> cached = frameAllResults.get(allKey);
+                        if (cached == null) return null; // 上次该 ROI 下未命中 → 本帧直接跳过
+                        List<MatchResult> copy = new ArrayList<>();
+                        for (MatchResult m : cached) {
+                            MatchResult r = new MatchResult(m.value, m.area.left, m.area.top, m.area.width(), m.area.height());
+                            r.area.offset(area.left, area.top);
+                            copy.add(r);
+                        }
+                        return copy;
+                    }
+                } else {
+                    lastThumb = thumb;
+                    frameResults.clear();
+                    frameAllResults.clear();
+                }
+            }
+        }
+
         Bitmap tmp = null;
         if (!area.isEmpty()) {
             bitmap = safeClipBitmap(bitmap, area.left, area.top, area.width(), area.height());
@@ -650,8 +762,23 @@ public class DisplayUtil {
         List<MatchResult> matchResults = nativeMatchAllTemplate(bitmap, template, similarity, (int) Math.pow(2, speed), canny);
         if (tmp != null) tmp.recycle();
 
-        if (matchResults == null || matchResults.isEmpty()) return null;
+        if (matchResults == null || matchResults.isEmpty()) {
+            synchronized (frameLock) {
+                if (frameFresh && allKey != null) frameAllResults.put(allKey, null);
+            }
+            return null;
+        }
         matchResults.sort(Comparator.comparingDouble(result -> result.value));
+        // 帧缓存快照（存未偏移的局部坐标，排序后顺序保持）：命中缓存时按相同顺序回放
+        synchronized (frameLock) {
+            if (frameFresh && allKey != null) {
+                List<MatchResult> snapshot = new ArrayList<>();
+                for (MatchResult m : matchResults) {
+                    snapshot.add(new MatchResult(m.value, m.area.left, m.area.top, m.area.width(), m.area.height()));
+                }
+                frameAllResults.put(allKey, snapshot);
+            }
+        }
         List<MatchResult> resultList = new ArrayList<>();
         for (int i = matchResults.size() - 1; i >= 0; i--) {
             MatchResult result = matchResults.get(i);

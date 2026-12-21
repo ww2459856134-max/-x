@@ -349,7 +349,10 @@ public class ShizukuVirtualDisplayManager {
             return false;
         }
         try {
-            latch.await(30, TimeUnit.SECONDS);
+            // 10s 而非 30s：init 已保证回调（未装 Shizuku 立即 false），
+            // 但UserService 绑定若静默失败（如 Shizuku 恰好被杀）回调仍可能不来，
+            // 10s + 后续 10×500ms 轮询（连接成功立即提前返回）足够覆盖正常绑定
+            latch.await(10, TimeUnit.SECONDS);
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
@@ -909,19 +912,33 @@ public class ShizukuVirtualDisplayManager {
 
     /** 建一块真实虚拟屏，返回 displayId。耗时较长，需在后台线程调用。 */
     public static int createDisplay(String preset) throws Exception {
+        return createDisplay(preset, 0f, 0f);
+    }
+
+    /**
+     * 带任务级参数建屏：refreshHz 为建屏请求刷新率（0=跟随主屏最高），
+     * frameRate 为 Surface 合成帧率提示（0=默认 120）。耗时较长，需在后台线程调用。
+     */
+    public static int createDisplay(String preset, float refreshHz, float frameRate) throws Exception {
         if (listSessions().size() >= 3) throw new Exception("最多同时开 3 块副屏");
         creatingDisplay = true;
         try {
-            return createDisplayInner(preset);
+            return createDisplayInner(preset, refreshHz, frameRate);
         } finally {
             creatingDisplay = false;
         }
     }
 
     private static int createDisplayInner(String preset) throws Exception {
+        return createDisplayInner(preset, 0f, 0f);
+    }
+
+    private static int createDisplayInner(String preset, float refreshHz, float frameRate) throws Exception {
         if (listSessions().size() >= 3) throw new Exception("最多同时开 3 块副屏");
         int[] size = parsePreset(preset);
         MirrorDisplaySession mirror = new MirrorDisplaySession();
+        if (refreshHz > 0) mirror.setRequestedRefreshHz(refreshHz);
+        if (frameRate > 0) mirror.setRequestedFrameRate(frameRate);
         mirror.start(size[0], size[1], size[2], null);
         int displayId = mirror.getDisplayId();
         if (displayId <= 0) {
@@ -1165,6 +1182,276 @@ public class ShizukuVirtualDisplayManager {
         for (Session session : listSessions()) {
             closeDisplayManual(session.displayId);
         }
+    }
+
+    /**
+     * 主屏前台应用包名（运行屏幕"结束切回主屏应用"用）。
+     * 解析 dumpsys 的 mCurrentFocus，只取主屏（非虚拟屏会话）的焦点应用；
+     * 桌面/输入法/系统弹窗返回 null（结束时不拉应用，保持现状）。
+     */
+    public static String mainFrontPackage() {
+        // 多级兜底：mCurrentFocus（全局/分屏）→ ResumedActivity（活动栈，自由窗口/过渡期更稳）
+        String focus = focusFromDump("dumpsys window displays | grep mCurrentFocus");
+        if (focus == null) focus = focusFromDump("dumpsys window | grep mCurrentFocus=");
+        if (focus == null) focus = resumedFromDump();
+        return focus;
+    }
+
+    /** 从 mCurrentFocus 输出解析主屏前台包名，跳过系统界面/副屏焦点行。 */
+    private static String focusFromDump(String cmd) {
+        try {
+            String dump = run(cmd);
+            if (dump == null || dump.trim().isEmpty()) return null;
+            for (String line : dump.split("\n")) {
+                String text = line.trim();
+                if (!text.contains("mCurrentFocus=")) continue;
+                String value = text.substring(text.indexOf('=') + 1).trim();
+                if (value.isEmpty() || "null".equals(value)) continue;
+                int slash = value.indexOf('/');
+                if (slash < 0) continue;
+                int space = value.lastIndexOf(' ', slash);
+                String focus = value.substring(space + 1, slash);
+                if (focus.isEmpty() || !focus.contains(".") || focus.startsWith("com.android.systemui")) continue;
+                if (isSessionFocused(focus)) continue;
+                return focus;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /** 从 ResumedActivity 输出解析前台包名（mCurrentFocus 失效时的兜底）。 */
+    private static String resumedFromDump() {
+        try {
+            String dump = run("dumpsys activity activities | grep -iE \"ResumedActivity\" | grep -v null");
+            if (dump == null || dump.trim().isEmpty()) return null;
+            for (String line : dump.split("\n")) {
+                // 形如 ActivityRecord{abc u0 com.pkg/.Act t12} 或 ...Intent { cmp=com.pkg/.Act }
+                int u0 = line.indexOf("u0 ");
+                String token = null;
+                if (u0 >= 0) {
+                    int start = u0 + 3;
+                    int end = line.indexOf(' ', start);
+                    token = end < 0 ? line.substring(start).trim() : line.substring(start, end);
+                }
+                if (token == null || token.isEmpty() || !token.contains("/")) continue;
+                String focus = token.substring(0, token.indexOf('/'));
+                // 剔除残留大括号等
+                focus = focus.replaceAll("[^\\w.]", "");
+                if (focus.isEmpty() || !focus.contains(".") || focus.startsWith("com.android.systemui")) continue;
+                if (isSessionFocused(focus)) continue;
+                return focus;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * 把应用的存活 task 原样搬回主屏（am move-task，界面/进度全保留）。
+     * 只做 move-task 不做 am start——供"注销副屏前"调用（注销会杀掉副屏上的所有 task，
+     * 必须先搬走）。返回 null 成功；其他为错误说明（含 no-task）。
+     */
+    public static String moveTaskToMain(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return "无包名";
+        try {
+            String dump = run("dumpsys activity activities");
+            if (dump != null && !dump.isEmpty()) {
+                java.util.regex.Pattern pattern =
+                        java.util.regex.Pattern.compile("(?:TaskRecord|Task)\\{[^}]*#(\\d+)[^}]*\\}");
+                for (String line : dump.split("\n")) {
+                    if (!line.contains(packageName)) continue;
+                    java.util.regex.Matcher matcher = pattern.matcher(line);
+                    if (!matcher.find()) continue;
+                    String taskId = matcher.group(1);
+                    String result = run("am move-task " + taskId + " 0");
+                    if (result == null || !result.contains("Unknown command")) {
+                        logImportant("切回主屏：task #" + taskId + " (" + packageName + ") → 主屏"
+                                + (result == null || result.isEmpty() ? "" : " 输出：" + result.trim()));
+                        return null;
+                    }
+                    break; // move-task 不可用（ROM 精简）
+                }
+                return "无存活 task（应用未运行）";
+            }
+            return "dumpsys 无输出";
+        } catch (Throwable throwable) {
+            return String.valueOf(throwable);
+        }
+    }
+
+    /**
+     * 结束副屏后切回主屏原应用。
+     * 关键：若该应用有存活 task 绑在副屏（任务运行屏幕拉起过它），am start 只会把旧 task
+     * 提前到副屏，副屏注销后应用跟着消失——必须先用 am move-task 把 task 搬回主屏
+     * （界面/进度全保留），搬不动再回退 am start --display 0。
+     * 返回 null 表示成功，否则为错误说明。
+     */
+    public static String backToMainApp(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return "未记录到主屏前台应用";
+        // 1) 存活 task 搬回主屏
+        String moveErr = moveTaskToMain(packageName);
+        if (moveErr == null) return null;
+        // 2) 降级：am start --display 0（新建 task 启动，已有 task 可能仍绑副屏）
+        String component = resolveComponent(packageName);
+        if (!isSafeComponent(component)) return "无法解析启动入口：" + packageName + "（" + moveErr + "）";
+        String output = run("am start --display 0 -n " + component);
+        if (output != null && output.contains("Error")) return "am start 失败：" + output.trim();
+        return null;
+    }
+
+    // ===== 微信读屏兼容：系统读屏服务（TalkBack）陪跑 =====
+    // 微信 8.0.81 的服务端无障碍打击只清空第三方无障碍的节点，系统级读屏（TalkBack）
+    // 通常在白名单内。用 Shizuku（shell）把系统读屏与自家无障碍服务同时挂到
+    // enabled_accessibility_services，即可绕开"空白节点"策略。
+    // 候选系统读屏组件：依次探测，找到第一个已安装的为准。
+    private static final String[][] TALKBACK_CANDIDATES = {
+            {"com.google.android.marvin.talkback", "com.google.android.marvin.talkback.TalkBackService"},
+            {"com.xiaomi.accessibility.talkback", "com.xiaomi.accessibility.talkback.TalkBackService"},
+            {"com.samsung.accessibility", "com.samsung.accessibility.SamsungAccessibility"},
+            {"com.huawei.accessibility", "com.huawei.accessibility.HWSecurityAccessibilityService"},
+    };
+
+    /** 探测本机已安装的系统读屏服务组件；返回 null 表示没有。 */
+    public static String detectSystemReader() {
+        for (String[] c : TALKBACK_CANDIDATES) {
+            String out = run("pm path " + c[0]);
+            if (out != null && out.contains("package:")) return c[0] + "/" + c[1];
+        }
+        return null;
+    }
+
+    /** 当前 enabled_accessibility_services 原始值。 */
+    public static String currentAccessibilityServices() {
+        String cur = run("settings get secure enabled_accessibility_services");
+        return cur == null || "null".equals(cur.trim()) ? "" : cur.trim();
+    }
+
+    /**
+     * 开启微信读屏兼容：备份当前无障碍列表 → 追加系统读屏组件 → accessibility_enabled=1。
+     * settings 写入后系统自动重绑无障碍服务（自家服务会重连一次，无需手动重启）。
+     * 返回 null 成功；"already" 表示已在列表中；其他为错误说明。
+     */
+    public static String enableTalkBackCompanion() {
+        String comp = detectSystemReader();
+        if (comp == null) return "未找到系统读屏服务（TalkBack），请先在系统设置确认装有系统读屏";
+        String cur = currentAccessibilityServices();
+        if (cur.contains(comp)) return "already";
+        SettingSaver.VD_TALKBACK_BACKUP.set(cur);
+        String merged = cur.isEmpty() ? comp : cur + ":" + comp;
+        String r1 = run("settings put secure enabled_accessibility_services " + merged);
+        if (r1 != null && r1.contains("Exception")) return "写入失败：" + r1.trim();
+        run("settings put secure accessibility_enabled 1");
+        logImportant("微信读屏兼容：已追加 " + comp + "（原列表已备份）");
+        return null;
+    }
+
+    /** 关闭微信读屏兼容：恢复开启前备份的无障碍服务列表。 */
+    public static String disableTalkBackCompanion() {
+        String backup = SettingSaver.VD_TALKBACK_BACKUP.get();
+        String comp = detectSystemReader();
+        String cur = currentAccessibilityServices();
+        String target;
+        if (backup != null && !backup.isEmpty()) {
+            target = backup;
+        } else if (comp != null && cur.contains(comp)) {
+            // 无备份（兼容旧版）：从当前列表里剔除读屏组件
+            StringBuilder sb = new StringBuilder();
+            for (String item : cur.split(":")) {
+                if (item.trim().isEmpty() || item.equals(comp)) continue;
+                if (sb.length() > 0) sb.append(':');
+                sb.append(item.trim());
+            }
+            target = sb.toString();
+        } else {
+            return null; // 本来就没有，视为成功
+        }
+        String cmd = target.isEmpty()
+                ? "settings put secure enabled_accessibility_services \"\""
+                : "settings put secure enabled_accessibility_services " + target;
+        run(cmd);
+        logImportant("微信读屏兼容：已恢复原无障碍服务列表");
+        return null;
+    }
+
+    /** 读屏组件是否已在无障碍服务列表里（菜单勾选态用）。 */
+    public static boolean isTalkBackCompanionOn() {
+        String comp = detectSystemReader();
+        return comp != null && currentAccessibilityServices().contains(comp);
+    }
+
+    /**
+     * 切回主屏诊断：逐级打印原始 dumpsys 输出 + 解析结果 + 启动入口，
+     * 用于排查"结束副屏后未切回主屏应用"。只读，不实际拉起。
+     */
+    public static String buildBackToMainReport() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("【切回主屏诊断】\n\n");
+        String raw1 = run("dumpsys window displays | grep mCurrentFocus");
+        sb.append("1) mCurrentFocus（displays）:\n").append(raw1 == null || raw1.trim().isEmpty() ? "（无输出）" : raw1.trim()).append("\n\n");
+        String raw2 = run("dumpsys window | grep mCurrentFocus=");
+        sb.append("2) mCurrentFocus（window）:\n").append(raw2 == null || raw2.trim().isEmpty() ? "（无输出）" : raw2.trim()).append("\n\n");
+        String raw3 = run("dumpsys activity activities | grep -iE \"ResumedActivity\" | grep -v null");
+        sb.append("3) ResumedActivity:\n").append(raw3 == null || raw3.trim().isEmpty() ? "（无输出）" : raw3.trim()).append("\n\n");
+        String pkg = mainFrontPackage();
+        sb.append("4) 识别结果 mainFrontPackage(): ").append(pkg == null ? "null（未识别，结束时将跳过切回）" : pkg).append("\n");
+        if (pkg != null) {
+            String component = resolveComponent(pkg);
+            sb.append("5) 启动入口 resolveComponent(): ").append(component == null ? "null（无法解析，结束时切回会失败）" : component).append("\n");
+        }
+        // 6) 存活 task：绑在副屏的 task 是"切回失效"的最常见原因（am start 只提前旧 task，留在副屏）
+        try {
+            String dump = run("dumpsys activity activities");
+            java.util.regex.Pattern pattern =
+                    java.util.regex.Pattern.compile("(?:TaskRecord|Task)\\{[^}]*#(\\d+)[^}]*\\}");
+            boolean found = false;
+            if (dump != null && pkg != null) {
+                for (String line : dump.split("\n")) {
+                    if (!line.contains(pkg)) continue;
+                    java.util.regex.Matcher matcher = pattern.matcher(line);
+                    if (matcher.find()) {
+                        sb.append("6) 存活 task: #").append(matcher.group(1))
+                                .append("（切回时将 move-task 到主屏 0）\n");
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) sb.append("6) 存活 task: 无（应用未运行，切回走 am start 新建启动）\n");
+        } catch (Throwable ignored) {
+        }
+        // 7) 副屏会话 + 切回目标预览（任务结束 teardown 实际会用的目标）
+        sb.append("\n7) 副屏会话：\n");
+        boolean hasSession = false;
+        for (Session s : listSessions()) {
+            hasSession = true;
+            sb.append("   - 副屏 #").append(s.displayId).append(" 应用：")
+                    .append(s.packageName == null || s.packageName.isEmpty() ? "（未拉起应用）" : s.packageName).append("\n");
+        }
+        if (!hasSession) sb.append("   （当前无存活副屏）\n");
+        String vpPkg = null;
+        for (Session s : listSessions()) {
+            if (s.packageName != null && !s.packageName.isEmpty()) {
+                vpPkg = s.packageName;
+                break;
+            }
+        }
+        sb.append("8) 切回目标（任务结束时将搬回主屏）: ")
+                .append(vpPkg != null ? vpPkg + "（来源：副屏应用，move-task 搬回）"
+                        : pkg != null ? pkg + "（来源：主屏前台识别）"
+                        : "无（跳过切回）").append("\n");
+        sb.append("\n说明：识别应在「主屏前台是目标应用」时进行；若上方 1/2/3 均无输出或全为系统界面，\n说明该 ROM 的 dumpsys 输出格式不同，请把本页全部内容复制反馈。");
+        return sb.toString();
+    }
+
+    /** 焦点包名是否属于某块存活副屏（用于排除副屏前台）。 */
+    private static boolean isSessionFocused(String pkg) {
+        synchronized (SESSIONS) {
+            for (Session session : SESSIONS.values()) {
+                if (pkg.equals(session.packageName)) return true;
+            }
+        }
+        return false;
     }
 
     /** 把应用拉到指定副屏：优先用 ActivityOptions 在应用进程内启动，其次回退 am start。 */

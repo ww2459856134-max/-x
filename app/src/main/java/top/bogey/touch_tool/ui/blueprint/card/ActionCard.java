@@ -321,8 +321,7 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
         refreshRunBadge();
     }
 
-    // 重新读取运行结果并更新角标显示（结果落库时由画布通知刷新）
-    // 残留检测：结果代号与任务当前运行代号不一致 = 本次运行未执行该动作，显示灰色
+    // 重新读取运行结果并更新角标显示（结果落库时由画布通知刷新）    // 残留检测：结果代号与任务当前运行代号不一致 = 本次运行未执行该动作，显示灰色
     public void refreshRunBadge() {
         if (runBadgeBox == null || runBadgeButton == null) return;
         if (task.hasFlag(Task.FLAG_HIDE_RUN_BADGE)) {
@@ -340,26 +339,38 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             runBadgeButton.setText("");
             runBadgeButton.setIconResource(R.drawable.icon_visibility_off);
             runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFF888780));
+            runBadgeButton.setTextColor(android.content.res.ColorStateList.valueOf(0xFF888780));
+            runBadgeButton.setAlpha(0.45f);
             return;
         }
+        runBadgeButton.setAlpha(1f);
         runBadgeButton.setText(" " + formatDuration(result.duration));
         switch (result.status) {
             case ActionRunResult.STATUS_RUNNING -> {
                 runBadgeButton.setText("");
                 runBadgeButton.setIconResource(R.drawable.icon_autoplay);
                 runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFF1565C0));
+                runBadgeButton.setTextColor(android.content.res.ColorStateList.valueOf(0xFF1565C0));
             }
             case ActionRunResult.STATUS_SUCCESS -> {
+                // 样式分级精简：成功是常态，弱化显示（浅色小对勾 + 半透明耗时），
+                // 让失败/未达成的红色角标一眼跳出来
                 runBadgeButton.setIconResource(R.drawable.icon_check_circle);
-                runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFF2E7D32));
+                runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFF7BAF86));
+                runBadgeButton.setTextColor(android.content.res.ColorStateList.valueOf(0xFF7BAF86));
+                runBadgeButton.setAlpha(0.55f);
             }
             case ActionRunResult.STATUS_UNACHIEVED -> {
                 runBadgeButton.setIconResource(R.drawable.icon_info);
                 runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFFE24B4A));
+                runBadgeButton.setTextColor(android.content.res.ColorStateList.valueOf(0xFFE24B4A));
+                runBadgeButton.setAlpha(1f);
             }
             default -> {
                 runBadgeButton.setIconResource(R.drawable.icon_cancel);
                 runBadgeButton.setIconTint(android.content.res.ColorStateList.valueOf(0xFFE24B4A));
+                runBadgeButton.setTextColor(android.content.res.ColorStateList.valueOf(0xFFE24B4A));
+                runBadgeButton.setAlpha(1f);
             }
         }
     }
@@ -387,6 +398,25 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             default -> R.string.run_result_failed;
         }));
         message.append(" · ").append(getContext().getString(R.string.run_result_duration)).append(" ").append(formatDuration(result.duration));
+
+        // 失败原因：异常信息直接给出，不用翻运行日志
+        if (result.errorMessage != null && !result.errorMessage.isEmpty()) {
+            message.append("\n\n失败原因：").append(result.errorMessage);
+        }
+
+        // 累计统计：本任务运行序号 + 该卡片累计执行次数/平均/最大耗时
+        top.bogey.touch_tool.bean.other.run.RunResultSaver.TaskStats stats =
+                RunResultSaver.getInstance().getStats(task.getId());
+        Integer runNo = RunResultSaver.getInstance().getRunCount(task.getId());
+        long[] agg = stats.actionAgg.get(action.getId());
+        if (runNo != null && runNo > 0) {
+            message.append("\n\n本次是任务第 ").append(runNo).append(" 次运行");
+        }
+        if (agg != null && agg[0] > 0) {
+            message.append("\n累计执行 ").append(agg[0]).append(" 次 · 平均 ")
+                    .append(formatDuration(agg[1] / agg[0])).append(" · 最大 ").append(formatDuration(agg[2]));
+        }
+
         if (!result.outputs.isEmpty()) {
             message.append("\n\n");
             for (String[] output : result.outputs) {

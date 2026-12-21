@@ -34,6 +34,11 @@ public class BasePicker<T> extends FrameLayout implements FloatInterface {
 
     @Override
     public void show() {
+        // 同 tag 残留守卫：上次选区窗口异常退出（服务重启、编辑器直接返回等）
+        // 会把 tag 留在 FloatWindow.tags 里，之后 Builder.show() 对同 tag 直接
+        // return——选区浮窗从此"点了没反应"（261216_2305 视频现象）。
+        // 每次显示前先清掉残留（不存在则无操作），保证新视图一定挂上
+        FloatWindow.dismiss(tag);
         FloatWindow.with(MainApplication.getInstance().getService())
                 .setLayout(this)
                 .setTag(tag)

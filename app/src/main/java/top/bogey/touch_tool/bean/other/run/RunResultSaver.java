@@ -130,6 +130,13 @@ public class RunResultSaver {
         return mark == null ? 0L : mark;
     }
 
+    /** 任务已运行次数（详情弹窗显示"第 N 次运行"），未运行过返回 null。 */
+    @Nullable
+    public Integer getRunCount(String taskId) {
+        if (runCounts == null || taskId == null) return null;
+        return runCounts.get(taskId);
+    }
+
     public void addListener(OnRunResultListener listener) {
         listeners.add(listener);
     }
@@ -151,9 +158,14 @@ public class RunResultSaver {
     }
 
     public void record(Action action, int status, long duration, String taskId, String screenshotPath) {
+        record(action, status, duration, taskId, screenshotPath, null);
+    }
+
+    public void record(Action action, int status, long duration, String taskId, String screenshotPath, String errorMessage) {
         try {
             ActionRunResult result = new ActionRunResult(status, duration);
             result.screenshotPath = screenshotPath;
+            result.errorMessage = errorMessage;
             TaskStats stats = getStats(taskId);
             stats.executed++;
             if (status == ActionRunResult.STATUS_SUCCESS) stats.success++;

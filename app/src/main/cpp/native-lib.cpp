@@ -44,6 +44,28 @@ static void toGrayIfNeeded(Mat &m) {
     if (m.channels() == 3) cvtColor(m, m, COLOR_BGR2GRAY);
 }
 
+// 自动 Canny（算法优化 #1）：固定 50/150 对暗色截图边缘提取退化。
+// 经典做法：按灰度中位数取双阈值（median ± 0.33σ），亮图/暗图都自适应；
+// 输入须为 CV_8UC1 且连续。
+static void autoCanny(Mat &gray, Mat &out) {
+    CV_Assert(gray.type() == CV_8UC1);
+    Mat sample = gray.isContinuous() ? gray : gray.clone();
+    int total = sample.rows * sample.cols;
+    if (total < 256) { Canny(sample, out, 50, 150); return; }
+    std::vector<uchar> buf;
+    buf.reserve(total);
+    for (int y = 0; y < sample.rows; ++y) {
+        const uchar *row = sample.ptr<uchar>(y);
+        buf.insert(buf.end(), row, row + sample.cols);
+    }
+    std::nth_element(buf.begin(), buf.begin() + total / 2, buf.end());
+    double med = buf[total / 2];
+    int lo = cvRound(std::max(0.0, (1 - 0.33) * med));
+    int hi = cvRound(std::min(255.0, (1 + 0.33) * med));
+    if (hi <= lo) hi = lo + 1;
+    Canny(gray, out, lo, hi);
+}
+
 // 自动蒙版（工业梯度蒙版方案）：Sobel 梯度强度保留高对比特征区域，
 // 剔除低对比/易变区域（动画、滚动数字、半透明背景）。
 // 覆盖率异常（<8% 特征过少 / >92% 蒙版无效）时返回空 Mat，回退无蒙版匹配。
@@ -56,9 +78,13 @@ static Mat buildAutoMask(const Mat &tmp) {
     Sobel(gray, sx, CV_32F, 1, 0, 3);
     Sobel(gray, sy, CV_32F, 0, 1, 3);
     magnitude(sx, sy, mag);
+    // Otsu 自适应阈值（算法优化 #3）：固定阈值 30 对暗色/低对比模板会整幅失效，
+    // Otsu 按模板自身梯度分布自动分离"特征区/平坦区"，明暗模板都稳定
+    Mat mag8;
+    normalize(mag, mag8, 0, 255, NORM_MINMAX);
+    mag8.convertTo(mag8, CV_8U);
     Mat mask;
-    threshold(mag, mask, 30.0, 255.0, THRESH_BINARY);
-    mask.convertTo(mask, CV_8U);
+    threshold(mag8, mask, 0, 255, THRESH_BINARY | THRESH_OTSU);
     morphologyEx(mask, mask, MORPH_CLOSE, getStructuringElement(MORPH_RECT, Size(3, 3)));
     int nz = countNonZero(mask);
     double ratio = (double) nz / (double) (mask.rows * mask.cols);
@@ -220,8 +246,12 @@ static bool probeGpu() {
 
 // GPU 探测状态缓存：-1 未探测，0 = CPU，1 = GPU（探测可能上百 ms，支持预热）
 static std::atomic<int> g_gpuState{-1};
+// GPU 运行时失败计数（修复 #6）：全帧 UMat 拷贝开销大，若 GPU 匹配连续失败
+// 说明该设备 GPU 路径不可靠，本进程内永久禁用，避免反复"拷贝+异常回退"白耗时
+static std::atomic<int> g_gpuFailCount{0};
 
 static bool gpuEnabled() {
+    if (g_gpuFailCount.load(std::memory_order_relaxed) >= 2) return false;
     int s = g_gpuState.load(std::memory_order_relaxed);
     if (s < 0) {
         s = probeGpu() ? 1 : 0;
@@ -241,6 +271,36 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeGpuState(JNIEnv *env, jclass 
     return g_gpuState.load(std::memory_order_relaxed);
 }
 
+// 并行分块 matchTemplate（性能修复 #3/#5）：OpenCV 的 matchTemplate 全图匹配是单线程的，
+// 全图粗筛/多目标匹配是识图耗时大头。按行切块并行匹配，每块上下各扩 (模板高-1) 行重叠，
+// 保证块边界处的候选点不漏；各块结果写回对应区域，与全图单次匹配结果一致。
+static void matchTemplateParallel(const Mat &a, const Mat &b, Mat &result) {
+    int rw = a.rows - b.rows + 1;
+    int cols = a.cols - b.cols + 1;
+    int cores = getNumberOfCPUs();
+    // 小图/模板占比大时并行不划算，退回单次匹配
+    if (rw <= 0 || cols <= 0 || cores <= 1 || rw < 64 || a.total() < 250000) {
+        matchTemplate(a, b, result, TM_CCOEFF_NORMED);
+        return;
+    }
+    result.create(rw, cols, CV_32F);
+    int nBlocks = min(cores * 2, max(2, rw / 48));
+    int blockH = (rw + nBlocks - 1) / nBlocks;
+    int overlap = b.rows - 1;
+    cv::parallel_for_(Range(0, nBlocks), [&](const Range &r) {
+        for (int i = r.start; i < r.end; i++) {
+            int y0 = i * blockH;
+            if (y0 >= rw) break;
+            int y1 = min(rw, y0 + blockH);
+            int a0 = max(0, y0 - overlap);
+            int a1 = min(a.rows, y1 + overlap);
+            Mat blk;
+            matchTemplate(a(Rect(0, a0, a.cols, a1 - a0)), b, blk, TM_CCOEFF_NORMED);
+            blk(Rect(0, y0 - a0, cols, y1 - y0)).copyTo(result(Rect(0, y0, cols, y1 - y0)));
+        }
+    });
+}
+
 static void matchTemplateCore(const Mat &a, const Mat &b, const Mat &mask, Mat &result) {
     // GPU 状态懒探测（可被 nativeWarmupGpu 提前预热，首匹配不再承担探测成本）
     if (gpuEnabled() && mask.empty() && a.total() > 300000) {
@@ -252,7 +312,8 @@ static void matchTemplateCore(const Mat &a, const Mat &b, const Mat &mask, Mat &
             ur.copyTo(result);
             return;
         } catch (...) {
-            // GPU 失败回退 CPU
+            // GPU 失败回退 CPU，并累计失败数：连续失败 2 次后本进程禁用 GPU 路径
+            g_gpuFailCount.fetch_add(1, std::memory_order_relaxed);
         }
     }
     if (!mask.empty()) matchTemplate(a, b, result, TM_CCOEFF_NORMED, mask);
@@ -268,8 +329,8 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, co
         b = tmp.clone();
         toGrayIfNeeded(a);
         toGrayIfNeeded(b);
-        Canny(a, a, 50, 150);
-        Canny(b, b, 50, 150);
+        autoCanny(a, a);
+        autoCanny(b, b);
     } else {
         a = src;
         b = tmp;
@@ -312,12 +373,12 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         if (canny) {
             toGrayIfNeeded(srcSmall);
             toGrayIfNeeded(tmpSmall);
-            Canny(srcSmall, srcSmall, 50, 150);
-            Canny(tmpSmall, tmpSmall, 50, 150);
+            autoCanny(srcSmall, srcSmall);
+            autoCanny(tmpSmall, tmpSmall);
         }
 
         Mat coarse;
-        matchTemplateCore(srcSmall, tmpSmall, Mat(), coarse);
+        matchTemplateParallel(srcSmall, tmpSmall, coarse);
         double cMin = 0, cMax = 0;
         Point cMinLoc, cMaxLoc;
         minMaxLoc(coarse, &cMin, &cMax, &cMinLoc, &cMaxLoc);
@@ -395,7 +456,7 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
         resize(tmp, tmpSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
 
         Mat coarse;
-        matchTemplateCore(srcSmall, tmpSmall, Mat(), coarse);
+        matchTemplateParallel(srcSmall, tmpSmall, coarse);
 
         struct Candidate { Point loc; float score; };
         vector<Candidate> all;
@@ -456,22 +517,24 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
 }
 
 // 特征点匹配公共管线（方案 #3）：检测器无关的 KNN→RANSAC→投影→相关匹配流程。
-// 返回真实相似度分数（与像素匹配同量纲），失败返回 false
+// normType/ratio 可参数化（算法优化 #2）：SIFT 用 NORM_L2 + 更严 ratio 0.7，
+// 默认值保持 NORM_HAMMING/0.75（ORB/BRISK 行为不变）。返回真实相似度分数，失败返回 false
 static bool featureMatchPipeline(const Mat &srcGray, const Mat &tmpGray,
                                  const vector<KeyPoint> &tmpKps, const Mat &tmpDesc,
                                  const Ptr<Feature2D> &srcDetector,
-                                 double &outScore, Rect &outBox) {
+                                 double &outScore, Rect &outBox,
+                                 int normType = NORM_HAMMING, float ratio = 0.75f) {
     vector<KeyPoint> srcKps;
     Mat srcDesc;
     srcDetector->detectAndCompute(srcGray, noArray(), srcKps, srcDesc);
     if (srcKps.size() < 8 || tmpKps.size() < 8 || tmpDesc.empty()) return false;
 
-    BFMatcher matcher(NORM_HAMMING);
+    BFMatcher matcher(normType);
     vector<vector<DMatch>> knn;
     matcher.knnMatch(tmpDesc, srcDesc, knn, 2);
     vector<DMatch> good;
     for (const auto &m: knn) {
-        if (m.size() == 2 && m[0].distance < 0.75f * m[1].distance) good.push_back(m[0]);
+        if (m.size() == 2 && m[0].distance < ratio * m[1].distance) good.push_back(m[0]);
     }
     if (good.size() < 6) return false;
 
@@ -494,11 +557,18 @@ static bool featureMatchPipeline(const Mat &srcGray, const Mat &tmpGray,
     box &= Rect(0, 0, srcGray.cols, srcGray.rows);
     if (box.width < 8 || box.height < 8) return false;
 
-    // 模板按单应性投影到原图，与覆盖区域做一次相关匹配得到真实相似度
+    // 模板按单应性投影到原图，与覆盖区域做一次相关匹配得到真实相似度。
+    // 修复（审查#2）：原实现按全屏尺寸 warp 再只取 box 区域（1080p 全帧 warp 约 5~15ms）；
+    // 现改为把平移量直接并进单应性矩阵（H' = T(-box) · H），输出 box 大小，数学结果等价，
+    // warp 计算量从全屏降到 box 尺寸，特征档匹配明显提速
+    Mat T = Mat::eye(3, 3, CV_64F);
+    T.at<double>(0, 2) = -box.x;
+    T.at<double>(1, 2) = -box.y;
+    Mat H2 = T * H;
     Mat warped;
-    warpPerspective(tmpGray, warped, H, Size(srcGray.cols, srcGray.rows));
+    warpPerspective(tmpGray, warped, H2, box.size());
     Mat result;
-    matchTemplate(srcGray(box), warped(box), result, TM_CCOEFF_NORMED);
+    matchTemplate(srcGray(box), warped, result, TM_CCOEFF_NORMED);
     double minValue = 0, maxValue = 0;
     Point minLoc, maxLoc;
     minMaxLoc(result, &minValue, &maxValue, &minLoc, &maxLoc);
@@ -530,10 +600,12 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
 
     cvtColor(src, src, COLOR_BGR2GRAY);
 
-    static vector<KeyPoint> emptyKps;
-    static Mat emptyDesc;
-    vector<KeyPoint> &tmpKps = (entry && !entry->kps.empty()) ? entry->kps : emptyKps;
-    Mat &tmpDesc = (entry && !entry->desc.empty()) ? entry->desc : emptyDesc;
+    // 修复（审查#1）：缓存派生物用函数局部变量——原 static 变量会把第一个无缓存模板的
+    // 特征永久泄漏给后续所有无缓存模板（跨模板串数据），且无锁并行下有数据竞争
+    vector<KeyPoint> localKps;
+    Mat localDesc;
+    vector<KeyPoint> &tmpKps = (entry && !entry->kps.empty()) ? entry->kps : localKps;
+    Mat &tmpDesc = (entry && !entry->desc.empty()) ? entry->desc : localDesc;
 
     double bestScore = -1.0;
     Rect bestBox;
@@ -559,6 +631,20 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchFeature(JNIEnv *env, jcl
         brisk->detectAndCompute(tmp, noArray(), tk, td);
         double s; Rect box;
         if (featureMatchPipeline(src, tmp, tk, td, brisk, s, box) && s > bestScore) {
+            bestScore = s;
+            bestBox = box;
+        }
+    }
+
+    // 第三趟兜底（算法优化 #2）：ORB/BRISK 都不足时换 SIFT——尺度/旋转/光照不变性最强，
+    // 实测强缩放+旋转场景 ORB 0 匹配而 SIFT 仍有 11 个 RANSAC 内点。
+    // 慢于 ORB，但只在两趟失败后触发，常规路径零开销
+    if (bestScore < 0.6 && tmp.cols >= 24 && tmp.rows >= 24) {
+        Ptr<SIFT> sift = SIFT::create(1000);
+        vector<KeyPoint> tk; Mat td;
+        sift->detectAndCompute(tmp, noArray(), tk, td);
+        double s; Rect box;
+        if (featureMatchPipeline(src, tmp, tk, td, sift, s, box, NORM_L2, 0.7f) && s > bestScore) {
             bestScore = s;
             bestBox = box;
         }
@@ -609,12 +695,12 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchAllTemplate(JNIEnv *env,
     if (canny) {
         cvtColor(src, src, COLOR_BGR2GRAY);
         cvtColor(tmp, tmp, COLOR_BGR2GRAY);
-        Canny(src, src, 50, 150);
-        Canny(tmp, tmp, 50, 150);
+        autoCanny(src, src);
+        autoCanny(tmp, tmp);
     }
 
     Mat result;
-    matchTemplate(src, tmp, result, TM_CCOEFF_NORMED);
+    matchTemplateParallel(src, tmp, result);
 
     jmethodID listAdd = env->GetMethodID(listCls, "add", "(Ljava/lang/Object;)Z");
 

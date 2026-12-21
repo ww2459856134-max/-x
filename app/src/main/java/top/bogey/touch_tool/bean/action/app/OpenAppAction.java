@@ -168,6 +168,38 @@ public class OpenAppAction extends ExecuteAction {
             }
             intent.putExtras(params);
 
+            // 运行屏幕路由：任务级运行屏幕启用（目标屏为存活的虚拟屏）时，应用拉起到该屏
+            int targetDisplay = top.bogey.touch_tool.bean.save.setting.SettingSaver.TARGET_DISPLAY_ID.get();
+            boolean onVirtual = targetDisplay > 0
+                    && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+                    && top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.getSession(targetDisplay) != null;
+            if (onVirtual) {
+                // 纯应用启动（无自定义 action/URI/参数）：走仓库验证过的双通道（应用内 ActivityOptions 优先，失败回退 shell am start --display）
+                boolean plainLaunch = (actionString == null || actionString.isEmpty())
+                        && (uri.getValue() == null || uri.getValue().isEmpty())
+                        && params.isEmpty() && bundle.isEmpty()
+                        && packageName != null && !packageName.isEmpty();
+                if (plainLaunch) {
+                    String err = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                            .launchApp(context, targetDisplay, packageName);
+                    if (err == null) {
+                        executeNext(runnable, outPin);
+                        return;
+                    }
+                }
+                // 复杂 Intent（URI/参数/自定义 action）：保留完整语义，用 launchDisplayId 路由
+                try {
+                    android.app.ActivityOptions opts = android.app.ActivityOptions.makeBasic();
+                    opts.setLaunchDisplayId(targetDisplay);
+                    Bundle options = opts.toBundle();
+                    if (!bundle.isEmpty()) options.putAll(bundle);
+                    AppUtil.startActivity(context, intent, options);
+                    executeNext(runnable, outPin);
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+
             AppUtil.startActivity(context, intent, bundle);
         }
 

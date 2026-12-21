@@ -478,6 +478,25 @@ public class BlueprintView extends Fragment {
         if (menuItemFlingGain != null) {
             menuItemFlingGain.setTitle(flingGainMenuTitle());
         }
+        MenuItem menuItemRunScreen = popupMenu.getMenu().findItem(R.id.taskRunScreen);
+        MenuItem menuItemRunScreenDestroy = popupMenu.getMenu().findItem(R.id.taskRunScreenDestroy);
+        MenuItem menuItemRunScreenParams = popupMenu.getMenu().findItem(R.id.taskRunScreenParams);
+        if (menuItemRunScreen != null && menuItemRunScreenDestroy != null) {
+            Task rootTask = this.taskStack.peek();
+            while (rootTask.getParent() != null) {
+                rootTask = rootTask.getParent();
+            }
+            // 运行屏幕是任务级配置，只在顶层任务显示
+            menuItemRunScreen.setVisible(rootTask.getParent() == null);
+            menuItemRunScreen.setTitle(runScreenMenuTitle(rootTask));
+            if (menuItemRunScreenParams != null) {
+                // 参数项仅在虚拟屏模式显示，标题带当前参数摘要
+                menuItemRunScreenParams.setVisible(rootTask.getParent() == null && rootTask.getRunScreenMode() == 1);
+                menuItemRunScreenParams.setTitle(top.bogey.touch_tool.ui.custom.dialog.RunScreenPicker.paramsTitle(rootTask));
+            }
+            menuItemRunScreenDestroy.setVisible(rootTask.getParent() == null && rootTask.getRunScreenMode() == 1);
+            menuItemRunScreenDestroy.setChecked(rootTask.isRunScreenDestroyOnEnd());
+        }
         popupMenu.setOnMenuItemClickListener(new BlueprintView$$ExternalSyntheticLambda34(this));
         popupMenu.show();
     }
@@ -491,6 +510,21 @@ public class BlueprintView extends Fragment {
 
     private String flingGainMenuTitle() {
         return "惯性灵敏度：" + flingGainName(SettingSaver.BLUEPRINT_FLING_GAIN.get());
+    }
+
+    // ===== 运行屏幕（任务级虚拟屏）=====
+
+    private String runScreenMenuTitle(Task task) {
+        if (task.getRunScreenMode() == 0) return "运行屏幕：主屏";
+        String preset = task.getRunScreenPreset();
+        if (preset == null || preset.isEmpty()) return "运行屏幕：虚拟屏·跟随主屏";
+        return "运行屏幕：虚拟屏·" + preset;
+    }
+
+    private void showRunScreenPicker(MenuItem menuItem, Task task) {
+        // 已迁移至 RunScreenPicker（含自定义分辨率输入），两处入口共用
+        top.bogey.touch_tool.ui.custom.dialog.RunScreenPicker.show(requireContext(), task,
+                saved -> menuItem.setTitle(runScreenMenuTitle(task)));
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -537,6 +571,37 @@ public class BlueprintView extends Fragment {
         }
         if (itemId == R.id.taskStressTest) {
             runStressTest();
+            return true;
+        }
+        if (itemId == R.id.taskRunScreen) {
+            Task rootTask = this.taskStack.peek();
+            while (rootTask.getParent() != null) {
+                rootTask = rootTask.getParent();
+            }
+            // 运行屏幕配置弹窗（含自定义分辨率），与任务列表卡片共用同一组件
+            final Task runScreenTask = rootTask;
+            final MenuItem runScreenItem = menuItem;
+            top.bogey.touch_tool.ui.custom.dialog.RunScreenPicker.show(requireContext(), runScreenTask,
+                    saved -> runScreenItem.setTitle(runScreenMenuTitle(runScreenTask)));
+            return true;
+        }
+        if (itemId == R.id.taskRunScreenParams) {
+            Task rootTask = this.taskStack.peek();
+            while (rootTask.getParent() != null) {
+                rootTask = rootTask.getParent();
+            }
+            final Task paramsTask = rootTask;
+            top.bogey.touch_tool.ui.custom.dialog.RunScreenPicker.showParams(requireContext(), paramsTask);
+            return true;
+        }
+        if (itemId == R.id.taskRunScreenDestroy) {
+            Task rootTask = this.taskStack.peek();
+            while (rootTask.getParent() != null) {
+                rootTask = rootTask.getParent();
+            }
+            rootTask.setRunScreenDestroyOnEnd(!rootTask.isRunScreenDestroyOnEnd());
+            rootTask.saveAsync();
+            menuItem.setChecked(rootTask.isRunScreenDestroyOnEnd());
             return true;
         }
         if (itemId != R.id.taskTileCache) {

@@ -36,6 +36,12 @@
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium.Emphasized" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/runScreenButton"
+                    style="?attr/iconButton"
+                    android:contentDescription="虚拟屏配置"
+                    app:icon="@drawable/icon_virtual_display" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/editButton"
                     style="?attr/iconButton"
                     app:icon="@drawable/icon_edit" />

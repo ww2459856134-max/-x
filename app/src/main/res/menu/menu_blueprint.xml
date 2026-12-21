@@ -24,6 +24,19 @@
         android:title="@string/task_capture" />
 
     <item
+        android:id="@+id/taskRunScreen"
+        android:title="运行屏幕：主屏" />
+
+    <item
+        android:id="@+id/taskRunScreenParams"
+        android:title="运行屏幕：参数…" />
+
+    <item
+        android:id="@+id/taskRunScreenDestroy"
+        android:checkable="true"
+        android:title="运行屏幕：结束销毁" />
+
+    <item
         android:id="@+id/taskFailScreenshot"
         android:checkable="true"
         android:title="@string/task_fail_screenshot" />

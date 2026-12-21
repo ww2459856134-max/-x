@@ -130,15 +130,21 @@ public class NormalActionCard extends ActionCard {
     public void refreshPinsExpand() {
         super.refreshPinsExpand();
         refreshRestoreButton();
+        // 针脚编辑/展开刷新时重算下次执行时间，避免显示过期排期
+        initNextTime();
     }
 
     // 「定时执行」卡片专属：显示下次执行时间，排期一目了然
     private void initNextTime() {
         if (action instanceof TimeStartAction timeStartAction && timeStartAction.isEnable()) {
-            long next = timeStartAction.getNextStartTime(System.currentTimeMillis());
+            // 传 task：多时间点支持 {变量} 插值，插值结果依赖任务变量
+            long next = timeStartAction.getNextStartTime(System.currentTimeMillis(), task);
             if (next > 0) {
                 binding.nextTimeText.setText(getContext().getString(R.string.time_start_action_next, AppUtil.formatDateTime(getContext(), next, false, true)));
                 binding.nextTimeText.setVisibility(VISIBLE);
+            } else {
+                // 过期（固定日期已过且无间隔）或过滤后无可用日期：隐藏而不是留旧值
+                binding.nextTimeText.setVisibility(GONE);
             }
         }
     }

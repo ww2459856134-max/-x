@@ -21,6 +21,42 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// 共存包模式：local.properties 设 tt.idSuffix=.coexist 时启用（包名/应用名/versionName 均带标记）
+val coexistSuffix: String = (localProps.getProperty("tt.idSuffix") ?: "").takeIf { it.startsWith(".") } ?: ""
+
+// 单任务 APK 模式：local.properties 设 tt.singleTask=true 时启用。
+// 内嵌任务资产位于 assets/single_task/（task.txt 分享码、id.txt 任务ID、name.txt 应用名），
+// 启动入口切换为 SingleTaskActivity：点击图标直接运行任务，包名固定 top.bogey.touch_tool.task
+val singleTask: Boolean = (localProps.getProperty("tt.singleTask") ?: "false").toBoolean()
+val singleTaskName: String = if (singleTask) {
+    val nameFile = file("src/main/assets/single_task/name.txt")
+    nameFile.takeIf { it.exists() }?.readText()?.trim().takeUnless { it.isNullOrEmpty() } ?: "单任务"
+} else ""
+
+// 单任务模式需要把 LAUNCHER 入口从 MainActivity 换成 SingleTaskActivity，
+// 通过配置期生成衍生 manifest 实现（原 manifest 不动，普通构建不受影响）
+fun generateSingleTaskManifest(): File {
+    val src = file("src/main/AndroidManifest.xml").readText()
+    val withoutLauncher = src.replace(Regex("[ \\t]*<category android:name=\"android.intent.category.LAUNCHER\" */>\\s*"), "")
+    val launcher = """
+            <activity
+                android:name=".ui.SingleTaskActivity"
+                android:exported="true"
+                android:label="@string/app_name"
+                android:theme="@style/Theme.TouchTool.DayNight">
+                <intent-filter>
+                    <action android:name="android.intent.action.MAIN" />
+                    <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+            </activity>
+    """.trimIndent()
+    val out = withoutLauncher.replace("</application>", "$launcher\n    </application>")
+    val generated = File(projectDir, "build/generated/single-task-manifest.xml")
+    generated.parentFile.mkdirs()
+    generated.writeText(out)
+    return generated
+}
+
 configure<ApplicationExtension> {
     namespace = "top.bogey.touch_tool"
     compileSdk = common.versions.targetSdk.get().toInt()
@@ -28,7 +64,7 @@ configure<ApplicationExtension> {
     buildToolsVersion = common.versions.buildToolsVersion.get()
 
     defaultConfig {
-        applicationId = "top.bogey.touch_tool.x"
+        applicationId = if (singleTask) "top.bogey.touch_tool.task" else "top.bogey.touch_tool.x$coexistSuffix"
         minSdk = common.versions.minSdk.get().toInt()
         targetSdk = common.versions.targetSdk.get().toInt()
         // 版本号自动化：
@@ -38,7 +74,7 @@ configure<ApplicationExtension> {
         //   注意：*10 后到 2099 年仍在上限 2100000000 之内。
         versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")).toInt() * 10 +
                 ((localProps.getProperty("tt.buildNo") ?: "0").toIntOrNull()?.coerceIn(0, 9) ?: 0)
-        versionName = now
+        versionName = now + (if (singleTask) "-task" else if (coexistSuffix.isNotEmpty()) "-coexist" else "")
 
         @Suppress("UnstableApiUsage")
         externalNativeBuild {
@@ -50,6 +86,14 @@ configure<ApplicationExtension> {
 
         ndk {
             abiFilters.add("arm64-v8a")
+        }
+    }
+
+    // 单任务模式：入口 manifest 换成生成的单任务版（LAUNCHER 指向 SingleTaskActivity）
+    if (singleTask) {
+        sourceSets.getByName("main") {
+            @Suppress("UnstableApiUsage")
+            manifest.srcFile(generateSingleTaskManifest())
         }
     }
 
@@ -77,7 +121,11 @@ configure<ApplicationExtension> {
 
         release {
             isMinifyEnabled = false
-            resValue("string", "app_name", "点击助手X")
+            resValue("string", "app_name", when {
+                singleTask -> singleTaskName
+                coexistSuffix.isNotEmpty() -> "点击助手X·共存"
+                else -> "点击助手X"
+            })
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (rootProject.file("tt-release.keystore").exists()) {
                 signingConfig = signingConfigs.getByName("localRelease")
@@ -111,7 +159,7 @@ tasks.withType<PackageAndroidArtifact>().configureEach {
             val dir = outputDirectory.get().asFile
             val apk = dir.listFiles()?.firstOrNull { it.extension == "apk" } ?: return@doLast
 
-            val target = File(dir, "点击助手_${now}.APK")
+            val target = File(dir, (if (singleTask) singleTaskName else "点击助手") + "_${now}.APK")
             apk.copyTo(target, true)
         }
     }

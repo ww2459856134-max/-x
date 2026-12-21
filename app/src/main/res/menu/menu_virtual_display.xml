@@ -40,6 +40,17 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_back_diag"
+        android:title="切回主屏诊断"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_talkback"
+        android:checkable="true"
+        android:title="微信读屏兼容（TalkBack 陪跑）"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_crash_diag"
         android:title="崩溃诊断"
         app:showAsAction="never" />

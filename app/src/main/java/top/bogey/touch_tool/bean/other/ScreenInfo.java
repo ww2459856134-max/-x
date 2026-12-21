@@ -15,7 +15,10 @@ public class ScreenInfo {
     private final List<NodeInfo> rootNodes;
 
     public ScreenInfo(MainAccessibilityService service) {
-        screenShot = service.tryGetScreenShot();
+        // 编辑器选图专用：走 ForEdit 路径（目标副屏无画面时回退主屏）。
+        // 之前用 tryGetScreenShot（任务执行的严格策略：副屏无画面返回 null 不回退），
+        // 主副屏识别来回切换后若目标屏残留/无帧，选图弹窗会直接空白或拿到错屏画面
+        screenShot = service.tryGetScreenShotForEdit();
         rootNodes = NodeInfo.getWindows();
     }
 

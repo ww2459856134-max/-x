@@ -90,6 +90,8 @@ public class TaskRunnable implements Runnable {
                 LogSaver.getInstance().clearLog(task.getId());
             }
 
+            setupRunScreen();
+
             task.execute(this, startAction, result -> {
                 if (result) listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onStart(this));
             });
@@ -118,8 +120,174 @@ public class TaskRunnable implements Runnable {
             e.printStackTrace();
         } finally {
             interrupt = true;
+            teardownRunScreen();
             listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onFinish(this));
         }
+    }
+
+    // ===== 运行屏幕（任务级虚拟屏）=====
+
+    /** 本次运行创建的虚拟屏编号，0 表示未启用运行屏幕 */
+    private int ownedDisplayId = 0;
+    /** 运行前的全局目标屏，任务结束时恢复 */
+    private int prevTargetDisplay = 0;
+    /** 运行前主屏前台应用包名，用于结束后切回 */
+    private String mainFocusPkgBeforeRun = null;
+
+    /**
+     * 任务级运行屏幕：任务配置为虚拟屏运行时，启动前自动建屏并把
+     * 识图/点击/控件的目标屏切到该屏；结束（finally）时恢复并按配置销毁。
+     * 建屏失败（Shizuku 不可用、达到 3 屏上限等）回退主屏并记日志，不中断任务。
+     */
+    private void setupRunScreen() {
+        if (task.getRunScreenMode() != 1) return;
+        // 已有存活的运行屏（父任务/并行分支先建）：直接复用，不重复建屏
+        int current = SettingSaver.TARGET_DISPLAY_ID.get();
+        if (current > 0 && top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.getSession(current) != null) {
+            return;
+        }
+        try {
+            String preset = task.getRunScreenPreset();
+            if (preset == null || preset.isEmpty()) {
+                preset = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                        .nativePreset(top.bogey.touch_tool.MainApplication.getInstance());
+            }
+            // 任务级刷新率/帧率参数（0=默认值）
+            int displayId = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.createDisplay(
+                    preset, task.getRunScreenRefreshHz(), task.getRunScreenFrameRate());
+            ownedDisplayId = displayId;
+            prevTargetDisplay = current;
+            // 屏幕归本任务管：取消系统自动关闭，结束与否由任务配置决定
+            top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.cancelAutoClose(displayId);
+            SettingSaver.TARGET_DISPLAY_ID.set(displayId);
+            addLog("运行屏幕：虚拟屏 #" + displayId + " 已创建（" + preset
+                    + (task.getRunScreenRefreshHz() > 0 ? "，" + task.getRunScreenRefreshHz() + "Hz" : "")
+                    + (task.getRunScreenFrameRate() > 0 ? "，" + task.getRunScreenFrameRate() + "fps" : "")
+                    + "），本任务识图/点击路由至该屏");
+            // 运行前记录主屏前台应用（结束后按全局开关切回）；识别到本应用自己则忽略
+            mainFocusPkgBeforeRun = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.mainFrontPackage();
+            if (mainFocusPkgBeforeRun != null
+                    && mainFocusPkgBeforeRun.equals(top.bogey.touch_tool.MainApplication.getInstance().getPackageName())) {
+                mainFocusPkgBeforeRun = null;
+            }
+            addLog("运行屏幕：主屏前台应用 = " + (mainFocusPkgBeforeRun != null ? mainFocusPkgBeforeRun : "未识别（桌面/系统界面/本应用）"));
+            // 全局开关：运行屏幕悬浮窗预览（需主线程）
+            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_RUN_FLOAT_WINDOW.get()) {
+                android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+                ui.post(() -> {
+                    try {
+                        boolean ok = top.bogey.touch_tool.service.display.VirtualFloatController.show(displayId);
+                        if (!ok) addLog("运行屏幕：悬浮窗显示失败");
+                    } catch (Exception fe) {
+                        addLog("运行屏幕：悬浮窗异常 " + fe.getMessage());
+                    }
+                });
+            }
+            // 建屏后自动拉起配置的应用到该屏（失败只记日志，不中断任务）
+            String launchPkg = task.getRunScreenLaunchPkg();
+            if (launchPkg != null && !launchPkg.isEmpty()) {
+                String err = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                        .launchApp(top.bogey.touch_tool.MainApplication.getInstance(), displayId, launchPkg);
+                if (err == null) {
+                    addLog("运行屏幕：已启动应用 " + launchPkg + " → 虚拟屏 #" + displayId);
+                } else {
+                    addLog("运行屏幕：应用启动失败（" + launchPkg + "）：" + err);
+                }
+            }
+        } catch (Exception e) {
+            ownedDisplayId = 0;
+            addLog("运行屏幕创建失败，任务回退主屏：" + e.getMessage());
+        }
+    }
+
+    private void teardownRunScreen() {
+        if (ownedDisplayId <= 0) return;
+        // 先取副屏会话的应用包名（必须在 closeDisplay 之前，注销后 session 就没了）。
+        // 切回目标优先级：副屏正在跑的应用（搬回主屏继续用）> 运行前主屏前台。
+        String vpPkg = null;
+        try {
+            top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.Session session =
+                    top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.getSession(ownedDisplayId);
+            if (session != null && session.packageName != null && !session.packageName.isEmpty()) {
+                vpPkg = session.packageName;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            SettingSaver.TARGET_DISPLAY_ID.set(prevTargetDisplay);
+            // 关键顺序：注销虚拟屏会杀掉其上所有 task，副屏应用必须在注销"前"搬回主屏
+            boolean vpMoved = false;
+            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_RUN_BACK_TO_MAIN_APP.get() && vpPkg != null) {
+                String err = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.moveTaskToMain(vpPkg);
+                if (err == null) {
+                    vpMoved = true;
+                    top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                            .logImportant("运行屏幕：已切回主屏应用 " + vpPkg + "（来源：副屏应用，注销前搬回）");
+                } else {
+                    top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                            .logImportant("运行屏幕：副屏应用搬回未成功（" + err + "），注销后尝试重开");
+                }
+            }
+            // 结束是否注销：只看全局开关（任务级旧配置不再生效）
+            boolean destroy = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_RUN_DESTROY_ON_END.get();
+            if (destroy) {
+                top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.closeDisplay(ownedDisplayId);
+            } else {
+                // 不销毁：恢复系统自动关闭策略（回驻）
+                top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.scheduleAutoClose(ownedDisplayId);
+            }
+            // 悬浮窗跟随任务收尾：任务结束自动收起（注销后屏没了，留着只会黑屏卡帧）
+            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_RUN_FLOAT_WINDOW.get()) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    try {
+                        top.bogey.touch_tool.service.MainAccessibilityService svc =
+                                top.bogey.touch_tool.MainApplication.getInstance().getService();
+                        if (svc != null) svc.hideVirtualFloat();
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+            // 副屏应用没搬成（无 task/被杀）或没有副屏应用：注销后延迟重开/启动目标应用
+            if (!vpMoved && top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_RUN_BACK_TO_MAIN_APP.get()
+                    && (vpPkg != null || mainFocusPkgBeforeRun != null)) {
+                final String pkg = (vpPkg != null) ? vpPkg : mainFocusPkgBeforeRun;
+                final String source = (vpPkg != null) ? "副屏应用重开" : "运行前前台";
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(800);
+                    } catch (InterruptedException ignored) {
+                    }
+                    String err = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.backToMainApp(pkg);
+                    if (err == null) {
+                        top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                                .logImportant("运行屏幕：已切回主屏应用 " + pkg + "（来源：" + source + "）");
+                        return;
+                    }
+                    try {
+                        android.content.Context ctx = top.bogey.touch_tool.MainApplication.getInstance();
+                        android.content.Intent intent = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+                        if (intent != null) {
+                            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                            ctx.startActivity(intent);
+                            top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                                    .logImportant("运行屏幕：shell 切回失败（" + err + "），已用应用内启动切回 " + pkg);
+                            return;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                            .logImportant("运行屏幕：切回主屏应用未执行（" + err + "）");
+                }, "back-to-main-app").start();
+            } else if (vpMoved || vpPkg != null || mainFocusPkgBeforeRun == null) {
+                if (vpPkg == null && mainFocusPkgBeforeRun == null) {
+                    top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager
+                            .logImportant("运行屏幕：未识别到切回目标（无副屏应用、无运行前前台），跳过切回");
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        ownedDisplayId = 0;
+        mainFocusPkgBeforeRun = null;
     }
 
     /**

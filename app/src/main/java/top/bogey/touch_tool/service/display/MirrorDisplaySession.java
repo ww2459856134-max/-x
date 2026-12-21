@@ -186,6 +186,19 @@ public class MirrorDisplaySession {
     }
     /** 预览帧率上限，默认 12fps（ImageReader 路径每帧要拷一份 Bitmap）。 */
     private int maxFps = 30;
+
+    /** 任务级自定义建屏刷新率（Hz，0=默认取主屏 supportedModes 最高值），start 前设置。 */
+    private volatile float requestedRefreshHz = 0f;
+    /** 任务级自定义帧率（fps，0=默认 120 合成提示），start 前设置。 */
+    private volatile float requestedFrameRate = 0f;
+
+    public void setRequestedRefreshHz(float hz) {
+        this.requestedRefreshHz = hz;
+    }
+
+    public void setRequestedFrameRate(float fps) {
+        this.requestedFrameRate = fps;
+    }
     /** 是否用 HardwareBuffer 零拷贝出帧（API 29+）。 */
     private boolean hardwareBuffers = false;
     private Surface surface;
@@ -720,9 +733,10 @@ public class MirrorDisplaySession {
             }
             Surface surface = imageReader.getSurface();
             readerSurface = surface;
-            // #5：提示 SurfaceFlinger 按 120Hz 合成这块屏，避免被划进 60Hz 合成组
+            // #5：提示 SurfaceFlinger 合成帧率，避免被划进 60Hz 合成组；任务级配置优先
+            float frameRate = requestedFrameRate > 0 ? requestedFrameRate : 120.0f;
             try {
-                surface.setFrameRate(120.0f, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                surface.setFrameRate(frameRate, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
             } catch (Throwable ignored) {
             }
             callbackThread = new HandlerThread("vd-frames");
@@ -750,7 +764,8 @@ public class MirrorDisplaySession {
             int flags = baseFlags();
             if (android.os.Build.VERSION.SDK_INT >= 34) flags |= FLAG_OWN_FOCUS;
 
-            displayId = ((ShizukuSuperUser) superUser).createVirtualDisplay(width, height, dpi, flags, surface, mainMaxRefreshRate());
+            displayId = ((ShizukuSuperUser) superUser).createVirtualDisplay(width, height, dpi, flags, surface,
+                    requestedRefreshHz >= 60f ? requestedRefreshHz : mainMaxRefreshRate());
             if (displayId <= 0) {
                 String reason = ((ShizukuSuperUser) superUser).getLastVirtualDisplayError();
                 releaseQuietly();

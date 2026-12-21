@@ -286,6 +286,7 @@ public class SelectActionItemRecyclerViewAdapter extends RecyclerView.Adapter<Se
                 Object object = data.get(index);
                 if (object instanceof Task task) {
                     Task copy = task.newCopy();
+                    if (copy == null) return;
                     copy.setTitle(context.getString(R.string.copy_title, task.getTitle()));
                     dialog.setCopyObject(copy);
                 }

@@ -13,12 +13,16 @@ import android.graphics.RectF;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.text.Editable;
+import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.Toast;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
@@ -382,9 +386,9 @@ public final class PinActionDispatcher {
                 break;
             case 6:
                 Action actionNewCopy = action.newCopy();
+                if (actionNewCopy == null) return;
                 actionNewCopy.setUid(UUID.randomUUID().toString());
                 BlueprintScene blueprintScene = this.scene;
-                Intrinsics.checkNotNull(actionNewCopy);
                 blueprintScene.addAction(actionNewCopy, true);
                 break;
             case 7:
@@ -1319,27 +1323,55 @@ public final class PinActionDispatcher {
     }
 
     final void showPeriodicPicker(Context context, Task task, CardNode card, Pin pin, PinPeriodic periodic) {
-        MainActivity mainActivity = context instanceof MainActivity ? (MainActivity) context : null;
-        if (mainActivity == null) {
-            MainActivity activity = MainApplication.getInstance().getActivity();
-            if (activity == null) {
-                return;
-            } else {
-                mainActivity = activity;
+        long value = periodic.getValue();
+        long[] factors = {1000L, 60L * 1000, 60L * 60 * 1000, 24L * 60 * 60 * 1000};
+
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = (int) DisplayUtil.dp2px(context, 20);
+        box.setPadding(pad, (int) DisplayUtil.dp2px(context, 8), pad, 0);
+
+        EditText input = new EditText(context);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        box.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Spinner unit = new Spinner(context);
+        ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(context, R.array.periodic_units, android.R.layout.simple_spinner_item);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        unit.setAdapter(adapter);
+        box.addView(unit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 预选单位与数值：从大到小找能整除的最近单位，存量毫秒值自动换算（如 300000 → 5 分钟）；0 显示为空
+        if (value > 0) {
+            int unitIndex = 0;
+            for (int i = factors.length - 1; i >= 0; i--) {
+                if (value % factors[i] == 0) {
+                    unitIndex = i;
+                    input.setText(String.valueOf(value / factors[i]));
+                    break;
+                }
             }
+            unit.setSelection(unitIndex);
         }
-        MaterialTimePicker.Builder timeFormat = new MaterialTimePicker.Builder().setInputMode(0).setTimeFormat(1);
-        TimeUnit timeUnit = TimeUnit.MILLISECONDS;
-        Long value = periodic.getValue();
-        Intrinsics.checkNotNullExpressionValue(value, "getValue(...)");
-        MaterialTimePicker.Builder hour = timeFormat.setHour((int) (timeUnit.toHours(value.longValue()) % ((long) 24)));
-        TimeUnit timeUnit2 = TimeUnit.MILLISECONDS;
-        Long value2 = periodic.getValue();
-        Intrinsics.checkNotNullExpressionValue(value2, "getValue(...)");
-        MaterialTimePicker materialTimePickerBuild = hour.setMinute((int) timeUnit2.toMinutes(value2.longValue())).setTitleText(R.string.time_start_action_tips).build();
-        Intrinsics.checkNotNullExpressionValue(materialTimePickerBuild, "build(...)");
-        materialTimePickerBuild.addOnPositiveButtonClickListener(new PinActionDispatcher$$ExternalSyntheticLambda29(periodic, materialTimePickerBuild, pin, task, this, card));
-        materialTimePickerBuild.show(mainActivity.getSupportFragmentManager(), (String) null);
+
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.periodic_picker_title)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, (DialogInterface.OnClickListener) null)
+                .setPositiveButton(R.string.enter, (DialogInterface.OnClickListener) (dialog, which) -> {
+                    long number;
+                    try {
+                        number = Long.parseLong(input.getText().toString().trim());
+                    } catch (Exception e) {
+                        number = 0;
+                    }
+                    long factor = factors[unit.getSelectedItemPosition()];
+                    periodic.setValue(number * factor);
+                    pin.notifyValueUpdated(task);
+                    onRefreshCard.invoke(card.actionId);
+                })
+                .show();
     }
 
     /* JADX INFO: Access modifiers changed from: private */

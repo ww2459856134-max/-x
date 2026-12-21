@@ -64,6 +64,31 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
     @SerializedName("flag")
     private int flag = 0;
 
+    // 运行屏幕：0=主屏，1=虚拟屏。任务启动时自动建屏，识图/点击/控件全部路由到该屏，
+    // 结束时按 runScreenDestroyOnEnd 决定销毁或回驻自动关闭
+    @SerializedName("runScreenMode")
+    private int runScreenMode = 0;
+
+    // 虚拟屏建屏参数，格式 "宽x高/dpi"，空串表示跟随主屏原生参数
+    @SerializedName("runScreenPreset")
+    private String runScreenPreset = "";
+
+    // 任务结束后是否销毁本次运行创建的虚拟屏
+    @SerializedName("runScreenDestroyOnEnd")
+    private boolean runScreenDestroyOnEnd = true;
+
+    // 虚拟屏刷新率（Hz，0=跟随主屏最高值）：建屏时作为请求刷新率传给系统
+    @SerializedName("runScreenRefreshHz")
+    private int runScreenRefreshHz = 0;
+
+    // 虚拟屏合成帧率（fps，0=默认 120 提示值）：Surface.setFrameRate 合成提示
+    @SerializedName("runScreenFrameRate")
+    private int runScreenFrameRate = 0;
+
+    // 建屏后自动启动的应用包名（空=不启动），拉起到本次创建的虚拟屏
+    @SerializedName("runScreenLaunchPkg")
+    private String runScreenLaunchPkg = "";
+
     // 存档结构版本：老数据没有这个字段，读出为 0；新建/迁移后写当前版本。
     // 改字段类型、改字段语义、拆分字段时，靠它触发 TaskMigrator 的迁移链，
     // 单纯改字段名不需要加版本——@SerializedName 已经把 JSON key 绑死了。
@@ -411,6 +436,14 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
     @Override
     public Task copy() {
         Task copy = GsonUtil.copy(this, Task.class);
+        if (copy == null) {
+            // TaskDeserialize 对个别存档解析失败会静默返回 null，降级为按运行时类直接反序列化
+            try {
+                copy = GsonUtil.gson.fromJson(GsonUtil.toJson(this), this.getClass());
+            } catch (Exception ignored) {
+            }
+        }
+        if (copy == null) return null;
         copy.parent = parent;
         copy.taskManager.setParent(copy);
         copy.variableManager.setParent(copy);
@@ -420,6 +453,7 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
     @Override
     public Task newCopy() {
         Task copy = copy();
+        if (copy == null) return null;
         copy.setId(UUID.randomUUID().toString());
         copy.parent = null;
         copy.actionManager.newCopy();
@@ -432,16 +466,22 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
         Task task = this;
         Action action = startAction;
         if (!(startAction instanceof InnerStartAction)) {
-            task = copy();
-            action = task.getAction(startAction.getId());
+            Task copy = copy();
+            // 副本解析丢卡（反序列化异常）时降级用原任务执行，避免 NPE
+            Action copied = copy != null ? copy.getAction(startAction.getId()) : null;
+            if (copy != null && copied != null) {
+                task = copy;
+                action = copied;
+            }
         }
         runnable.pushStack(task, action);
         callback.onResult(true);
-        action.execute(runnable, null);
+        if (action != null) action.execute(runnable, null);
     }
 
     public void execute(TaskRunnable runnable, ExecuteTaskAction startAction, Pin pin, Map<String, PinObject> params) {
         Task copy = copy();
+        if (copy == null) copy = this;
         boolean flag = false;
         for (Action action : copy.getActions(CustomStartAction.class)) {
             ((CustomStartAction) action).setParams(params);
@@ -507,6 +547,54 @@ public class Task extends Identity implements IActionManager, ITaskManager, IVar
 
     public boolean hasFlag(int flag) {
         return (this.flag & flag) != 0;
+    }
+
+    public int getRunScreenMode() {
+        return runScreenMode;
+    }
+
+    public void setRunScreenMode(int mode) {
+        this.runScreenMode = mode;
+    }
+
+    public String getRunScreenPreset() {
+        return runScreenPreset;
+    }
+
+    public void setRunScreenPreset(String preset) {
+        this.runScreenPreset = preset;
+    }
+
+    public boolean isRunScreenDestroyOnEnd() {
+        return runScreenDestroyOnEnd;
+    }
+
+    public void setRunScreenDestroyOnEnd(boolean destroyOnEnd) {
+        this.runScreenDestroyOnEnd = destroyOnEnd;
+    }
+
+    public int getRunScreenRefreshHz() {
+        return runScreenRefreshHz;
+    }
+
+    public void setRunScreenRefreshHz(int hz) {
+        this.runScreenRefreshHz = hz;
+    }
+
+    public int getRunScreenFrameRate() {
+        return runScreenFrameRate;
+    }
+
+    public void setRunScreenFrameRate(int fps) {
+        this.runScreenFrameRate = fps;
+    }
+
+    public String getRunScreenLaunchPkg() {
+        return runScreenLaunchPkg;
+    }
+
+    public void setRunScreenLaunchPkg(String pkg) {
+        this.runScreenLaunchPkg = pkg == null ? "" : pkg.trim();
     }
 
     public static class TaskDeserialize implements JsonDeserializer<Task> {

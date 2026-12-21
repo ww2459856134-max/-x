@@ -61,6 +61,10 @@ public final class ActionTrialRunner {
 
     static void doRun(Context context, Task task, Action action) {
         Task taskCopy = task.copy();
+        if (taskCopy == null) {
+            Toast.makeText(context, R.string.action_preview_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
         Action actionCopy = taskCopy.getAction(action.getId());
         if (!(actionCopy instanceof ExecuteAction)) {
             Toast.makeText(context, R.string.action_preview_failed, Toast.LENGTH_SHORT).show();

@@ -70,6 +70,10 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 showRunLog();
             } else if (id == R.id.action_refresh_diag) {
                 showRefreshDiag();
+            } else if (id == R.id.action_back_diag) {
+                showBackDiag();
+            } else if (id == R.id.action_talkback) {
+                toggleTalkback(item);
             } else if (id == R.id.action_restart_service) {
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                         .setTitle("重启用户服务")
@@ -101,6 +105,13 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         // 进入页面同步勾选态
         toolBar.getMenu().findItem(R.id.action_close_stop_apps)
                 .setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_CLOSE_STOP_APPS.get());
+        // 读屏兼容勾选态：异步探测（走 shell）
+        ShizukuVirtualDisplayManager.async(this, (on, error) -> {
+            if (error == null && Boolean.TRUE.equals(on)) {
+                android.view.MenuItem mi = toolBar.getMenu().findItem(R.id.action_talkback);
+                if (mi != null) mi.setChecked(true);
+            }
+        }, ShizukuVirtualDisplayManager::isTalkBackCompanionOn);
 
         sessionBox = findViewById(R.id.sessionBox);
         txtQuota = findViewById(R.id.txtQuota);
@@ -583,6 +594,87 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                     })
                     .show();
         }, ShizukuVirtualDisplayManager::buildRefreshRateReport);
+    }
+
+    /** 微信读屏兼容开关：系统读屏（TalkBack）与自家服务同挂无障碍列表，绕开 8.0.81 空白节点打击。 */
+    private void toggleTalkback(android.view.MenuItem item) {
+        boolean turningOn = !item.isChecked();
+        toast(turningOn ? "正在开启读屏兼容…" : "正在恢复原设置…");
+        ShizukuVirtualDisplayManager.async(this, (result, error) -> {
+            if (error != null) {
+                toast("操作失败：" + error);
+                item.setChecked(false);
+                return;
+            }
+            if (turningOn) {
+                if ("already".equals(result)) {
+                    item.setChecked(true);
+                    toast("系统读屏已在服务列表中，无需重复开启");
+                    return;
+                }
+                if (result == null) {
+                    item.setChecked(true);
+                    toast("已开启：系统读屏陪跑中，无障碍服务将自动重连（微信页面控件应可拾取）\n"
+                            + "注意：TalkBack 可能朗读/高亮焦点，可在系统设置里把读屏音量调 0");
+                    return;
+                }
+                toast(result);
+                item.setChecked(false);
+            } else {
+                item.setChecked(false);
+                toast(result == null ? "已恢复原无障碍服务列表" : String.valueOf(result));
+            }
+        }, turningOn ? ShizukuVirtualDisplayManager::enableTalkBackCompanion : ShizukuVirtualDisplayManager::disableTalkBackCompanion);
+    }
+
+    /** 切回主屏诊断：看前台识别/启动入口解析是否正常，可一键试拉起。 */
+    private void showBackDiag() {
+        toast("正在读取前台焦点…");
+        ShizukuVirtualDisplayManager.async(this, (text, error) -> {
+            if (error != null) {
+                toast("诊断失败：" + error);
+                return;
+            }
+            android.widget.TextView view = new android.widget.TextView(this);
+            view.setText(text);
+            view.setTextIsSelectable(true);
+            view.setTextSize(11);
+            view.setPadding(48, 32, 48, 32);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(view);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("切回主屏诊断")
+                    .setView(scroll)
+                    .setPositiveButton("试切副屏应用回主屏", (d, w) -> {
+                        toast("正在搬回…");
+                        new Thread(() -> {
+                            // 与任务结束 teardown 同逻辑：副屏会话应用优先
+                            String pkg = null;
+                            for (ShizukuVirtualDisplayManager.Session s : ShizukuVirtualDisplayManager.listSessions()) {
+                                if (s.packageName != null && !s.packageName.isEmpty()) {
+                                    pkg = s.packageName;
+                                    break;
+                                }
+                            }
+                            if (pkg == null) pkg = ShizukuVirtualDisplayManager.mainFrontPackage();
+                            final String target = pkg;
+                            if (target == null) {
+                                runOnUiThread(() -> toast("无切回目标（无副屏会话、前台未识别）"));
+                                return;
+                            }
+                            String err = ShizukuVirtualDisplayManager.backToMainApp(target);
+                            runOnUiThread(() -> toast(err == null
+                                    ? "已切回 " + target + "（请确认应用是否已回主屏）"
+                                    : "切回失败：" + err));
+                        }, "vd-back-test").start();
+                    })
+                    .setNegativeButton("复制", (d, w) -> {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("vd-back-diag", text));
+                        toast("已复制诊断内容");
+                    })
+                    .show();
+        }, ShizukuVirtualDisplayManager::buildBackToMainReport);
     }
 
     /** 崩溃诊断：读系统 dropbox，判定进程是崩溃/ANR/低内存被杀，还是别的。 */

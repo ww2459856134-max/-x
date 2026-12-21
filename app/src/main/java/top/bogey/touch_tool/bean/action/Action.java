@@ -239,22 +239,40 @@ public abstract class Action extends Identity implements PinListener {
 
     @Override
     public Action copy() {
-        return GsonUtil.copy(this, Action.class);
+        Action copy = GsonUtil.copy(this, Action.class);
+        if (copy == null) {
+            // ActionDeserializer 解析失败会静默返回 null，降级为按运行时类直接反序列化
+            try {
+                copy = GsonUtil.gson.fromJson(GsonUtil.toJson(this), this.getClass());
+            } catch (Exception ignored) {
+            }
+        }
+        return copy;
     }
 
     @Override
     public Action newCopy() {
         Action copy = copy();
-        copy.setId(UUID.randomUUID().toString());
-        copy.setLocked(false);
-        copy.getPins().forEach(pin -> {
+        if (copy == null) {
+            // ActionDeserializer 对个别存档解析失败会静默返回 null（吞异常），
+            // 降级为按运行时类直接反序列化，绕过 Action 分发器
+            try {
+                copy = GsonUtil.gson.fromJson(GsonUtil.toJson(this), this.getClass());
+            } catch (Exception ignored) {
+            }
+        }
+        if (copy == null) return null;
+        Action result = copy;
+        result.setId(UUID.randomUUID().toString());
+        result.setLocked(false);
+        result.getPins().forEach(pin -> {
             pin.setId(UUID.randomUUID().toString());
-            pin.setOwnerId(copy.getId());
+            pin.setOwnerId(result.getId());
             pin.getLinks().clear();
         });
 
-        copy.pos.offset(1, 1);
-        return copy;
+        result.pos.offset(1, 1);
+        return result;
     }
 
     @Override
@@ -325,7 +343,9 @@ public abstract class Action extends Identity implements PinListener {
             RunResultSaver.getInstance().record(action, status, System.currentTimeMillis() - runStartTime, taskId, shot);
         } catch (Exception e) {
             String shot = RunResultSaver.getInstance().saveFailureScreenshot(taskId);
-            RunResultSaver.getInstance().record(action, 2, System.currentTimeMillis() - runStartTime, taskId, shot);
+            String reason = e.getClass().getSimpleName()
+                    + (e.getMessage() != null && !e.getMessage().isEmpty() ? ": " + e.getMessage() : "");
+            RunResultSaver.getInstance().record(action, 2, System.currentTimeMillis() - runStartTime, taskId, shot, reason);
             throw e;
         }
     }
@@ -616,6 +636,9 @@ public abstract class Action extends Identity implements PinListener {
     }
 
     public static class ActionDeserializer implements JsonDeserializer<Action> {
+        // 最近一次反序列化失败的诊断信息（哪张卡、什么异常），供任务加载后写入应用内日志
+        public static volatile String lastError = null;
+
         @Override
         public Action deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws JsonParseException {
             JsonObject jsonObject = json.getAsJsonObject();
@@ -627,10 +650,48 @@ public abstract class Action extends Identity implements PinListener {
                 Constructor<? extends Action> constructor = info.getClazz().getConstructor(JsonObject.class);
                 return constructor.newInstance(jsonObject);
             } catch (Exception e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                String detail = type + " 卡片反序列化异常: " + cause.getClass().getSimpleName() + ": " + cause.getMessage();
                 Log.d("TAG", "deserialize action: " + info);
                 Log.d("TAG", "deserialize action json: " + json);
                 e.printStackTrace();
-                return null;
+                // 降级保卡：卡片构造失败不再静默丢弃（表现为卡片凭空消失），
+                // 改为无参构造兜底实例，位置恢复、针脚值按顺序尽力恢复，卡片至少还在画布上
+                try {
+                    Action fallback = info.getClazz().getConstructor().newInstance();
+                    restorePinsBestEffort(fallback, jsonObject);
+                    Point savedPos = GsonUtil.getAsObject(jsonObject, "pos", Point.class, null);
+                    if (savedPos != null) fallback.pos = savedPos;
+                    lastError = detail + "（已降级保留卡片，针脚值尽力恢复）";
+                    return fallback;
+                } catch (Exception e2) {
+                    Throwable cause2 = e2.getCause() != null ? e2.getCause() : e2;
+                    lastError = detail + "；降级构造也失败: " + cause2.getClass().getSimpleName() + ": " + cause2.getMessage();
+                    return null;
+                }
+            }
+        }
+
+        // 降级时的针脚恢复：与 reAddPin 同源的位置匹配语义（类型匹配则回填值，不匹配则消费丢弃），全程 try/catch
+        private static void restorePinsBestEffort(Action target, JsonObject jsonObject) {
+            try {
+                List<Pin> saved = GsonUtil.getAsObject(jsonObject, "pins",
+                        TypeToken.getParameterized(ArrayList.class, Pin.class).getType(), null);
+                if (saved == null || saved.isEmpty()) return;
+                List<Pin> defs = target.getPins();
+                for (Pin def : defs) {
+                    if (saved.isEmpty()) break;
+                    Pin tmp = saved.get(0);
+                    if (def.isSameClass(tmp)
+                            || (def.getValue() instanceof PinString && tmp.getValue() instanceof PinString)) {
+                        saved.remove(0);
+                        def.sync(tmp);
+                    } else {
+                        // 类型不匹配：消费但不回填，避免后续针脚整体错位
+                        saved.remove(0);
+                    }
+                }
+            } catch (Exception ignored) {
             }
         }
     }

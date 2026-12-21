@@ -162,7 +162,12 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
                         }
                     }
 
+                    // 仅当前确实停在任务列表页时才导航：弹窗保存回调/列表刷新
+                    // 可能把卡片留在已切走的界面上，此时 navigate 会因 destination
+                    // 不是 task 而抛 IllegalArgumentException（261216_2243 崩溃）
                     NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
+                    androidx.navigation.NavDestination dest = controller.getCurrentDestination();
+                    if (dest == null || dest.getId() != R.id.task) return;
                     controller.navigate(TaskViewDirections.actionTaskToBlueprint(task.getId()));
                 }
             });
@@ -192,6 +197,14 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
                 dialog.show();
             });
 
+            binding.runScreenButton.setOnClickListener(v -> {
+                int position = getBindingAdapterPosition();
+                if (position < 0 || position >= tasks.size()) return;
+                Task task = tasks.get(position);
+                top.bogey.touch_tool.ui.custom.dialog.RunScreenPicker.show(context, task,
+                        saved -> notifyItemChanged(position));
+            });
+
             binding.enableSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 int position = getBindingAdapterPosition();
                 Task task = tasks.get(position);
@@ -205,6 +218,17 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
             binding.taskName.setText(task.getTitle());
             binding.taskDesc.setVisibility((task.getDescription() == null || task.getDescription().isEmpty()) ? View.GONE : View.VISIBLE);
             binding.taskDesc.setText(task.getDescription());
+
+            // 虚拟屏启用时按钮高亮主色，未启用恢复默认色
+            if (task.getRunScreenMode() == 1) {
+                binding.runScreenButton.setIconTint(android.content.res.ColorStateList.valueOf(
+                        com.google.android.material.color.MaterialColors.getColor(
+                                binding.runScreenButton, androidx.appcompat.R.attr.colorPrimary)));
+                binding.runScreenButton.setContentDescription(runScreenTitle(task));
+            } else {
+                binding.runScreenButton.setIconTint(null);
+                binding.runScreenButton.setContentDescription("虚拟屏配置");
+            }
 
             binding.actionsBox.removeAllViews();
             List<Action> startActions = task.getActions(StartAction.class);
@@ -239,6 +263,15 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
             }
 
             binding.getRoot().setChecked(taskView.selected.contains(task.getId()));
+        }
+
+        // ===== 虚拟屏配置弹窗改由 RunScreenPicker 提供（任务列表/蓝图菜单共用）=====
+
+        private String runScreenTitle(Task task) {
+            if (task.getRunScreenMode() == 0) return "运行屏幕：主屏";
+            String preset = task.getRunScreenPreset();
+            if (preset == null || preset.isEmpty()) return "运行屏幕：虚拟屏·跟随主屏";
+            return "运行屏幕：虚拟屏·" + preset;
         }
     }
 }

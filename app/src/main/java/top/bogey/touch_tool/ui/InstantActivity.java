@@ -11,6 +11,7 @@ import java.util.Map;
 
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.bean.action.Action;
+import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.action.start.InnerStartAction;
 import top.bogey.touch_tool.bean.action.start.StartAction;
 import top.bogey.touch_tool.bean.action.start.TimeStartAction;
@@ -18,6 +19,9 @@ import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBase;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
 import top.bogey.touch_tool.bean.save.task.TaskSaver;
+import top.bogey.touch_tool.bean.save.log.LogSaver;
+import top.bogey.touch_tool.bean.other.log.LogInfo;
+import top.bogey.touch_tool.bean.other.log.NormalLog;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.bean.task.Variable;
 import top.bogey.touch_tool.service.MainAccessibilityService;
@@ -99,32 +103,75 @@ public class InstantActivity extends BaseActivity {
         }
     }
 
+    /** 逐级查找起始卡片：解析副本 → 内存原版 → 任务里第一张启用的定时卡（兜底）；[0]=action [1]=所属任务 */
+    private static Object[] findStartAction(Task task, Task copy, String actionId) {
+        Action action = (copy != task) ? copy.getAction(actionId) : null;
+        Task owner = action != null ? copy : task;
+        if (action == null) action = task.getAction(actionId);
+        if (action == null) {
+            for (Action a : task.getActions(TimeStartAction.class)) {
+                if (a instanceof TimeStartAction timeStart && timeStart.isEnable()) {
+                    action = a;
+                    owner = task;
+                    break;
+                }
+            }
+        }
+        return new Object[]{action, owner};
+    }
+
     public static void doAction(String taskId, String actionId, String pinId, Map<String, String> params) {
         if (taskId == null || actionId == null) return;
 
         MainAccessibilityService service = MainApplication.getInstance().getService();
-        if (service == null || !service.isEnabled()) return;
+        if (service == null || !service.isEnabled()) {
+            LogSaver.getInstance().addLog(taskId, new LogInfo(new NormalLog("定时触发失败：无障碍服务未连接或未启用")), true);
+            return;
+        }
+
+        // 通知栏一键全局暂停时，到点的闹钟不再执行（日志说明原因）
+        if (SettingSaver.TIMERS_PAUSED.get()) {
+            LogSaver.getInstance().addLog(taskId, new LogInfo(new NormalLog("定时触发跳过：定时执行已被通知栏一键暂停")), true);
+            return;
+        }
 
         Task task = TaskSaver.getInstance().getTask(taskId);
-        if (task == null) return;
+        if (task == null) {
+            LogSaver.getInstance().addLog(taskId, new LogInfo(new NormalLog("定时触发失败：任务不存在或已删除")), true);
+            return;
+        }
         Task copy = task.copy();
+        if (copy == null) copy = task;
 
-        Action action = copy.getAction(actionId);
-        if (action == null || (action instanceof StartAction startAction && !startAction.isEnable())) return;
+        // 解析副本优先，丢卡时逐级兜底到内存原版任务，最后按类型兜底
+        Object[] found = findStartAction(task, copy, actionId);
+        Action action = (Action) found[0];
+        Task owner = (Task) found[1];
+        if (action == null) {
+            String detail = Action.ActionDeserializer.lastError;
+            LogSaver.getInstance().addLog(taskId, new LogInfo(new NormalLog("定时触发失败：找不到起始卡片" + (detail != null ? "（" + detail + "）" : "（任务反序列化异常），请重新保存任务后重试"))), true);
+            return;
+        }
+        if (action instanceof StartAction startAction && !startAction.isEnable()) {
+            LogSaver.getInstance().addLog(taskId, new LogInfo(new NormalLog("定时触发失败：起始卡片已被停用")), true);
+            return;
+        }
 
         if (action instanceof TimeStartAction timeStartAction) {
-            // 倒计时模式是一次性的：触发后清零再保存，避免下次重排时又从现在起倒计时
-            if (timeStartAction.getCountdownMinutes() > 0) {
-                timeStartAction.resetCountdown();
-                copy.save();
+            // 到点先收掉倒计时进度通知
+            service.cancelCountdownNotification(taskId, timeStartAction.getId());
+            // 推进倒计时状态：序列/变量模式步进到下一项（循环），仅数值模式清零（一次性），随后重排下一轮
+            if (timeStartAction.hasCountdown()) {
+                timeStartAction.advanceCountdown();
+                owner.save();
             }
-            service.addAlarm(copy, timeStartAction);
+            service.addAlarm(owner, timeStartAction);
         }
 
         if (action instanceof StartAction startAction) {
             if (params != null) {
                 params.forEach((key, value) -> {
-                    Variable var = copy.findVariableByName(key);
+                    Variable var = owner.findVariableByName(key);
                     if (var != null) var.getSaveValue().cast(value);
 
                     Pin pin = startAction.getPinByTitle(key);
@@ -133,14 +180,14 @@ public class InstantActivity extends BaseActivity {
                     }
                 });
             }
-            service.runTask(copy, startAction);
+            service.runTask(owner, startAction);
         } else {
             if (pinId == null) return;
             Pin pin = action.getPinById(pinId);
             if (pin == null) return;
 
             InnerStartAction innerStartAction = new InnerStartAction(pin);
-            service.runTask(task, innerStartAction);
+            service.runTask(owner, innerStartAction);
         }
     }
 }

@@ -71,6 +71,11 @@ public class ShizukuSuperUser implements ISuperUser {
                     callback.onResult(false);
                 }
             });
+            else {
+                // Shizuku 未安装/服务未启动：必须回调 false，否则 ensureShizuku 的
+                // latch 会白等满超时时间（此前丢失回调导致阻塞 30 秒）
+                callback.onResult(false);
+            }
         }
     }
 
@@ -246,8 +251,12 @@ public class ShizukuSuperUser implements ISuperUser {
         if (shizukuService != null) {
             try {
                 return shizukuService.runCommand(cmd);
-            } catch (RemoteException e) {
-                throw new RuntimeException(e);
+            } catch (Throwable e) {
+                // 与其它方法保持一致：binder 异常（含 RemoteException/DeadObject）返回安全值，
+                // 不上抛 RuntimeException——避免打断整条任务链
+                top.bogey.touch_tool.utils.AppLog.e(e);
+                shizukuService = null;
+                return null;
             }
         }
         return null;

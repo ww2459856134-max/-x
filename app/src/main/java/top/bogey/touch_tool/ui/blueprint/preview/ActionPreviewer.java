@@ -80,6 +80,10 @@ public final class ActionPreviewer {
                 return;
             }
             Task taskCopy = task.copy();
+            if (taskCopy == null) {
+                toast(context, context.getString(R.string.action_preview_failed));
+                return;
+            }
             Action actionCopy = taskCopy.getAction(action.getId());
             if (actionCopy == null) {
                 toast(context, context.getString(R.string.action_preview_failed));

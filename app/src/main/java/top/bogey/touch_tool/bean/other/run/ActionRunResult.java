@@ -20,6 +20,8 @@ public class ActionRunResult {
     public final List<String[]> outputs = new ArrayList<>();
     // 失败时自动保存的屏幕截图路径（可能为空）
     public String screenshotPath;
+    // 异常原因（类名 + 消息，仅异常状态），角标详情弹窗展示
+    public String errorMessage;
 
     public ActionRunResult(int status, long duration) {
         this(null, status, duration, null, System.currentTimeMillis());

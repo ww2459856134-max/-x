@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import top.bogey.touch_tool.MainApplication;
 
@@ -52,9 +53,10 @@ public class RecognitionLearner {
     private final Gson gson = new Gson();
     private final SharedPreferences prefs;
     // 模板指纹缓存：指纹计算要采样像素，同一 Bitmap 实例只算一次
-    private final HashMap<Bitmap, String> keyCache = new HashMap<>();
+    // 修复（审查#3）：多动作并行识图会并发读写，改用 ConcurrentHashMap 防止 CME 与状态损坏
+    private final Map<Bitmap, String> keyCache = new ConcurrentHashMap<>();
     // 内存缓存：避免每次匹配都反序列化（负样本 Bitmap 解码较贵）
-    private final HashMap<String, TplData> dataCache = new HashMap<>();
+    private final Map<String, TplData> dataCache = new ConcurrentHashMap<>();
 
     private RecognitionLearner() {
         Context context = MainApplication.getInstance();

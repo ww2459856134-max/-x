@@ -34,9 +34,19 @@
     <string name="time_start_action_time">时间</string>
     <string name="time_start_action_periodic">间隔</string>
     <string name="time_start_action_times">多时间点（每天，如 08:00,12:30,21:00 或带秒 08:00:30）</string>
-    <string name="time_start_action_random">随机延迟（分钟，到点后随机等 0~N 分钟）</string>
-    <string name="time_start_action_countdown">倒计时（分钟，设置后 X 分钟执行一次，仅一次）</string>
-    <string name="time_start_action_second">秒数（0~59，补在时间之后，如 20:26:30 执行）</string>
+    <string name="time_start_action_countdown">倒计时（数值，配合下方单位，到点执行一次，仅一次）</string>
+    <string name="time_start_action_unit">倒计时单位</string>
+    <string name="time_start_action_countdown_seq">倒计时序列（支持 {变量}；填 10,30,60 则逐轮递进循环，单个值则循环重计；留空用上方数值，仅一次）</string>
+    <string name="time_start_action_seq_step">阶梯步进（内部）</string>
+    <string name="countdown_notification_channel">倒计时进度</string>
+    <string name="countdown_notification_title">%1$s（剩余时间见倒计时）</string>
+    <string name="timer_control_title">定时执行控制</string>
+    <string name="timer_control_running">定时执行：运行中，点下方按钮可一键暂停</string>
+    <string name="timer_control_paused">定时执行：已全局暂停（配置保留）</string>
+    <string name="timer_control_pause">暂停全部定时</string>
+    <string name="timer_control_resume">恢复全部定时</string>
+    <string name="time_start_action_days">星期过滤（可选，仅多时间点生效）：1~7 为周一~周日，逗号分隔，如 1,2,3,4,5，留空=每天</string>
+    <string name="time_start_action_mode">生效模式（多针脚同时填写时谁说了算）</string>
     <string name="time_start_action_next">下次执行：%s</string>
 
     <!-- 卡片组合库 -->
@@ -50,6 +60,7 @@
     <string name="combo_insert_success">已插入组合「%s」%s</string>
     <string name="combo_select_empty">请先选中要保存的卡片</string>
     <string name="time_start_action_tips">未设置间隔时设置00:00为间隔24小时\n有间隔时设置00:00为移除间隔</string>
+    <string name="periodic_picker_title">设置间隔（填 0 为移除）</string>
     <string name="time_start_action_set_tips">已设置定时任务，下次开始时间为: %s</string>
 
     <string name="notification_start_action">收到新通知时执行</string>

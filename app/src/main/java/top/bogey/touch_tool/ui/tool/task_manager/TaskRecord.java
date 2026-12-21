@@ -71,6 +71,7 @@ public record TaskRecord(Set<Task> tasks, Set<Variable> variables) {
         Set<Task> copies = new HashSet<>();
         for (Task task : tasks) {
             Task copy = task.newCopy();
+            if (copy == null) continue;
             idMap.put(task.getId(), copy.getId());
             copies.add(copy);
         }

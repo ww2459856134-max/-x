@@ -33,17 +33,36 @@ public abstract class FullScreenPicker<T> extends BasePicker<T> {
     protected void onShow() {
         postDelayed(() -> {
             screenInfo = new ScreenInfo(service);
-            Bitmap bitmap = screenInfo.getScreenShot();
-            if (bitmap != null) {
-                screenInfo.setScreenShot(DisplayUtil.safeClipBitmap(bitmap, location[0], location[1], getWidth(), getHeight()));
+            // 截图未就绪（镜像/帧流冷启动、无障碍频控）：短暂重试一次，
+            // 避免全屏选区长时间停在透明空窗让用户以为"点了没反应"
+            if (screenInfo.getScreenShot() == null) {
+                postDelayed(this::realOnShow, 500);
+                return;
             }
+            realOnShow();
+        }, 300);
+    }
+
+    private void realOnShow() {
+        if (screenInfo == null) screenInfo = new ScreenInfo(service);
+        if (screenInfo.getScreenShot() == null) {
+            // 重试仍失败：至少把选区 UI（按钮）显示出来，用户能明确返回，不再黑等
             FloatWindow.show(tag);
             realShow();
-        }, 300);
+            return;
+        }
+        Bitmap bitmap = screenInfo.getScreenShot();
+        if (bitmap != null) {
+            screenInfo.setScreenShot(DisplayUtil.safeClipBitmap(bitmap, location[0], location[1], getWidth(), getHeight()));
+        }
+        FloatWindow.show(tag);
+        realShow();
     }
 
     @Override
     public void show() {
+        // 同 tag 残留守卫，理由见 BasePicker.show()
+        FloatWindow.dismiss(tag);
         FloatWindow.with(MainApplication.getInstance().getService())
                 .setLayout(this)
                 .setTag(tag)

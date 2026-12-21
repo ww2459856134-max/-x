@@ -496,6 +496,7 @@ public class MainAccessibilityService extends AccessibilityService {
             }
         }
         addAlarm();
+        rebuildTimerControl();
     }
 
     public void cancelAllAlarm() {
@@ -507,7 +508,83 @@ public class MainAccessibilityService extends AccessibilityService {
             }
         }
         cancelAlarm();
+        rebuildTimerControl();
     }
+
+    // 定时全局开关（通知栏） -------------------------------------------------------------- start
+
+    private static final String ACTION_TIMER_TOGGLE = "top.bogey.touch_tool.TIMER_TOGGLE";
+    private static final String CHANNEL_TIMER_CONTROL = "timer_control";
+    private static final int NOTIFICATION_TIMER_CONTROL_ID = 10002;
+
+    private BroadcastReceiver timerToggleReceiver;
+
+    /** 定时控制通知：有启用的定时任务时挂起，一键暂停/恢复全部排期（配置不清，恢复时重排） */
+    public void rebuildTimerControl() {
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        boolean paused = SettingSaver.TIMERS_PAUSED.get();
+        boolean hasTimers = hasEnabledActions(TimeStartAction.class);
+
+        if (!hasTimers && !paused) {
+            manager.cancel(NOTIFICATION_TIMER_CONTROL_ID);
+            if (timerToggleReceiver != null) {
+                try {
+                    unregisterReceiver(timerToggleReceiver);
+                } catch (IllegalArgumentException ignored) {
+                }
+                timerToggleReceiver = null;
+            }
+            return;
+        }
+
+        if (timerToggleReceiver == null) {
+            timerToggleReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    toggleTimers();
+                }
+            };
+            ContextCompat.registerReceiver(this, timerToggleReceiver, new IntentFilter(ACTION_TIMER_TOGGLE), ContextCompat.RECEIVER_EXPORTED);
+        }
+
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL_TIMER_CONTROL, getString(R.string.timer_control_title), NotificationManager.IMPORTANCE_DEFAULT));
+        PendingIntent toggleIntent = PendingIntent.getBroadcast(this, NOTIFICATION_TIMER_CONTROL_ID,
+                new Intent(ACTION_TIMER_TOGGLE), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL_TIMER_CONTROL)
+                .setSmallIcon(R.drawable.icon_widgets)
+                .setContentTitle(getString(R.string.timer_control_title))
+                .setContentText(paused ? getString(R.string.timer_control_paused) : getString(R.string.timer_control_running))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(R.drawable.icon_widgets, paused ? getString(R.string.timer_control_resume) : getString(R.string.timer_control_pause), toggleIntent);
+        try {
+            manager.notify(NOTIFICATION_TIMER_CONTROL_ID, builder.build());
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    /** 通知栏一键暂停/恢复全部定时 */
+    private void toggleTimers() {
+        boolean paused = SettingSaver.TIMERS_PAUSED.get();
+        SettingSaver.TIMERS_PAUSED.set(!paused);
+        if (!paused) {
+            // 刚按下暂停：撤掉全部闹钟与倒计时通知（配置保留）
+            List<Task> tasks = TaskSaver.getInstance().getTasks(TimeStartAction.class);
+            for (Task task : tasks) {
+                for (Action action : task.getActions(TimeStartAction.class)) {
+                    cancelAlarm(task, (TimeStartAction) action);
+                }
+            }
+            rebuildTimerControl();
+        } else {
+            // 恢复：重新排期全部启用的定时任务
+            resetAllAlarm();
+        }
+    }
+
+    // 定时全局开关（通知栏） -------------------------------------------------------------- end
 
     public void cancelAlarm(Task task, TimeStartAction timeStartAction) {
         if (task == null || timeStartAction == null) return;
@@ -515,6 +592,7 @@ public class MainAccessibilityService extends AccessibilityService {
         if (intent == null) return;
         AlarmManager manager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
         manager.cancel(intent);
+        cancelCountdownNotification(task.getId(), timeStartAction.getId());
     }
 
     public void cancelAlarm() {
@@ -522,6 +600,70 @@ public class MainAccessibilityService extends AccessibilityService {
         PendingIntent pendingIntent = getAlarmPendingIntent();
         if (pendingIntent != null) manager.cancel(pendingIntent);
     }
+
+    // 倒计时进度通知 -------------------------------------------------------------------- start
+
+    private static final String CHANNEL_COUNTDOWN = "countdown_progress";
+    private final Map<String, Long> countdownTriggers = new HashMap<>();
+    private final Map<String, Runnable> countdownCleanups = new HashMap<>();
+    private final Handler countdownHandler = new Handler(Looper.getMainLooper());
+
+    /** 排期倒计时成功后挂起一条常驻进度通知；用系统 chronometer 自行倒数，只发一次，不再每秒刷新 */
+    public void showCountdownNotification(Task task, TimeStartAction action, long triggerAt) {
+        if (task == null || action == null) return;
+        String key = task.getId() + "/" + action.getId();
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        NotificationChannel channel = new NotificationChannel(CHANNEL_COUNTDOWN, getString(R.string.countdown_notification_channel), NotificationManager.IMPORTANCE_LOW);
+        manager.createNotificationChannel(channel);
+
+        // 清掉旧的兜底清理任务，再发一条带系统倒计时的通知（右侧自动显示剩余时间）
+        Runnable old = countdownCleanups.remove(key);
+        if (old != null) countdownHandler.removeCallbacks(old);
+        countdownTriggers.put(key, triggerAt);
+        int id = notificationId(key);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL_COUNTDOWN)
+                .setSmallIcon(R.drawable.icon_widgets)
+                .setContentTitle(getString(R.string.countdown_notification_title, task.getTitle() == null ? getString(R.string.app_name) : task.getTitle()))
+                .setUsesChronometer(true)
+                .setWhen(triggerAt)
+                .setChronometerCountDown(true)
+                .setShowWhen(true)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true);
+        try {
+            manager.notify(id, builder.build());
+        } catch (SecurityException ignored) {
+        }
+
+        // 兜底：到点 3 秒后仍未被触发链取消（如触发失败），自行收掉，避免倒计时显示负值
+        Runnable cleanup = new Runnable() {
+            @Override
+            public void run() {
+                if (countdownTriggers.remove(key) != null) manager.cancel(id);
+                countdownCleanups.remove(key);
+            }
+        };
+        countdownCleanups.put(key, cleanup);
+        countdownHandler.postDelayed(cleanup, Math.max(1000, triggerAt - System.currentTimeMillis() + 3000));
+    }
+
+    /** 取消倒计时进度通知（触发执行 / 手动取消排期 / 任务停止时调用） */
+    public void cancelCountdownNotification(String taskId, String actionId) {
+        if (taskId == null || actionId == null) return;
+        String key = taskId + "/" + actionId;
+        countdownTriggers.remove(key);
+        Runnable cleanup = countdownCleanups.remove(key);
+        if (cleanup != null) countdownHandler.removeCallbacks(cleanup);
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null) manager.cancel(notificationId(key));
+    }
+
+    private static int notificationId(String key) {
+        return Objects.hashCode(key) & 0x7fffffff;
+    }
+
+    // 倒计时进度通知 -------------------------------------------------------------------- end
 
     public void addAlarm(Uri uri, long periodic) {
         if (uri == null) return;
@@ -577,6 +719,8 @@ public class MainAccessibilityService extends AccessibilityService {
     public void addAlarm(Task task, TimeStartAction timeStartAction) {
         if (task == null || timeStartAction == null) return;
         if (!timeStartAction.isEnable()) return;
+        // 通知栏一键全局暂停时跳过排期（配置保留，恢复后由 resetAllAlarm 重排）
+        if (SettingSaver.TIMERS_PAUSED.get()) return;
         if (!isEnabled()) return;
         if (!SettingSaver.PERMISSION_EXACT_ALARM.get()) return;
 
@@ -586,10 +730,17 @@ public class MainAccessibilityService extends AccessibilityService {
         long timeMillis = System.currentTimeMillis();
         // 统一调度：倒计时 / 多时间点 / 固定时间+间隔 都由 TimeStartAction 计算下一次触发时间
         long nextStartTime = timeStartAction.getNextStartTime(timeMillis, task);
-        if (nextStartTime < 0) return;
-        // 随机延迟：到点后随机等 0~N 分钟再执行
-        long randomDelay = timeStartAction.getRandomDelay();
-        if (randomDelay > 0) nextStartTime += (long) (Math.random() * randomDelay * 60 * 1000L);
+        if (nextStartTime < 0) {
+            cancelCountdownNotification(task.getId(), timeStartAction.getId());
+            return;
+        }
+
+        // 倒计时模式：挂起进度通知，实时显示剩余时间
+        if (timeStartAction.isCountdownMode() && timeStartAction.hasCountdown()) {
+            showCountdownNotification(task, timeStartAction, nextStartTime);
+        } else {
+            cancelCountdownNotification(task.getId(), timeStartAction.getId());
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (manager.canScheduleExactAlarms()) {
@@ -638,6 +789,7 @@ public class MainAccessibilityService extends AccessibilityService {
                 cancelAlarm(task, timeStartAction);
             }
         });
+        rebuildTimerControl();
     }
 
     // 定时 ----------------------------------------------------------------------------- end
@@ -1395,7 +1547,7 @@ public class MainAccessibilityService extends AccessibilityService {
         // 截图跟随任务目标屏：副屏画面取镜像会话的最近一帧。
         // 设置了目标屏就不再回退主屏——拿主屏画面做图像匹配会匹配到相似内容并错误点击，
         // 宁可让动作明确失败（日志可查），也不悄悄用错屏的画面
-        int shotDisplay = SettingSaver.TARGET_DISPLAY_ID.get();
+        int shotDisplay = clearStaleTargetDisplay();
         if (shotDisplay > 0) {
             Bitmap mirrored = ShizukuVirtualDisplayManager.getLatestFrame(shotDisplay);
             if (mirrored != null) return mirrored;
@@ -1651,12 +1803,34 @@ public class MainAccessibilityService extends AccessibilityService {
      * 任务运行时仍走 tryGetScreenShot 的严格策略，两者互不影响。
      */
     public Bitmap tryGetScreenShotForEdit() {
-        int shotDisplay = SettingSaver.TARGET_DISPLAY_ID.get();
+        int shotDisplay = clearStaleTargetDisplay();
         if (shotDisplay > 0) {
             Bitmap mirrored = ShizukuVirtualDisplayManager.getLatestFrame(shotDisplay);
             if (mirrored != null) return mirrored;
         }
-        return tryGetMainScreenShot();
+        Bitmap shot = tryGetMainScreenShot();
+        if (shot != null && !shot.isRecycled()) return shot;
+        // 编辑器兜底：主屏截图按设置的单选模式可能失败不回退（模式 3~7），
+        // 但选图浮窗没画面用户就完全选不了图（全屏透明空窗）——编辑场景
+        // 不受"单选便于对比测试"约束，继续把可用通道试完
+        Bitmap cache = getScreenShotByAccessibility();
+        if (cache != null && !cache.isRecycled()) return cache;
+        return getScreenShotByShellCap();
+    }
+
+    /**
+     * 目标屏残留守卫：TARGET_DISPLAY_ID 是持久化设置，任务进程被杀、副屏提前关闭
+     * 等异常路径下全局目标屏仍指向已不存在的会话——之后所有识别/编辑都会被这条
+     * 死引用带偏（选图空白、识图失败）。读之前先校验会话存活，失效即归零回主屏。
+     */
+    private int clearStaleTargetDisplay() {
+        int display = SettingSaver.TARGET_DISPLAY_ID.get();
+        if (display > 0 && ShizukuVirtualDisplayManager.getSession(display) == null) {
+            SettingSaver.TARGET_DISPLAY_ID.set(0);
+            top.bogey.touch_tool.utils.AppLog.add("截图", "目标屏失效", "displayId=" + display + " 会话已不存在，自动切回主屏");
+            display = 0;
+        }
+        return display;
     }
 
     // 截图 ----------------------------------------------------------------------------- end
