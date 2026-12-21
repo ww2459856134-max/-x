@@ -561,6 +561,30 @@ public class DisplayUtil {
         }
     }
 
+    // ===== 识别路径诊断（识图卡 debug 排查用）=====
+    // 记录本线程最近一次匹配的引擎层路径（帧缓存复用/多尺度命中档位/特征点降级）。
+    // 线程局部隔离：并行分支同时识图互不串线；调用方 reset/take 配对使用，
+    // 未及时 take 的残留由下一次 reset 清空，不会跨轮污染。
+    private static final ThreadLocal<StringBuilder> matchDetail = ThreadLocal.withInitial(StringBuilder::new);
+
+    public static void resetMatchDetail() {
+        matchDetail.get().setLength(0);
+    }
+
+    /** 取走并清空路径详情（形如「帧缓存复用→多尺度档3(1.10x)」，无标记返回空串） */
+    public static String takeMatchDetail() {
+        StringBuilder sb = matchDetail.get();
+        String detail = sb.toString();
+        sb.setLength(0);
+        return detail;
+    }
+
+    private static void markMatchDetail(String tag) {
+        StringBuilder sb = matchDetail.get();
+        if (sb.length() > 0) sb.append("→");
+        sb.append(tag);
+    }
+
     // 帧复用诊断计数：命中=指纹相同且复用了缓存结果；落空=指纹相同但该模板无缓存
     public static volatile long frameReuseHits = 0;
     public static volatile long frameReuseMisses = 0;
@@ -620,6 +644,8 @@ public class DisplayUtil {
                 if (frameResults.containsKey(key)) {
                     MatchResult cached = frameResults.get(key);
                     if (cached == null) return null; // 上次该 ROI 下未命中 → 本帧直接跳过
+                    // 识别路径诊断：本次命中没做像素计算，是帧缓存回放
+                    markMatchDetail("帧缓存复用");
                     MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
                     r.area.offset(area.left, area.top);
                     return r;
@@ -682,6 +708,7 @@ public class DisplayUtil {
 
     public static MatchResult matchTemplateMultiScale(Bitmap bitmap, Bitmap template, Rect area, int similarity, boolean canny, boolean automask) {
         if (bitmap == null || template == null) return null;
+        resetMatchDetail(); // 识别路径诊断：多尺度是引擎链顶层，进链先清残留
         for (int i = 0; i < MULTI_SCALES.length; i++) {
             float scale = MULTI_SCALES[i];
             Bitmap t = template;
@@ -695,7 +722,11 @@ public class DisplayUtil {
             }
             // speed=2（K=4 金字塔粗筛+精匹配），灰度单通道
             MatchResult r = matchTemplateResult(bitmap, t, area, similarity, 2, canny, true, automask);
-            if (r != null) return r;
+            if (r != null) {
+                // 识别路径诊断：命中发生在第几档缩放
+                markMatchDetail("多尺度档" + (i + 1) + "(" + scale + "x)");
+                return r;
+            }
         }
         return null;
     }
@@ -706,7 +737,9 @@ public class DisplayUtil {
         MatchResult r = matchTemplateMultiScale(bitmap, template, area, similarity, canny, automask);
         if (r != null) return r;
         // 降级到特征点匹配（对旋转/缩放/轻微形变鲁棒）
-        return matchTemplateResult(bitmap, template, area, similarity, FEATURE_MATCH_SPEED, false, false, false);
+        MatchResult fr = matchTemplateResult(bitmap, template, area, similarity, FEATURE_MATCH_SPEED, false, false, false);
+        if (fr != null) markMatchDetail("特征点"); // 识别路径诊断：多尺度未中、特征点兜底命中
+        return fr;
     }
 
     public static native List<MatchResult> nativeMatchAllTemplate(Bitmap bitmap, Bitmap template, int similarity, int speed, boolean canny);

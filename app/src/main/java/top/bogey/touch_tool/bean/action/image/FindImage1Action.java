@@ -46,6 +46,11 @@ public class FindImage1Action extends FindExecuteAction {
     // 动态 ROI 记忆：仅存活于内存（transient），记住上次命中位置加速等待重试
     private final transient Rect lastMatchArea = new Rect();
 
+    // ===== 识别路径诊断（两层开关：debug 全量 / 正常模式只报慢识别与未达）=====
+    // 正常模式下快路径（热度 ROI 几 ms 命中）静默，长尾（全图多尺度/特征点）自动现形
+    private static final long SLOW_DIAG_MS = 100;
+    private final transient java.util.ArrayList<StringBuilder> diagRoundTexts = new java.util.ArrayList<>();
+
     public FindImage1Action() {
         super(ActionType.FIND_IMAGE1);
         intervalPin.getValue(PinInteger.class).setValue(200);
@@ -100,33 +105,100 @@ public class FindImage1Action extends FindExecuteAction {
         boolean automask = false;
         if (getPinValue(runnable, maskPin) instanceof PinBoolean pinBoolean) automask = pinBoolean.getValue();
 
+        // 识别路径诊断：本轮重置残留，各层耗时逐段记录
+        DisplayUtil.resetMatchDetail();
+        StringBuilder roundPath = new StringBuilder();
+
         // 热度 ROI：历史命中集中的区域先扫（灰度单尺度，快；特征点策略不支持 ROI 快扫）
         if (strategy != 2 && learnKey != null) {
             Rect hotRoi = learner.hotRoi(learnKey, bitmap.getWidth(), bitmap.getHeight());
             if (hotRoi != null && !hotRoi.isEmpty()) {
+                long t = System.nanoTime();
                 MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), hotRoi, sim, 2, false, true, automask);
+                long cost = Math.max(1, (System.nanoTime() - t) / 1_000_000);
                 if (quick != null) {
+                    roundPath.append("热度ROI命中(").append(cost).append("ms,").append((int) (quick.value * 100)).append("分)");
                     applyResult(quick, learnKey, learner, bitmap);
+                    diagRoundTexts.add(roundPath);
                     return true;
                 }
+                appendDiagAttempt(roundPath, "热度ROI未中(" + cost + "ms)");
             }
         }
 
         // 动态 ROI：上次命中附近
         if (strategy != 2 && !lastMatchArea.isEmpty()) {
             Rect roi = DisplayUtil.expandRoi(lastMatchArea, 2f, bitmap.getWidth(), bitmap.getHeight());
+            long t = System.nanoTime();
             MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, sim, 2, false, true, automask);
+            long cost = Math.max(1, (System.nanoTime() - t) / 1_000_000);
             if (quick != null) {
+                appendDiagAttempt(roundPath, "动态ROI命中(" + cost + "ms," + (int) (quick.value * 100) + "分)");
                 applyResult(quick, learnKey, learner, bitmap);
+                diagRoundTexts.add(roundPath);
                 return true;
             }
+            appendDiagAttempt(roundPath, "动态ROI未中(" + cost + "ms)");
         }
 
         // 全图（按识别策略：智能链/仅模板多尺度/仅特征点）
+        long t = System.nanoTime();
         MatchResult matchResult = matchFrame(bitmap, template.getImage(), null, sim, strategy, automask);
-        if (matchResult == null) return false;
-        applyResult(matchResult, learnKey, learner, bitmap);
-        return true;
+        long cost = Math.max(1, (System.nanoTime() - t) / 1_000_000);
+        String strategyLabel = strategy == 0 ? "全图智能链" : (strategy == 1 ? "全图模板" : "全图特征点");
+        String engineDetail = DisplayUtil.takeMatchDetail();
+        if (engineDetail.isEmpty()) engineDetail = null;
+        if (matchResult != null) {
+            appendDiagAttempt(roundPath, strategyLabel + (engineDetail != null ? "[" + engineDetail + "]" : "")
+                    + "命中(" + cost + "ms," + (int) (matchResult.value * 100) + "分)");
+            applyResult(matchResult, learnKey, learner, bitmap);
+            diagRoundTexts.add(roundPath);
+            return true;
+        }
+        appendDiagAttempt(roundPath, strategyLabel + "未中(" + cost + "ms)");
+        diagRoundTexts.add(roundPath);
+        return false;
+    }
+
+    /** 诊断路径拼接：段与段之间补箭头 */
+    private static void appendDiagAttempt(StringBuilder path, String text) {
+        if (path.length() > 0) path.append("→");
+        path.append(text);
+    }
+
+    @Override
+    protected void onFindFinished(TaskRunnable runnable, boolean found, long elapsed) {
+        int rounds = diagRoundTexts.size();
+        if (rounds == 0) return;
+        boolean debug = runnable.isDebug();
+        // 两层开关：debug 全量；正常模式只报慢识别（>100ms）和未达，快命中静默
+        if (!debug && found && elapsed <= SLOW_DIAG_MS) {
+            diagRoundTexts.clear();
+            return;
+        }
+        if (!debug && !found && elapsed <= SLOW_DIAG_MS) {
+            diagRoundTexts.clear();
+            return;
+        }
+
+        StringBuilder sb = new StringBuilder("识别诊断：");
+        if (rounds > 1) sb.append("共").append(rounds).append("轮(").append(elapsed).append("ms)：");
+        // 轮次过多时保留前 2 轮 + 后 2 轮，中间折叠，避免一条诊断行刷满屏
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (int i = 0; i < rounds; i++) {
+            if (rounds > 6 && i >= 2 && i < rounds - 2) {
+                if (i == 2) parts.add("…(省略" + (rounds - 4) + "轮)…");
+                continue;
+            }
+            StringBuilder part = new StringBuilder();
+            if (rounds > 1) part.append("轮").append(i + 1).append("：");
+            part.append(diagRoundTexts.get(i));
+            parts.add(part.toString());
+        }
+        sb.append(String.join("；", parts));
+        if (!found) sb.append(" →最终未达");
+        runnable.addLog(sb.toString());
+        diagRoundTexts.clear();
     }
 
     private void applyResult(MatchResult matchResult, String learnKey, RecognitionLearner learner, Bitmap frame) {
