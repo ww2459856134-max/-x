@@ -37,8 +37,10 @@ public class MainScreenMirror {
     private static String lastError = "";
     /** 最近一次任务取图时间：5 秒内取过图 → 心跳全速 2fps；否则降 0.5fps 省电（#3）。 */
     private static volatile long lastFetchTs = 0;
-    /** 备用副本池（#2）：闲时预 copy 好的缓存副本，取图直接交出去，免 10-20ms 现场拷贝。 */
-    private static Bitmap spare;
+    /** 备用副本池（#2）：闲时预 copy 好的缓存副本，取图直接交出去，免 10-20ms 现场拷贝。
+     *  261221 扩容 1→4：并行 10 分支同窗取图，池容量 1 时第 2 个分支起全部锁内现场 copy 串行排队。 */
+    private static final int SPARE_MAX = 4;
+    private static final java.util.ArrayList<Bitmap> spares = new java.util.ArrayList<>();
     /** 心跳复用位图（#5）：rowPadding==0 时固定一张反复擦写，消除每 500ms 一次的大分配。 */
     private static Bitmap heartBitmap;
     /** 旋转跟随（#1）：主屏宽高变化（横竖屏切换）时自动重建镜像。 */
@@ -49,6 +51,14 @@ public class MainScreenMirror {
      * 之后取图直接跳过镜像（不再反复建屏白等），进程重启才重置。
      */
     private static volatile boolean bannedForSession = false;
+
+    /** 批次单飞（#①，261221）：150ms 窗口内的并发取图合并——首个分支真实 acquire（领队），
+     *  其余分支跳过 acquire 直取副本池。10 个分支识的是同一时刻同一块屏，各做一次
+     *  12.8MB 全帧拷贝纯属浪费；合并后批次内只有领队一次真实取帧。 */
+    private static final long BATCH_WINDOW_MS = 150L;
+    private static volatile long batchLeadTs = 0;
+    /** 最近一批次共享份数（诊断用）：领队后有多少分支走了副本池。 */
+    public static volatile int lastBatchShared = 0;
 
     /** 建屏失败/无帧后调用：本会话不再尝试镜像。 */
     public static synchronized void banForSession() {
@@ -116,6 +126,8 @@ public class MainScreenMirror {
             cache = null;
             cacheTs = 0;
             lastCopyTs = 0;
+            batchLeadTs = 0;
+            lastBatchShared = 0;
             lastError = "";
             top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动", width + "x" + height);
             // 无帧看门狗：建屏成功但 SurfaceFlinger 一直不合成（部分 ROM 拦截 shell 虚拟屏
@@ -221,7 +233,10 @@ public class MainScreenMirror {
         synchronized (frameLock) {
             cache = null;
             cacheTs = 0;
-            spare = null;
+            for (Bitmap b : spares) {
+                if (b != null && !b.isRecycled()) b.recycle();
+            }
+            spares.clear();
             heartBitmap = null;
         }
     }
@@ -281,20 +296,33 @@ public class MainScreenMirror {
         }
     }
 
-    /** 闲时预 copy 备用副本（#2 后半）：取图方拿走一份后立刻补货，不占取图线程。 */
+    /** 闲时预 copy 备用副本（#2 后半）：取图方拿走一份后立刻补货，不占取图线程。补到 SPARE_MAX 份。 */
     private static void refillSpare() {
         Handler h = frameHandler;
         if (h == null) return;
         h.post(() -> {
             synchronized (frameLock) {
-                if (spare == null && cache != null && !cache.isRecycled()) {
+                if (cache == null || cache.isRecycled()) return;
+                while (spares.size() < SPARE_MAX) {
                     try {
-                        spare = cache.copy(Bitmap.Config.ARGB_8888, false);
+                        Bitmap copy = cache.copy(Bitmap.Config.ARGB_8888, false);
+                        if (copy == null) break;
+                        spares.add(copy);
                     } catch (Throwable ignored) {
+                        break;
                     }
                 }
             }
         });
+    }
+
+    /** 从副本池领一份（须持 frameLock），池空返回 null。 */
+    private static Bitmap takeSpareLocked() {
+        while (!spares.isEmpty()) {
+            Bitmap b = spares.remove(spares.size() - 1);
+            if (b != null && !b.isRecycled()) return b;
+        }
+        return null;
     }
 
     /** Image(RGBA_8888) → 软件 ARGB 位图（处理行对齐 padding）。 */
@@ -322,52 +350,81 @@ public class MainScreenMirror {
     public static volatile long lastFetchCost = 0;
 
     /**
-     * 任务取图入口：优先同步 acquire 最新帧（内容有变化时才有新缓冲），否则回退缓存。
+     * 任务取图入口（261221 并发优化版）：
+     *  #① 批次单飞——150ms 窗口内第一个调用者做真实 acquire（领队），后续调用者跳过
+     *      acquire 直取副本池，避免并行分支各自做 12.8MB 全帧拷贝 + 互抢 ImageReader 缓冲；
+     *  #③ 帧龄跳过——缓存帧龄 <50ms（心跳刚拷过，画面极新）时也优先副本池，
+     *      减少 acquireLatestImage 与心跳回调的缓冲争抢；
+     *  其余情况领队 acquire 最新帧（内容有变化时才有新缓冲），拿不到回退缓存副本。
      * 返回 null 表示镜像里没有任何可用帧（刚启动/主屏静止且无缓存）。
      */
     public static Bitmap getLatestMainFrame() {
         long t0 = SystemClock.elapsedRealtime();
         lastFetchTs = t0; // #3：有人取图，心跳恢复全速
-        try {
-            Image image = reader.acquireLatestImage();
-            if (image != null) {
-                long now = SystemClock.elapsedRealtime();
-                lastCopyTs = now;
-                Bitmap fresh = toSoftwareBitmap(image);
-                image.close();
-                if (fresh != null) {
-                    // 新帧是刚创建的独占对象，直接返回：省掉一次 12.8MB 全帧 copy
-                    //（这正是以前比无障碍慢的主因——无障碍通道返回共享缓存，近乎零拷贝）。
-                    // 不进缓存：调用方（replaceScreenShot 链）之后会 recycle 位图，
-                    // 若与缓存同对象会污染缓存；缓存帧由心跳路径独立维护
-                    lastFetchCost = SystemClock.elapsedRealtime() - t0;
-                    return fresh;
-                }
-            }
-        } catch (Throwable ignored) {
+
+        boolean batchJoin = t0 - batchLeadTs < BATCH_WINDOW_MS;
+        boolean freshCache = t0 - cacheTs < 50L;
+        if (batchJoin || freshCache) {
+            lastBatchShared = batchJoin ? lastBatchShared + 1 : 1;
+            Bitmap joiner = takeSpareFrame(t0);
+            if (joiner != null) return joiner;
+            // 副本池空：不领队（本帧已在批次里），锁内现场 copy 兜底
+        } else {
+            lastBatchShared = 0;
         }
+
+        if (!batchJoin) {
+            batchLeadTs = t0;
+            try {
+                Image image = reader.acquireLatestImage();
+                if (image != null) {
+                    long now = SystemClock.elapsedRealtime();
+                    lastCopyTs = now;
+                    Bitmap fresh = toSoftwareBitmap(image);
+                    image.close();
+                    if (fresh != null) {
+                        // 领队拿到独占新帧：自己直接返回（零拷贝），同时 copy 一份入缓存
+                        // 并立即补货副本池——同批 joiner 们领备用副本（~0ms）。
+                        // 缓存不能直接引用 fresh：调用方若 recycle 返回位图会连坐污染缓存
+                        Bitmap cacheCopy = fresh.copy(Bitmap.Config.ARGB_8888, false);
+                        if (cacheCopy != null) {
+                            synchronized (frameLock) {
+                                cache = cacheCopy;
+                                cacheTs = now;
+                            }
+                            refillSpare();
+                        }
+                        lastFetchCost = SystemClock.elapsedRealtime() - t0;
+                        return fresh;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        return takeSpareFrame(t0);
+    }
+
+    /** 副本池取帧 + 池空锁内现场 copy 兜底（同时触发后台补货）。 */
+    private static Bitmap takeSpareFrame(long t0) {
+        Bitmap result = null;
         synchronized (frameLock) {
-            Bitmap result = null;
-            // #2 备用副本池：闲时预 copy 好的独占副本直接交出去（~0ms），
-            // 池空才现场 copy（10-20ms），取完立刻让心跳线程补货
             if (cache != null && !cache.isRecycled()) {
-                if (spare != null && !spare.isRecycled()) {
-                    result = spare;
-                    spare = null;
-                } else {
+                result = takeSpareLocked();
+                if (result == null) {
                     result = cache.copy(Bitmap.Config.ARGB_8888, false);
                 }
                 refillSpare();
             }
-            lastFetchCost = SystemClock.elapsedRealtime() - t0;
-            return result;
         }
+        lastFetchCost = SystemClock.elapsedRealtime() - t0;
+        return result;
     }
 
     public static String diagSnapshot() {
         if (!running) return "主屏镜像：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
         if (cacheTs == 0) return "主屏镜像：运行中 " + width + "x" + height + "，从未收到帧";
         long age = SystemClock.elapsedRealtime() - cacheTs;
-        return "主屏镜像：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms";
+        return "主屏镜像：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms，上次批次共享 " + lastBatchShared + " 份";
     }
 }
