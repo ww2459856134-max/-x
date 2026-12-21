@@ -38,8 +38,9 @@ public class MainScreenMirror {
     /** 最近一次任务取图时间：5 秒内取过图 → 心跳全速 2fps；否则降 0.5fps 省电（#3）。 */
     private static volatile long lastFetchTs = 0;
     /** 备用副本池（#2）：闲时预 copy 好的缓存副本，取图直接交出去，免 10-20ms 现场拷贝。
-     *  261221 扩容 1→4：并行 10 分支同窗取图，池容量 1 时第 2 个分支起全部锁内现场 copy 串行排队。 */
-    private static final int SPARE_MAX = 4;
+     *  261221 扩容 1→8：并行 10 分支 1 领队 9 领副本，池容量不足时池空分支锁内现场
+     *  copy 且多路拷贝互抢内存带宽（单路被拖到 ~100ms）。 */
+    private static final int SPARE_MAX = 8;
     private static final java.util.ArrayList<Bitmap> spares = new java.util.ArrayList<>();
     /** 心跳复用位图（#5）：rowPadding==0 时固定一张反复擦写，消除每 500ms 一次的大分配。 */
     private static Bitmap heartBitmap;
@@ -52,10 +53,13 @@ public class MainScreenMirror {
      */
     private static volatile boolean bannedForSession = false;
 
-    /** 批次单飞（#①，261221）：150ms 窗口内的并发取图合并——首个分支真实 acquire（领队），
+    /** 批次单飞（#①，261221）：并发取图合并——首个分支真实 acquire（领队），
      *  其余分支跳过 acquire 直取副本池。10 个分支识的是同一时刻同一块屏，各做一次
-     *  12.8MB 全帧拷贝纯属浪费；合并后批次内只有领队一次真实取帧。 */
-    private static final long BATCH_WINDOW_MS = 150L;
+     *  12.8MB 全帧拷贝纯属浪费；合并后批次内只有领队一次真实取帧。
+     *  窗长 400ms：261221 实测分支错峰启动 ~120ms + 每分支连跑两张识图卡（第二轮
+     *  起始 ~+110ms，末端 ~290ms），150ms 窗外全部跌回领队真取、十路拷贝互抢内存带宽
+     *  （单路 90-110ms）。副本内容新鲜度由心跳节拍（全速 500ms）兜底，与窗长无关。 */
+    private static final long BATCH_WINDOW_MS = 400L;
     private static volatile long batchLeadTs = 0;
     /** 最近一批次共享份数（诊断用）：领队后有多少分支走了副本池。 */
     public static volatile int lastBatchShared = 0;
