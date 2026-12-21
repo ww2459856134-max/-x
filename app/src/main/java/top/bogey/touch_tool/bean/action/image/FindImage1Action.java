@@ -85,14 +85,24 @@ public class FindImage1Action extends FindExecuteAction {
         runnable.sleep(delay.getRandomValue());
 
         Bitmap bitmap;
+        long shotCost = 0;
+        String shotSource = null;
         if (sourcePin.isLinked()) {
             PinImage source = getPinValue(runnable, sourcePin);
             bitmap = source.getImage();
         } else {
-            MainAccessibilityService service = MainApplication.getInstance().getService();
-            bitmap = service.tryGetScreenShot();
+            // 截图获取计时（诊断）：并行分支耗时的大头嫌疑，来源+耗时进诊断行
+            long shotStart = System.nanoTime();
+            bitmap = MainApplication.getInstance().getService().tryGetScreenShot();
+            shotCost = Math.max(1, (System.nanoTime() - shotStart) / 1_000_000);
+            shotSource = MainAccessibilityService.lastShotSource;
         }
-        if (bitmap == null) return false;
+        if (bitmap == null) {
+            StringBuilder roundPath = new StringBuilder();
+            appendDiagAttempt(roundPath, "截图失败(" + (shotSource != null ? shotSource : "未知来源") + ")");
+            diagRoundTexts.add(roundPath);
+            return false;
+        }
         PinImage template = getPinValue(runnable, templatePin);
         if (template == null || template.getImage() == null) return false;
         PinNumber<?> similarity = getPinValue(runnable, similarityPin);
@@ -108,6 +118,8 @@ public class FindImage1Action extends FindExecuteAction {
         // 识别路径诊断：本轮重置残留，各层耗时逐段记录
         DisplayUtil.resetMatchDetail();
         StringBuilder roundPath = new StringBuilder();
+        // 首段记录截图获取情况：并行分支耗时大头在截图排队，来源+耗时任一眼看出
+        if (shotSource != null) appendDiagAttempt(roundPath, "截图(" + shotSource + "," + shotCost + "ms)");
 
         // 热度 ROI：历史命中集中的区域先扫（灰度单尺度，快；特征点策略不支持 ROI 快扫）
         if (strategy != 2 && learnKey != null) {

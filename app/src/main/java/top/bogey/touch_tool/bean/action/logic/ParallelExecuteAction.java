@@ -119,6 +119,8 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         AtomicBoolean winnerSet = new AtomicBoolean(false);
         AtomicBoolean stopped = new AtomicBoolean(false);
         AtomicInteger notStarted = new AtomicInteger(0);
+        // 运行时模式诊断只打一次（debug），防刷屏
+        AtomicBoolean modeDiagLogged = new AtomicBoolean(false);
 
         Task currTask = runnable.getTask();
         boolean debug = runnable.isDebug();
@@ -172,23 +174,34 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                     latch.countDown();
 
                     int mode = modeIndex();
-                    // 坑4修复：用实际分支数判断，赛马且尚未有胜者时，本分支即胜者
-                    if (mode == 0 && !winnerSet.get() && !run.isInterrupt()) {
-                        if (winnerSet.compareAndSet(false, true)) {
-                            winnerPin.getValue(PinInteger.class).setValue(branchIndex);
-                            resultPin.getValue(PinBoolean.class).setValue(true);
-                            runnable.addLog("并行执行：" + branchLabel + "最先完成" + costLabel + "（赛马胜出）");
-                            stopOthers.run();
+                    // 完成模式判定：整段加防护——赛马/快速失败任何异常不再静默吞掉
+                    // （症状：赛马模式无胜出日志、其他分支不被停止、结果恒 false）
+                    try {
+                        if (debug && modeDiagLogged.compareAndSet(false, true)) {
+                            runnable.addLog("并行执行：[诊断] 运行时完成模式=" + mode + "（0赛马/1汇合/2快速失败）");
                         }
-                    } else if (mode == 2 && !stopped.get()) {
-                        // 快速失败：分支以"未达"状态结束（链路上有动作走了 else 分支）
-                        if (branchFailed(run, currTask)) {
-                            resultPin.getValue(PinBoolean.class).setValue(false);
-                            runnable.addLog("并行执行：" + branchLabel + "失败" + costLabel + "，快速停止其他分支");
-                            stopOthers.run();
+                        // 坑4修复：用实际分支数判断，赛马且尚未有胜者时，本分支即胜者
+                        if (mode == 0 && !winnerSet.get() && !run.isInterrupt()) {
+                            if (winnerSet.compareAndSet(false, true)) {
+                                winnerPin.getValue(PinInteger.class).setValue(branchIndex);
+                                resultPin.getValue(PinBoolean.class).setValue(true);
+                                runnable.addLog("并行执行：" + branchLabel + "最先完成" + costLabel + "（赛马胜出）");
+                                stopOthers.run();
+                            }
+                        } else if (mode == 2 && !stopped.get()) {
+                            // 快速失败：分支以"未达"状态结束（链路上有动作走了 else 分支）
+                            if (branchFailed(run, currTask)) {
+                                resultPin.getValue(PinBoolean.class).setValue(false);
+                                runnable.addLog("并行执行：" + branchLabel + "失败" + costLabel + "，快速停止其他分支");
+                                stopOthers.run();
+                            }
+                        } else if (mode == 1 && !run.isInterrupt()) {
+                            runnable.addLog("并行执行：" + branchLabel + "完成" + costLabel);
                         }
-                    } else if (mode == 1 && !run.isInterrupt()) {
-                        runnable.addLog("并行执行：" + branchLabel + "完成" + costLabel);
+                    } catch (Exception e) {
+                        String msg = e.getMessage();
+                        runnable.addLog("并行执行：完成模式判定异常：" + e.getClass().getSimpleName()
+                                + (msg != null && !msg.isEmpty() ? ": " + msg : "") + "，分支" + branchIndex);
                     }
                 }
             }, true);
