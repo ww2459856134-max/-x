@@ -96,7 +96,7 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         // 收集已连线的分支针脚
         List<Pin> validPins = new ArrayList<>();
         List<Integer> skippedIndexes = new ArrayList<>();
-        collectBranches(validPins, skippedIndexes);
+        collectBranches(runnable, validPins, skippedIndexes);
         if (!skippedIndexes.isEmpty()) {
             StringBuilder skipped = new StringBuilder();
             for (Integer idx : skippedIndexes) {
@@ -250,18 +250,28 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     // ==================== 分支收集与命名 ====================
     /**
      * 分支针脚 = 已连线的动态执行针脚。
+     * <p>
+     * 幽灵连线防护：连线记录存在（isLinked）不代表对端有效——对端卡被删除、
+     * 或卡片反序列化降级重建后针脚 id 变化，getLinkedPin 都会解析失败。
+     * 这种分支若照常启动，InnerStartAction 里解析不到目标就静默结束，
+     * 表现为"连了线却什么都不执行、汇总日志一条不少"，极难排查。
+     * 这里提前解析验证，失效分支单独点名日志。
      */
-    private void collectBranches(List<Pin> branchPins, List<Integer> skippedIndexes) {
+    private void collectBranches(TaskRunnable runnable, List<Pin> branchPins, List<Integer> skippedIndexes) {
+        Task task = runnable.getTask();
         List<Pin> all = getPins();
         int displayIndex = 0;
         for (Pin pin : all) {
             if (pin == addPin) break;
             if (pin.isDynamic() && pin.isOut() && pin.isSameClass(PinExecute.class)) {
                 displayIndex++; // 对外分支序号按针脚位置计，与卡片上的针脚顺序一致
-                if (pin.isLinked()) {
-                    branchPins.add(pin);
-                } else {
+                if (!pin.isLinked()) {
                     skippedIndexes.add(displayIndex);
+                } else if (pin.getLinkedPin(task) == null) {
+                    // 有连线记录但对端解析失败：幽灵连线，单独点名
+                    runnable.addLog("并行执行：分支针脚 " + displayIndex + " 连线失效（对端卡已删除或针脚已重建），请删除该连线后重新连接");
+                } else {
+                    branchPins.add(pin);
                 }
             }
         }

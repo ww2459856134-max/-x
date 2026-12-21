@@ -311,7 +311,15 @@ public abstract class Action extends Identity implements PinListener {
         if (!pin.isOut()) return;
 
         Pin linkedPin = pin.getLinkedPin(runnable.getTask());
-        if (linkedPin == null) return;
+        if (linkedPin == null) {
+            // 幽灵连线：连线记录还在，但对端卡已删除或针脚已重建（id 变了），解析不出目标。
+            // 原实现静默 return，链路"无声断线"——并行执行的空分支（连了线却什么都不执行）
+            // 就是它造成的。只对"有连线记录却解析失败"打日志，正常的空分支（本来就没连）不打。
+            if (pin.isLinked()) {
+                runnable.addLog("连线失效：" + getTitle() + " 的连线目标不存在（对端卡可能已删除或针脚已重建），请删除该连线后重新连接");
+            }
+            return;
+        }
         Action action = runnable.getTask().getAction(linkedPin.getOwnerId());
         if (action == null) return;
 
