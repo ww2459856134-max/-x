@@ -124,8 +124,9 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         boolean debug = runnable.isDebug();
         if (debug) currTask.addFlag(Task.FLAG_DEBUG);
 
-        List<TaskRunnable> runnableList = new ArrayList<>();
-        List<Boolean> startedList = new ArrayList<>();
+        // 并发安全：分支 onFinish 在分支线程上遍历本列表（stopOthers / 暂停传播），
+        // 父线程同时还在提交循环里 add——普通 ArrayList 会 CME 或漏停，用 COW
+        List<TaskRunnable> runnableList = new java.util.concurrent.CopyOnWriteArrayList<>();
         // 分支计时基准：onFinish 时算「分支耗时 = 结束时刻 - 启动基准」，
         // 完成日志带耗时，debug 模式再打一张耗时汇总表，多分支一眼看出谁拖后腿
         long submitStart = System.currentTimeMillis();
@@ -195,14 +196,12 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
 
             // 坑1修复：分支启动失败（线程池满）不计入等待，立即记日志并放行 latch
             if (taskRunnable == null) {
-                startedList.add(false);
                 notStarted.incrementAndGet();
                 runnable.addLog("并行执行：" + branchLabel + "启动失败（线程池已满），已跳过");
                 latch.countDown();
             } else {
                 // 父任务暂停时传播到分支（独立 TaskRunnable 各自有锁，不传播就管不住）
                 taskRunnable.setPauseOwner(runnable);
-                startedList.add(true);
             }
         }
 
@@ -234,6 +233,9 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            // 父任务被停止：必须同步停掉所有分支，否则分支会成为继续点击/找图的僵尸
+            // （超时路径有 stopOthers，这里补中断路径的对称防护）
+            stopOthers.run();
             resultPin.getValue(PinBoolean.class).setValue(false);
         }
 
@@ -246,6 +248,13 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
         if (notStarted.get() > 0) {
             // 有分支没启动成功：不能宣称成功
             resultPin.getValue(PinBoolean.class).setValue(false);
+        }
+        // 汇合模式补结果：全部分支自然跑完（无超时、无启动失败、无中断）才算成功。
+        // 此前汇合模式没有任何路径置 true，下游布尔判断恒为 false
+        if (modeIndex() == 1 && !timeouted && notStarted.get() == 0 && !Thread.currentThread().isInterrupted()
+                && !runnable.isInterrupt()) {
+            // latch 计数归零 = 所有分支都自然跑完（精确，且对 1ms 内完成的分支无误判）
+            if (latch.getCount() == 0) resultPin.getValue(PinBoolean.class).setValue(true);
         }
 
         // debug 时打耗时汇总：分支N:xxms 一行列出，定位拖后腿分支
@@ -260,7 +269,9 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
                     maxIndex = i + 1;
                 }
                 if (i > 0) costs.append("、");
-                costs.append("分支").append(i + 1).append(":").append(cost).append("ms");
+                costs.append("分支").append(i + 1).append(":");
+                // 没记到耗时的分支 = 被停止或未启动完成，标注避免误读成 0ms
+                costs.append(cost > 0 ? cost + "ms" : "未完成");
             }
             if (maxCost > 0) costs.append("（最慢：分支").append(maxIndex).append("）");
             runnable.addLog(costs.toString());
@@ -329,7 +340,8 @@ public class ParallelExecuteAction extends ExecuteAction implements DynamicPinsA
     // 断线巡检结果缓存：键为任务实例，值为「链路签名 + 巡检结果」。
     // 签名 = 动作数 + 全任务执行链输入连线总数，任何加卡/删卡/连线的编辑都会改变签名，
     // 签名一致即任务未改动，直接复用上次结果，避免每次并行执行都全任务 O(N×M) 重扫
-    private static final Map<Task, Map.Entry<Long, List<String>>> inspectionCache = new java.util.WeakHashMap<>();
+    private static final Map<Task, Map.Entry<Long, List<String>>> inspectionCache =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /**
      * 全任务执行链断线巡检（只在发现问题时打日志，正常任务零开销日志）。
