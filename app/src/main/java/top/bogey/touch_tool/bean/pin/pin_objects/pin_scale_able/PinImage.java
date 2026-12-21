@@ -29,7 +29,7 @@ public class PinImage extends PinScaleAble<String> {
     // 循环任务每轮 copy 都产生新实例（image=null），导致同一张模板反复 Base64 解码。
     // 改为按 "value@scale" 全局缓存，解码一次全 App 复用；内存压力由 LruCache 自动淘汰。
     private static final android.util.LruCache<String, Bitmap> IMAGE_CACHE =
-            new android.util.LruCache<String, Bitmap>(32) {
+            new android.util.LruCache<String, Bitmap>(32 * 1024) { // maxSize 单位与 sizeOf 一致为 KB（32MB），原值 32 导致一张模板即逐出、缓存形同虚设
                 @Override
                 protected int sizeOf(String key, Bitmap bitmap) {
                     return Math.max(1, bitmap.getByteCount() / 1024); // KB

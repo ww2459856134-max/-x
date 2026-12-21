@@ -59,6 +59,8 @@ public class FindColorsAction extends FindExecuteAction {
         PinNumber<?> similarity = getPinValue(runnable, similarityPin);
 
         PinList list = areasPin.getValue(PinList.class);
+        // 入口清空上轮结果：list 是针脚本体引用，重试/循环间不清会无限累积（拖慢下游与存档）
+        list.clear();
         List<Rect> rectList = DisplayUtil.matchColor(bitmap, template.getValue().getColor(), null, similarity.intValue());
         if (rectList != null && !rectList.isEmpty()) {
             int minArea = template.getValue().getMinArea();

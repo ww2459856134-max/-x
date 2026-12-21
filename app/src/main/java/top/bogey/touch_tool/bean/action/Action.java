@@ -410,7 +410,10 @@ public abstract class Action extends Identity implements PinListener {
         // 变量插值：针脚自身值（未连线）中的 {变量名} 在运行时替换为变量值；返回拷贝，不污染针脚原配置
         // 代码文本（JS/SQL）除外，避免误伤代码中的大括号；任何异常都不影响任务继续执行
         // 类型判断用针脚本体值（声明类型可靠），插值结果写进拷贝；拷贝类型丢失时直接换新串
-        T value = returnValue(pin.getValue());
+        // 性能快速路径：纯值语义且无插值可能的标量针脚直接返回本体引用，
+        // 省去 Gson 深拷贝（每步派发开销的一半来自这里）；文本/容器/图片不进快速路径
+        T value = fastReturnValue(pin.getValue());
+        if (value == null) value = returnValue(pin.getValue());
         interpolationDiag = null;
         PinObject live = pin.getValue();
         // 区间插值：区间针脚（如执行前延迟的最小/最大）配置了表达式时，插值后解析写入拷贝；失败保持原值
@@ -522,6 +525,32 @@ public abstract class Action extends Identity implements PinListener {
     protected <T extends PinObject> T returnValue(T value) {
         if (value instanceof PinList || value instanceof PinMap) return value;
         return (T) value.copy();
+    }
+
+    // 快速路径白名单：不可变/纯值语义的标量针脚，动作侧只读，返回本体引用不会污染配置
+    // 精确类型匹配（不用 instanceof），子类行为未知时不放行
+    private static final java.util.Set<Class<?>> FAST_REF_PINS = java.util.Set.of(
+            top.bogey.touch_tool.bean.pin.pin_objects.PinBoolean.class,
+            top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinInteger.class,
+            top.bogey.touch_tool.bean.pin.pin_objects.pin_number.PinDouble.class,
+            top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinColor.class,
+            top.bogey.touch_tool.bean.pin.pin_objects.PinValueArea.class,
+            top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinArea.class);
+
+    /**
+     * 快速返回：标量针脚无插值表达式时直接返回本体引用，避免 Gson 深拷贝。
+     * 不满足快速路径条件时返回 null（调用方回退到 returnValue 拷贝）。
+     * 文本（PinString）暂不进快速路径：动作侧存在对返回值 setValue 的可能，需逐个确认后再放开。
+     */
+    @SuppressWarnings("unchecked")
+    private <T extends PinObject> T fastReturnValue(PinObject live) {
+        if (live == null) return null;
+        if (!FAST_REF_PINS.contains(live.getClass())) return null;
+        // 配置了插值表达式时不能返回本体：插值结果要写进拷贝
+        if (live instanceof PinValueArea a && a.getExpression() != null && a.getExpression().contains("{")) return null;
+        if (live instanceof PinArea a && a.getExpression() != null && a.getExpression().contains("{")) return null;
+        if (live instanceof PinNumber<?> n && n.getExpression() != null && n.getExpression().contains("{")) return null;
+        return (T) live;
     }
 
     public void check(ActionCheckResult result, Task task) {

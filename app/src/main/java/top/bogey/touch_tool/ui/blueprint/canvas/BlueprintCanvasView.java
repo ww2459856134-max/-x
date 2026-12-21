@@ -159,19 +159,22 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             new top.bogey.touch_tool.bean.other.run.RunResultSaver.OnRunResultListener() {
                 @Override
                 public void onRunResultRecorded() {
+                    // 无 actionId 的旧回调：退回全量刷新（频次低）
+                    onRunResultRecorded(null);
+                }
+
+                @Override
+                public void onRunResultRecorded(String actionId) {
                     post(new Runnable() {
                         @Override
                         public void run() {
-                            BlueprintCanvasView.this.renderCache.clear();
-                            BlueprintCanvasView.this.invalidate();
-                            int matched = 0;
-                            for (String id : BlueprintCanvasView.this.scene.nodeMap.keySet()) {
-                                if (top.bogey.touch_tool.bean.other.run.RunResultSaver.getInstance().get(id) != null) matched++;
+                            // 单卡失效：只重建结果变化的那张卡，不再摧毁整库 RenderNode（每条运行结果都全清一次）
+                            if (actionId != null) {
+                                BlueprintCanvasView.this.renderCache.invalidateCard(actionId);
+                            } else {
+                                BlueprintCanvasView.this.renderCache.clear();
                             }
-                            top.bogey.touch_tool.utils.DevDiag.log("run", "afterRecord matched=" + matched + "/"
-                                    + BlueprintCanvasView.this.scene.nodeMap.size()
-                                    + " resultIds=" + top.bogey.touch_tool.bean.other.run.RunResultSaver.getInstance().actionIds()
-                                    + " sceneIds=" + BlueprintCanvasView.this.scene.nodeMap.keySet());
+                            BlueprintCanvasView.this.invalidate();
                         }
                     });
                 }

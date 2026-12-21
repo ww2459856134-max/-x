@@ -5,7 +5,6 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.Stack;
 import java.util.concurrent.Future;
@@ -93,7 +92,7 @@ public class TaskRunnable implements Runnable {
             setupRunScreen();
 
             task.execute(this, startAction, result -> {
-                if (result) listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onStart(this));
+        for (ITaskListener l : listeners) if (l != null) l.onStart(this);
             });
         } catch (Exception e) {
             e.printStackTrace();
@@ -121,7 +120,7 @@ public class TaskRunnable implements Runnable {
         } finally {
             interrupt = true;
             teardownRunScreen();
-            listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onFinish(this));
+        for (ITaskListener l : listeners) if (l != null) l.onFinish(this);
         }
     }
 
@@ -366,7 +365,7 @@ public class TaskRunnable implements Runnable {
             return;
         }
         progress++;
-        listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onExecute(this, action, progress));
+        for (ITaskListener l : listeners) if (l != null) l.onExecute(this, action, progress);
 
         if (targetActionId != null && targetActionId.equals(action.getId())) {
             targetReached = true;
@@ -378,7 +377,7 @@ public class TaskRunnable implements Runnable {
     }
 
     public void addCalculateProgress(Action action) {
-        listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onCalculate(this, action));
+        for (ITaskListener l : listeners) if (l != null) l.onCalculate(this, action);
         checkStatus();
     }
 
@@ -550,14 +549,14 @@ public class TaskRunnable implements Runnable {
     public synchronized void forcePause() {
         if (forcePaused) return;
         forcePaused = true;
-        listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onPauseChanged(this, true));
+        for (ITaskListener l : listeners) if (l != null) l.onPauseChanged(this, true);
     }
 
     public synchronized void forceResume() {
         if (!forcePaused) return;
         forcePaused = false;
         notifyAll();
-        listeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onPauseChanged(this, false));
+        for (ITaskListener l : listeners) if (l != null) l.onPauseChanged(this, false);
     }
 
 

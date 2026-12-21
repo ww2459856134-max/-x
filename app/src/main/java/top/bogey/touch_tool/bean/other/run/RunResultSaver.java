@@ -32,6 +32,10 @@ public class RunResultSaver {
 
     @SerializedName("results")
     private final Map<String, ActionRunResult> results = new ConcurrentHashMap<>();
+
+    // SimpleDateFormat 非线程安全且构造较贵（~15µs），任务多线程每步都格式化一次——按线程复用
+    private static final ThreadLocal<java.text.SimpleDateFormat> TIME_FORMAT =
+            ThreadLocal.withInitial(() -> new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault()));
     // 每个任务本轮运行的开始时间戳：用于区分"本次执行过"与"上次残留"（时间戳方案天然免疫重复 beginRun）
     @SerializedName("runMarks")
     private final Map<String, Long> runMarks = new ConcurrentHashMap<>();
@@ -171,7 +175,7 @@ public class RunResultSaver {
             if (status == ActionRunResult.STATUS_SUCCESS) stats.success++;
             else if (status == ActionRunResult.STATUS_UNACHIEVED) stats.unachieved++;
             else stats.error++;
-            stats.lastRunTime = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(new java.util.Date());
+            stats.lastRunTime = TIME_FORMAT.get().format(new java.util.Date());
             long[] agg = stats.actionAgg.computeIfAbsent(action.getId(), k -> new long[3]);
             agg[0]++;
             agg[1] += duration;
