@@ -48,6 +48,19 @@ public class TaskRunnable implements Runnable {
     private boolean cacheLog = false;
     private final List<LogInfo> cacheLogList = new ArrayList<>();
 
+    // 已消耗的下游子树耗时累计（毫秒）。executeNext 是同步递归：每层把自己
+    // execute 的总耗时累加上来，父层用「总耗时 - 增量」算出不含下游的本卡耗时。
+    // 仅同一线程内嵌套调用，无并发问题；并行分支各自持有独立 TaskRunnable
+    private long childTimeConsumed = 0;
+
+    public long getChildTimeConsumed() {
+        return childTimeConsumed;
+    }
+
+    public void addChildTimeConsumed(long time) {
+        childTimeConsumed += time;
+    }
+
     private boolean logged = false;
     private final Stack<LogInfo> logStack = new Stack<>();
     private final Stack<Integer> logStackIndex = new Stack<>();

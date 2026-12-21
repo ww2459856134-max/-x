@@ -15,6 +15,9 @@ public class ActionRunResult {
     public final String taskId;
     public final int status;
     public final long duration;
+    // 本卡自身耗时（不含下游同步递归链）。duration 是含下游的总耗时，
+    // 两者相等（叶子卡）时角标只显示一个值
+    public final long ownDuration;
     public final long timestamp;
     // 输出针脚快照：[针脚名, 针脚值文本]
     public final List<String[]> outputs = new ArrayList<>();
@@ -28,11 +31,16 @@ public class ActionRunResult {
     }
 
     public ActionRunResult(String actionId, int status, long duration, String taskId, long timestamp) {
+        this(actionId, status, duration, taskId, timestamp, duration);
+    }
+
+    public ActionRunResult(String actionId, int status, long duration, String taskId, long timestamp, long ownDuration) {
         this.actionId = actionId;
         this.status = status;
         this.duration = duration;
         this.taskId = taskId;
         this.timestamp = timestamp;
+        this.ownDuration = ownDuration;
     }
 
     /** 耗时显示：小于 1 秒保留毫秒，否则用秒。 */

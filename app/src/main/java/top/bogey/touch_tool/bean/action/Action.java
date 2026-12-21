@@ -335,6 +335,7 @@ public abstract class Action extends Identity implements PinListener {
         }
         long runStartTime = System.currentTimeMillis();
         String taskId = runnable.getStartTask().getId();
+        long childBase = runnable.getChildTimeConsumed();
         // 开始执行先打"运行中"标记，编辑页角标实时跟随（手动执行专项 #9）
         RunResultSaver.getInstance().markRunning(action, taskId);
         try {
@@ -348,13 +349,21 @@ public abstract class Action extends Identity implements PinListener {
             }
             int status = action.isUnachieved() ? 1 : 0;
             String shot = status != 0 ? RunResultSaver.getInstance().saveFailureScreenshot(taskId) : null;
-            RunResultSaver.getInstance().record(action, status, System.currentTimeMillis() - runStartTime, taskId, shot);
+            // 双显耗时：inclusive 含下游整条同步递归链，own 只算本卡自身
+            long inclusive = System.currentTimeMillis() - runStartTime;
+            long own = Math.max(0L, inclusive - (runnable.getChildTimeConsumed() - childBase));
+            RunResultSaver.getInstance().record(action, status, inclusive, taskId, shot, null, own);
         } catch (Exception e) {
             String shot = RunResultSaver.getInstance().saveFailureScreenshot(taskId);
             String reason = e.getClass().getSimpleName()
                     + (e.getMessage() != null && !e.getMessage().isEmpty() ? ": " + e.getMessage() : "");
-            RunResultSaver.getInstance().record(action, 2, System.currentTimeMillis() - runStartTime, taskId, shot, reason);
+            long inclusive = System.currentTimeMillis() - runStartTime;
+            long own = Math.max(0L, inclusive - (runnable.getChildTimeConsumed() - childBase));
+            RunResultSaver.getInstance().record(action, 2, inclusive, taskId, shot, reason, own);
             throw e;
+        } finally {
+            // 本层总耗时累加进计数器，供父层扣减
+            runnable.addChildTimeConsumed(System.currentTimeMillis() - runStartTime);
         }
     }
 

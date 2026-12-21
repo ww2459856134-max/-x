@@ -2235,7 +2235,13 @@ public final class BlueprintRenderer {
                 text = "";
             } else if (result.status == top.bogey.touch_tool.bean.other.run.ActionRunResult.STATUS_SUCCESS) {
                 color = 0xFF2E7D32;
-                text = top.bogey.touch_tool.bean.other.run.ActionRunResult.formatDuration(result.duration);
+                // 双显耗时：本卡自身 / 含下游。叶子卡两者相等，只显示一个
+                String own = top.bogey.touch_tool.bean.other.run.ActionRunResult.formatDuration(result.ownDuration);
+                if (result.ownDuration != result.duration) {
+                    text = own + "/" + top.bogey.touch_tool.bean.other.run.ActionRunResult.formatDuration(result.duration);
+                } else {
+                    text = own;
+                }
             } else if (result.status == top.bogey.touch_tool.bean.other.run.ActionRunResult.STATUS_UNACHIEVED) {
                 // 未达成用红色
                 color = 0xFFE24B4A;

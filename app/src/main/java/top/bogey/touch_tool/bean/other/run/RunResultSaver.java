@@ -162,12 +162,17 @@ public class RunResultSaver {
     }
 
     public void record(Action action, int status, long duration, String taskId, String screenshotPath) {
-        record(action, status, duration, taskId, screenshotPath, null);
+        record(action, status, duration, taskId, screenshotPath, null, duration);
     }
 
     public void record(Action action, int status, long duration, String taskId, String screenshotPath, String errorMessage) {
+        record(action, status, duration, taskId, screenshotPath, errorMessage, duration);
+    }
+
+    /** 双显耗时：duration 含下游整条链，ownDuration 只算本卡自身 */
+    public void record(Action action, int status, long duration, String taskId, String screenshotPath, String errorMessage, long ownDuration) {
         try {
-            ActionRunResult result = new ActionRunResult(status, duration);
+            ActionRunResult result = new ActionRunResult(action.getId(), status, duration, taskId, System.currentTimeMillis(), ownDuration);
             result.screenshotPath = screenshotPath;
             result.errorMessage = errorMessage;
             TaskStats stats = getStats(taskId);
