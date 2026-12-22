@@ -286,7 +286,6 @@
     <string name="model_manager">模型管理</string>
     <string name="image_recognition_tool">图片识别</string>
     <string name="memory_diag_tool">内存诊断</string>
-    <string name="ui_dump_tool">页面控件树</string>
 
 
     <!-- 模型管理 -->

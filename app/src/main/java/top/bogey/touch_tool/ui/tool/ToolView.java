@@ -38,7 +38,6 @@ public class ToolView extends Fragment {
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
     public static final String TOOL_IMAGE_RECOGNITION = "image_recognition";
     public static final String TOOL_MEMORY_DIAG = "memory_diag";
-    public static final String TOOL_UI_DUMP = "ui_dump";
 
     @Nullable
     @Override
@@ -56,7 +55,6 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
         items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
         items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
-        items.add(new ToolItem(TOOL_UI_DUMP, R.drawable.icon_widgets, R.string.ui_dump_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
@@ -94,7 +92,6 @@ public class ToolView extends Fragment {
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
             case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
             case TOOL_MEMORY_DIAG -> showMemoryDiagDialog(context);
-            case TOOL_UI_DUMP -> showUiDumpDialog(context);
         }
     }
 
@@ -140,65 +137,6 @@ public class ToolView extends Fragment {
                 .setTitle("图片识别")
                 .setView(scroll)
                 .setPositiveButton("完成", null)
-                .show();
-    }
-
-    /** 页面控件树（_64t）：入口先出「选择控件」预览悬浮窗，点悬浮窗上的选择控件按钮
-     *  才开始 Shizuku dump 读取；读成功直接进全屏选择器，失败回落文本诊断。 */
-    private static void showUiDumpDialog(android.content.Context context) {
-        top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView keepView =
-                (top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView)
-                        top.bogey.touch_tool.utils.float_window_manager.FloatWindow.getView(
-                                top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView.class.getName());
-        if (keepView == null) {
-            // 保活浮窗缺失（极端情况）：退回「点了就读」的旧流程
-            dumpAndShowPicker(context);
-            return;
-        }
-        new top.bogey.touch_tool.ui.blueprint.picker.NodePickerPreview(
-                keepView.getThemeContext(), null, null, null, () -> dumpAndShowPicker(context)).show();
-    }
-
-    private static void dumpAndShowPicker(android.content.Context context) {
-        android.widget.Toast.makeText(context, "正在读取页面控件…", android.widget.Toast.LENGTH_SHORT).show();
-        top.bogey.touch_tool.utils.ThreadUtil.execute(() -> {
-            top.bogey.touch_tool.service.super_user.ISuperUser su = top.bogey.touch_tool.service.super_user.SuperUser.getInstance();
-            String xml = null;
-            String failReason;
-            if (!(su instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku)) {
-                failReason = "当前特权通道不是 Shizuku（现在是 " + su.getClass().getSimpleName()
-                        + "）。控件树读取需要 Shizuku：请在 Shizuku App 里授权后重试。";
-            } else {
-                xml = shizuku.dumpWindowHierarchy(0);
-                failReason = shizuku.lastDumpDiag;
-            }
-            String failFinal = failReason;
-            java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> roots = top.bogey.touch_tool.utils.UiHierarchy.parseTree(xml);
-            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-            handler.post(() -> {
-                if (roots.isEmpty()) {
-                    showUiDumpFailDialog(context, failFinal);
-                } else {
-                    top.bogey.touch_tool.ui.blueprint.picker.NodePicker.showPicker(null, roots);
-                }
-            });
-        });
-    }
-
-    private static void showUiDumpFailDialog(android.content.Context context, String failReason) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("❌ 读取失败\n").append(failReason == null || failReason.isEmpty()
-                ? "原因未知（可稍后重试）" : failReason)
-                .append("\n\n常见原因：页面动画未落定（稍候重试）、弹窗抢了焦点、目标 App 禁止辅助读取。");
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
-                .setTitle("页面控件树")
-                .setMessage(sb.toString())
-                .setPositiveButton("复制原因", (d, w) -> {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager) context.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("控件树诊断", sb.toString()));
-                    android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("完成", null)
                 .show();
     }
 
