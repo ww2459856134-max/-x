@@ -570,7 +570,14 @@ public class ShizukuService extends IShizukuService.Stub {
                 dumpDiag = "读取瞬间文件已消失: " + found + "\n" + (b64.getOutput() == null ? "" : b64.getOutput().trim());
                 return null;
             }
-            String b64s = b64.getOutput().replaceAll("[\s]", "");
+            // 逐字符过滤（只用 isLetterOrDigit/+/=），稳妥避开转义陷阱；MIME 解码器本身也忽略换行
+            StringBuilder b64sb = new StringBuilder(b64.getOutput().length());
+            for (char c : b64.getOutput().toCharArray()) {
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=') {
+                    b64sb.append(c);
+                }
+            }
+            String b64s = b64sb.toString();
             int drop = 0;
             if (b64s.length() % 4 != 0) {
                 drop = b64s.length() % 4;
@@ -578,7 +585,7 @@ public class ShizukuService extends IShizukuService.Stub {
             }
             byte[] gz;
             try {
-                gz = java.util.Base64.getDecoder().decode(b64s);
+                gz = java.util.Base64.getMimeDecoder().decode(b64s);
             } catch (IllegalArgumentException e) {
                 dumpDiag = "base64 解码失败（非 base64 内容片段: " + b64.getOutput().trim().substring(0, Math.min(120, b64.getOutput().trim().length())) + "）: " + e;
                 return null;
