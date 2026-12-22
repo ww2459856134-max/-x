@@ -19,6 +19,7 @@ import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinColor;
 import top.bogey.touch_tool.databinding.ViewToolBinding;
+import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.ui.blueprint.picker.ColorPickerPreview;
 import top.bogey.touch_tool.ui.blueprint.picker.NodePickerPreview;
@@ -34,6 +35,7 @@ public class ToolView extends Fragment {
     public static final String TOOL_RUNNING_LOG = "running_log";
     public static final String TOOL_MODEL_MANAGER = "model_manager";
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
+    public static final String TOOL_IMAGE_RECOGNITION = "image_recognition";
 
     @Nullable
     @Override
@@ -49,6 +51,7 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_COLOR_PICKER, R.drawable.icon_palette, R.string.color_picker));
         items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_draw, R.string.running_log));
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
+        items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
@@ -80,7 +83,124 @@ public class ToolView extends Fragment {
             case TOOL_COLOR_PICKER -> new ColorPickerPreview(context, null, new PinColor.ColorInfo(0, 0, 0)).show();
             case TOOL_RUNNING_LOG -> new LogFloatView(context).show();
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
+            case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
         }
+    }
+
+    /** 图片识别配置：识别性能相关开关集中在此（从设置页迁移），Switch 行即时生效，档位行点开单选 */
+    private static void showImageConfigDialog(android.content.Context context) {
+        var ss = top.bogey.touch_tool.bean.save.setting.SettingSaver.class;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        android.widget.LinearLayout root = new android.widget.LinearLayout(context);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (18 * context.getResources().getDisplayMetrics().density);
+        int padH = (int) (24 * context.getResources().getDisplayMetrics().density);
+        root.setPadding(padH, pad, padH, 0);
+        scroll.addView(root);
+
+        // ---- Switch 行 ----
+        root.addView(switchRow(context, "识别学习器", "识图卡自动积累命中位置热度、失败干扰样本与分数分布，越用越快越准",
+                SettingSaver.IMAGE_LEARNER_ENABLE));
+        root.addView(switchRow(context, "热度快扫", "先扫历史命中集中的小区域（毫秒级），命中即省掉全图扫描",
+                SettingSaver.IMAGE_LEARNER_HOTROI));
+        root.addView(switchRow(context, "重试缓存", "等待重试时画面与上轮一致则直接沿用上轮结论，单轮识别接近零耗时",
+                SettingSaver.IMAGE_RETRY_CACHE));
+        root.addView(switchRow(context, "模板缓存", "模板的灰度图、自动蒙版、特征点描述子提前生成好，匹配时直接复用",
+                SettingSaver.IMAGE_TPL_CACHE));
+        root.addView(switchRow(context, "特征点兜底", "智能链最后一级，对旋转/缩放/形变鲁棒但最贵",
+                SettingSaver.IMAGE_ORB_FALLBACK));
+        root.addView(switchRow(context, "共享批次帧", "并行识图时领队截屏只读共享给同批分支（零拷贝），各分支截图约1毫秒",
+                SettingSaver.IMAGE_MIRROR_SHARED_FRAME));
+        root.addView(switchRow(context, "多尺度扫描", "模板按多个缩放档逐档扫描，仅模板与屏幕 DPI 不一致排查时临时打开",
+                SettingSaver.IMAGE_MULTI_SCALE));
+
+        // ---- 档位行（点开单选）----
+        root.addView(selectRow(context, "金字塔粗筛档位",
+                new String[]{"自动（推荐）", "关闭（全图直扫）", "K=4（小模板兜底）", "K=8（最快）"},
+                SettingSaver.IMAGE_PYRAMID_K, v -> { }));
+        root.addView(selectRow(context, "并发保险丝",
+                new String[]{"限 2 路（推荐）", "关闭（不限流）", "限 3 路", "限 4 路"},
+                SettingSaver.IMAGE_FUSE_GATE, v -> { }));
+        root.addView(selectRow(context, "GPU 加速",
+                new String[]{"自动（推荐）", "强制开", "强制关"},
+                SettingSaver.IMAGE_GPU_MODE, v -> top.bogey.touch_tool.utils.DisplayUtil.setGpuMode(v)));
+
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle("图片识别")
+                .setView(scroll)
+                .setPositiveButton("完成", null)
+                .show();
+    }
+
+    /** Switch 行：标题+说明+开关，点击切换即时写入设置 */
+    private static android.view.View switchRow(android.content.Context context, String title, String desc,
+                                               top.bogey.touch_tool.bean.save.setting.SettingSave<Boolean> setting) {
+        android.widget.LinearLayout row = new android.widget.LinearLayout(context);
+        row.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int padV = (int) (10 * context.getResources().getDisplayMetrics().density);
+        row.setPadding(0, padV, 0, padV);
+
+        android.widget.LinearLayout head = new android.widget.LinearLayout(context);
+        head.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        android.widget.TextView tv = new android.widget.TextView(context);
+        tv.setText(title);
+        tv.setTextSize(16);
+        tv.setTextColor(context.getColor(android.R.color.primary_text_light));
+        tv.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(tv);
+
+        com.google.android.material.materialswitch.MaterialSwitch sw = new com.google.android.material.materialswitch.MaterialSwitch(context);
+        sw.setChecked(setting.get());
+        sw.setOnCheckedChangeListener((b, v) -> setting.set(v));
+        head.addView(sw);
+
+        row.addView(head);
+
+        android.widget.TextView dv = new android.widget.TextView(context);
+        dv.setText(desc);
+        dv.setTextSize(12);
+        dv.setAlpha(0.65f);
+        dv.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(dv);
+        return row;
+    }
+
+    /** 档位行：标题+当前值，点开单选对话框 */
+    private static android.view.View selectRow(android.content.Context context, String title, String[] labels,
+                                               top.bogey.touch_tool.bean.save.setting.SettingSave<Integer> setting,
+                                               java.util.function.IntConsumer after) {
+        int padV = (int) (10 * context.getResources().getDisplayMetrics().density);
+        android.widget.LinearLayout row = new android.widget.LinearLayout(context);
+        row.setOrientation(android.widget.LinearLayout.VERTICAL);
+        row.setPadding(0, padV, 0, padV);
+
+        android.widget.TextView tv = new android.widget.TextView(context);
+        tv.setTextSize(16);
+        tv.setTextColor(context.getColor(android.R.color.primary_text_light));
+        Runnable refresh = () -> tv.setText(title + "：" + labels[Math.max(0, Math.min(labels.length - 1, setting.get()))]);
+        refresh.run();
+        row.addView(tv);
+
+        android.widget.TextView dv = new android.widget.TextView(context);
+        dv.setText("点击选择档位");
+        dv.setTextSize(12);
+        dv.setAlpha(0.65f);
+        row.addView(dv);
+
+        row.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, setting.get(), (d, which) -> {
+                    setting.set(which);
+                    after.accept(which);
+                    refresh.run();
+                    d.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show());
+        return row;
     }
 
     /** 主屏截图模式七选一：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。 */
