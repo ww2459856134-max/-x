@@ -69,6 +69,16 @@ public class MainScreenMirror {
      *  前提 = 调用方只读、不 recycle、不改写。该对象永不进 cache、永不与 heartBitmap 混用。 */
     private static volatile Bitmap batchFrame = null;
     private static volatile long batchFrameTs = 0;
+    /// 共享批次帧换代计数：领队每次 acquire 新帧时递增。
+    /// 配合金字塔粗筛的同帧缩图缓存——令牌相同 ⇒ 帧内容相同（batchFrame 换代必换新实例，
+    /// 旧实例只读不擦写；副本池副本/heartBitmap 复用擦写实例拿不到令牌，不参与缓存）
+    private static volatile long frameEpoch = 0;
+
+    /** 共享批次帧令牌：只有当前 batchFrame 有效；其他来源（副本池副本、heartBitmap 等
+     *  可能同实例换内容的帧）返回 0，调用方按「不可缓存」处理 */
+    public static long frameTokenOf(Bitmap frame) {
+        return frame != null && frame == batchFrame ? frameEpoch : 0L;
+    }
 
     /** 建屏失败/无帧后调用：本会话不再尝试镜像。 */
     public static synchronized void banForSession() {
@@ -404,6 +414,7 @@ public class MainScreenMirror {
                         // 领队：新帧自己返回（作为共享批次帧，同批 joiner 零拷贝直用），
                         // 同时 copy 一份入缓存并立即补货副本池（关共享开关时的回退通道）。
                         // 缓存不能直接引用 fresh：心跳纪律要求 cache 与外发对象隔离
+                        frameEpoch++;
                         batchFrame = fresh;
                         batchFrameTs = now;
                         Bitmap cacheCopy = fresh.copy(Bitmap.Config.ARGB_8888, false);

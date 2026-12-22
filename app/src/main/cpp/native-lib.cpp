@@ -10,6 +10,7 @@
 #include "opencv2/core/ocl.hpp"
 
 #include <atomic>
+#include <mutex>
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 
@@ -23,6 +24,38 @@
 using namespace std;
 using namespace cv;
 
+
+// ---- 同帧缩图缓存（金字塔粗筛提速）：镜像共享批次帧下多个分支拿到同一帧，
+// 各自做 1/K 整屏 INTER_AREA 缩放是重复劳动；以 Java 侧帧令牌（frameToken，同令牌⇒同内容）
+// 为键缓存缩图，同批分支只算一次。容量 4 环形替换（4 张 1/8 缩图 ≈ 数百 KB）。
+// 令牌 0（非共享帧来源：副本池副本/heartBitmap 复用擦写实例）绝不缓存，防脏缓存。
+// 键含灰度标志：灰度/彩色两引擎可能先后用同一帧，缩图通道数不同不能混用。
+static std::mutex g_frameSmallMutex;
+struct FrameSmallCacheEntry {
+    long token = 0;
+    int w = 0, h = 0;
+    bool gray = false;
+    Mat small;
+};
+static FrameSmallCacheEntry g_frameSmallCache[4];
+static int g_frameSmallCursor = 0;
+
+static Mat *lookupFrameSmall(long token, int w, int h, bool gray) {
+    lock_guard<mutex> lk(g_frameSmallMutex);
+    for (auto &e : g_frameSmallCache) {
+        if (e.token == token && e.w == w && e.h == h && e.gray == gray && !e.small.empty()) return &e.small;
+    }
+    return nullptr;
+}
+
+static void storeFrameSmall(long token, int w, int h, bool gray, const Mat &small) {
+    if (small.empty()) return;
+    lock_guard<mutex> lk(g_frameSmallMutex);
+    FrameSmallCacheEntry &e = g_frameSmallCache[g_frameSmallCursor];
+    g_frameSmallCursor = (g_frameSmallCursor + 1) % 4;
+    e.token = token; e.w = w; e.h = h; e.gray = gray;
+    e.small = small; // Mat 引用计数浅拷贝，缩图只读匹配无竞争
+}
 
 static jobject createMatchResult(JNIEnv *env, jdouble value, jint x, jint y, jint width, jint height) {
     auto resultClass = (jclass) env->FindClass("top/bogey/touch_tool/utils/MatchResult");
@@ -352,7 +385,7 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, co
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jint pyramidK, jlong cache) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jint pyramidK, jlong frameToken, jlong cache) {
     int scale = speed;
     // 模板缓存（性能优化 #1）：模板派生物（灰度/蒙版/ORB）跨帧复用
     TplEntry *entry = cache ? reinterpret_cast<TplEntry *>(cache) : nullptr;
@@ -462,7 +495,15 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
 
     if (K > 0) {
         Mat srcSmall, tmpSmall;
-        resize(src, srcSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
+        // 同帧缩图缓存：共享批次帧（frameToken>0）下同批分支共用一份 1/K 缩图，
+        // 只有第一个到的分支付 resize 成本，其余直取缓存
+        Mat *cachedSmall = (frameToken != 0) ? lookupFrameSmall(frameToken, src.cols, src.rows, gray) : nullptr;
+        if (cachedSmall != nullptr) {
+            srcSmall = *cachedSmall;
+        } else {
+            resize(src, srcSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
+            if (frameToken != 0) storeFrameSmall(frameToken, src.cols, src.rows, gray, srcSmall);
+        }
         resize(tmp, tmpSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
 
         Mat coarse;

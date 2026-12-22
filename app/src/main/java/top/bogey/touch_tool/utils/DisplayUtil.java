@@ -369,7 +369,13 @@ public class DisplayUtil {
         return idx == 1 ? -1 : (idx == 2 ? 4 : (idx == 3 ? 8 : 0));
     }
 
-    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, int pyramidK, long cache);
+    /** 帧令牌：镜像共享批次帧返回换代计数（同令牌⇒同内容，可作 native 缩图缓存键），
+     *  其余来源返回 0（不可缓存，防 heartBitmap 同实例擦写等场景脏缓存） */
+    private static long frameToken(Bitmap frame) {
+        return top.bogey.touch_tool.service.display.MainScreenMirror.frameTokenOf(frame);
+    }
+
+    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, int pyramidK, long frameToken, long cache);
 
     // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
     public static final int FEATURE_MATCH_SPEED = 3;
@@ -755,7 +761,7 @@ public class DisplayUtil {
         }
         MatchResult matchResult;
         try {
-            matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, pyramidK(), prepareTemplate(template));
+            matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, pyramidK(), frameToken(bitmap), prepareTemplate(template));
         } finally {
             if (fullScan) heavyMatchGate.release();
         }
