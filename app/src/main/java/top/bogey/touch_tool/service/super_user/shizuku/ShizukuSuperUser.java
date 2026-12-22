@@ -482,7 +482,10 @@ public class ShizukuSuperUser implements ISuperUser {
     /** 在 Shizuku 服务端进程里跑命令（独立于用户服务），读 stdout，最多 50 行。 */
     private String serverCmd(String[] cmd) {
         try {
-            Process p = Shizuku.newProcess(cmd, null, null);
+            // bundled shizuku-api 里 newProcess 是 private，但运行时 binder 通道可用，反射调用
+            java.lang.reflect.Method m = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+            m.setAccessible(true);
+            Process p = (Process) m.invoke(null, cmd, null, null);
             java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
             StringBuilder sb = new StringBuilder();
             String line;
