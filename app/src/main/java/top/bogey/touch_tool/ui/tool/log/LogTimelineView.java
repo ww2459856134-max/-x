@@ -42,9 +42,9 @@ public class LogTimelineView extends View {
 
     private static final long[] TICK_STEPS = {100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000};
 
-    private final int rowHeight = (int) DisplayUtil.dp2px(getContext(), 30);
+    private final int rowHeight = (int) DisplayUtil.dp2px(getContext(), 36);
     private final int rulerHeight = (int) DisplayUtil.dp2px(getContext(), 22);
-    private final int nameWidth = (int) DisplayUtil.dp2px(getContext(), 96);
+    private final int nameWidth = (int) DisplayUtil.dp2px(getContext(), 156);
     private final int barHeight = (int) DisplayUtil.dp2px(getContext(), 20);
     private final int hPadding = (int) DisplayUtil.dp2px(getContext(), 8);
     private final int minBarWidth = (int) DisplayUtil.dp2px(getContext(), 3);
@@ -53,6 +53,7 @@ public class LogTimelineView extends View {
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint selectPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint namePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint timePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint tickPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
 
@@ -85,6 +86,8 @@ public class LogTimelineView extends View {
         selectPaint.setAlpha(40);
         namePaint.setColor(DisplayUtil.getAttrColor(context, com.google.android.material.R.attr.colorOnSurface));
         namePaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11, getResources().getDisplayMetrics()));
+        timePaint.setColor(DisplayUtil.getAttrColor(context, com.google.android.material.R.attr.colorOutline));
+        timePaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9, getResources().getDisplayMetrics()));
         tickPaint.setColor(DisplayUtil.getAttrColor(context, com.google.android.material.R.attr.colorOutline));
         tickPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9, getResources().getDisplayMetrics()));
     }
@@ -142,7 +145,7 @@ public class LogTimelineView extends View {
         for (long t = 0; t <= span; t += step) {
             float x = nameWidth + t * scale;
             canvas.drawLine(x, rulerHeight - DisplayUtil.dp2px(getContext(), 4), x, rulerHeight, linePaint);
-            String label = span >= 60000 ? (t / 60000) + "分" + (t % 60000 / 1000 > 0 ? (t % 60000 / 1000) + "秒" : "") : (t / 1000f) + "s";
+            String label = relTime(t);
             float textX = Math.min(Math.max(x - tickPaint.measureText(label) / 2, 0), width - tickPaint.measureText(label));
             canvas.drawText(label, textX, rulerHeight - DisplayUtil.dp2px(getContext(), 8), tickPaint);
         }
@@ -157,9 +160,15 @@ public class LogTimelineView extends View {
                 canvas.drawRect(rect, selectPaint);
             }
 
+            // 两行：动作名 + 开始~结束 · 耗时
             CharSequence name = TextUtils.ellipsize(entry.name, namePaint, nameWidth - hPadding * 2f, TextUtils.TruncateAt.END);
-            float textY = y + rowHeight / 2f - (namePaint.descent() + namePaint.ascent()) / 2;
-            canvas.drawText(name, 0, name.length(), hPadding, textY, namePaint);
+            float line1Y = y + rowHeight / 2f - (namePaint.descent() + namePaint.ascent()) / 2 - DisplayUtil.dp2px(getContext(), 5);
+            canvas.drawText(name, 0, name.length(), hPadding, line1Y, namePaint);
+
+            String timeText = relTime(entry.start - t0) + "~" + relTime(entry.end - t0) + " · " + relTime(entry.end - entry.start);
+            CharSequence timeCs = TextUtils.ellipsize(timeText, timePaint, nameWidth - hPadding * 2f, TextUtils.TruncateAt.END);
+            float line2Y = y + rowHeight / 2f - (timePaint.descent() + timePaint.ascent()) / 2 + DisplayUtil.dp2px(getContext(), 6);
+            canvas.drawText(timeCs, 0, timeCs.length(), hPadding, line2Y, timePaint);
 
             float left = nameWidth + (entry.start - t0) * scale;
             float right = nameWidth + (entry.end - t0) * scale;
@@ -190,6 +199,12 @@ public class LogTimelineView extends View {
             selectPaint.setAlpha(40);
             canvas.drawRect(rect, selectPaint);
         }
+    }
+
+    /** 相对时间格式化：1 分钟内显示 0.12s，超出一分钟显示 1m05s */
+    private String relTime(long ms) {
+        if (ms < 60000) return String.format("%.2fs", ms / 1000f);
+        return (ms / 60000) + "m" + String.format("%02d", (int) (ms % 60000 / 1000)) + "s";
     }
 
     @Override
