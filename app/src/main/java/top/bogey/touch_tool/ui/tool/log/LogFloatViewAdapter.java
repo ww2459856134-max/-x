@@ -44,6 +44,8 @@ import top.bogey.touch_tool.utils.tree.TreeNode;
 
 public class LogFloatViewAdapter extends TreeAdapter {
     private Task task;
+    private LogSave currentLogSave;
+    boolean errorOnly = false;
     int searchIndex = -1;
 
     @NonNull
@@ -67,14 +69,61 @@ public class LogFloatViewAdapter extends TreeAdapter {
     }
 
     public void setLogSave(LogSave logSave) {
+        currentLogSave = logSave;
         task = TaskSaver.getInstance().getTask(logSave.getKey());
+        rebuildNodes();
+    }
 
+    // 错误快速过滤（_65x）：一键只看失败/异常相关日志行
+    public void setErrorOnly(boolean enabled) {
+        errorOnly = enabled;
+        rebuildNodes();
+    }
+
+    private void rebuildNodes() {
+        if (currentLogSave == null) return;
         List<TreeNode> nodeList = new ArrayList<>();
-        for (int i = 1; i < logSave.getLogCount() + 1; i++) {
-            TreeNode node = new LazyTreeNode(logSave, i);
+        for (int i = 1; i < currentLogSave.getLogCount() + 1; i++) {
+            LazyTreeNode node = new LazyTreeNode(currentLogSave, i);
+            LogInfo logInfo = (LogInfo) node.getData();
+            if (logInfo == null) continue;
+            if (errorOnly) {
+                Log log = logInfo.getLogObject();
+                if (log instanceof DateTimeLog) {
+                    // 分段行：仅当其子树内含错误时保留
+                    if (!hasErrorChildren(node)) continue;
+                } else if (!isErrorLog(logInfo)) {
+                    continue;
+                }
+            }
             nodeList.add(node);
         }
         setTreeNodes(nodeList);
+    }
+
+    private boolean isErrorLog(LogInfo logInfo) {
+        Log log = logInfo.getLogObject();
+        if (log instanceof ActionLog actionLog) {
+            top.bogey.touch_tool.bean.other.run.ActionRunResult result =
+                    top.bogey.touch_tool.bean.other.run.RunResultSaver.getInstance().get(actionLog.getActionId());
+            return result != null && (result.status == top.bogey.touch_tool.bean.other.run.ActionRunResult.STATUS_ERROR
+                    || result.status == top.bogey.touch_tool.bean.other.run.ActionRunResult.STATUS_UNACHIEVED);
+        }
+        if (log instanceof NormalLog normalLog) {
+            String text = normalLog.getLog();
+            return text.contains("失败") || text.contains("错误") || text.contains("异常") || text.contains("Error") || text.contains("error");
+        }
+        return false;
+    }
+
+    private boolean hasErrorChildren(TreeNode node) {
+        for (TreeNode child : node.getChildren()) {
+            LogInfo logInfo = (LogInfo) child.getData();
+            if (logInfo == null) continue;
+            if (isErrorLog(logInfo)) return true;
+            if (hasErrorChildren(child)) return true;
+        }
+        return false;
     }
 
     public List<LogInfo> getLogs() {
@@ -92,6 +141,8 @@ public class LogFloatViewAdapter extends TreeAdapter {
     }
 
     public void addLog(LogSave logSave, LogInfo log) {
+        // 错误过滤开启时，新日志不匹配则不插入
+        if (errorOnly && !isErrorLog(log)) return;
         TreeNode node = new LazyTreeNode(logSave, log.getUid());
         addTreeNode(node);
     }
