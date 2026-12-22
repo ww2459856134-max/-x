@@ -482,10 +482,14 @@ public class ShizukuSuperUser implements ISuperUser {
         String tomb = serverCmd(new String[]{"sh", "-c", "ls -t /data/tombstones 2>/dev/null | head -n 3"});
         sb.append("\ntombstones: ").append(tomb == null || tomb.isEmpty() ? "（无权限或无记录）" : tomb);
         // 服务进程相关的 logcat main/system 残留（崩溃前的最后遗言）
-        String main = serverCmd(new String[]{"sh", "-c", "logcat -d -t 500 2>/dev/null | grep -iE ':UserService|app_process.*coexist' | tail -n 25"});
+        String main = serverCmd(new String[]{"sh", "-c", "logcat -d -t 800 2>/dev/null | grep -iE 'shizuku|:UserService|app_process' | tail -n 25"});
         sb.append("\nlogcat 残留: ").append(main == null || main.isEmpty() ? "（无）" : main);
         String ps = serverCmd(new String[]{"sh", "-c", "ps -A 2>/dev/null | grep -iE 'UserService|uiautomator|shizuku|touch_tool' | head -n 15"});
         sb.append("\n相关进程: ").append(ps == null || ps.isEmpty() ? "（无）" : ps);
+        // 关键：vd-shell.log 走独立通道读——用户服务一断，runCommand 通道就废了，
+        // dump 全程落盘的记录（cmd accessibility 输出/uiautomator 回退）只能从这里捞
+        String shellLog = serverCmd(new String[]{"sh", "-c", "tail -n 40 /data/local/tmp/vd-shell.log 2>/dev/null"});
+        sb.append("\nvd-shell.log 尾部: ").append(shellLog == null || shellLog.isEmpty() ? "（读不到）" : shellLog);
         return sb.toString();
     }
 
