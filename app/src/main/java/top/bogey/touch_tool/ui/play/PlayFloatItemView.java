@@ -44,6 +44,17 @@ public class PlayFloatItemView extends FrameLayout implements ITaskListener {
     protected TaskRunnable runnable;
     protected boolean remove = false;
 
+    /** 极简圆球样式（_65i）：任务按钮卡片透明无边框，只留图标 */
+    public void setMinimalStyle(boolean minimal) {
+        if (minimal) {
+            binding.cardLayout.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
+            binding.cardLayout.setStrokeWidth(0);
+        } else {
+            binding.cardLayout.setCardBackgroundColor(top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurface));
+            binding.cardLayout.setStrokeWidth((int) DisplayUtil.dp2px(getContext(), 1));
+        }
+    }
+
     public PlayFloatItemView(@NonNull Context context, Task task, StartAction action) {
         super(context);
         binding = FloatPlayItemBinding.inflate(LayoutInflater.from(context), this, true);

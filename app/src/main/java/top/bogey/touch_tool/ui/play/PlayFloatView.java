@@ -180,6 +180,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         Task task = runnable.getStartTask();
         StartAction action = runnable.getStartAction();
         PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
+        itemView.setMinimalStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get() == 2);
         binding.buttonBox.addView(itemView);
         itemView.setNeedRemove(true);
         itemView.onStart(runnable);
@@ -217,6 +218,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             if (action.isExpand()) expand = true;
             if (already.contains(action)) continue;
             PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
+            itemView.setMinimalStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get() == 2);
             itemView.setVisibility(isHideNotRunningPlayItem() ? View.GONE : View.VISIBLE);
             binding.buttonBox.addView(itemView);
         }
@@ -239,16 +241,18 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     public void applyStyle() {
         int style = SettingSaver.MANUAL_PLAY_VIEW_STYLE.get();
         binding.buttonBox.setOrientation(style == 1 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        // 极简圆球：卡片透明，只留图标本身；其余样式恢复默认卡片底色
-        if (style == 2) {
-            binding.playButtonBox.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
-            binding.playButtonBox.setStrokeWidth(0);
-            binding.dragSpace.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
-            binding.dragSpace.setStrokeWidth(0);
-        } else {
-            int cardColor = top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest);
-            binding.playButtonBox.setCardBackgroundColor(cardColor);
-            binding.dragSpace.setCardBackgroundColor(cardColor);
+        boolean minimal = style == 2;
+        // 极简圆球：外层卡片与任务按钮全部透明，只留图标；其余样式恢复默认卡片底色
+        int cardColor = minimal
+                ? android.graphics.Color.TRANSPARENT
+                : top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest);
+        binding.playButtonBox.setCardBackgroundColor(cardColor);
+        binding.playButtonBox.setStrokeWidth(0);
+        binding.dragSpace.setCardBackgroundColor(cardColor);
+        binding.dragSpace.setStrokeWidth(0);
+        for (int i = 0; i < binding.buttonBox.getChildCount(); i++) {
+            View child = binding.buttonBox.getChildAt(i);
+            if (child instanceof PlayFloatItemView) ((PlayFloatItemView) child).setMinimalStyle(minimal);
         }
         refreshCorner(false);
     }
