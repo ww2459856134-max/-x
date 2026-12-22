@@ -30,18 +30,26 @@ public class NodePickerPreview extends BasePicker<String> {
     private final PinNodePathString nodePath;
     /** 外部控件树（_64r）：非空时选择器与查找都走注入数据（如 Shizuku dump），不走无障碍源。 */
     private final java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> externalRoots;
+    /** 延迟取件（_64t）：非空时点「选择控件」按钮才触发读取（如 Shizuku dump），悬浮窗先出、数据后取。 */
+    private final Runnable dumpStarter;
     private boolean test;
 
     @SuppressLint("DefaultLocale")
     public NodePickerPreview(@NonNull Context context, StringResultCallback callback, String path) {
-        this(context, callback, path, null);
+        this(context, callback, path, null, null);
     }
 
     public NodePickerPreview(@NonNull Context context, StringResultCallback callback, String path,
                              java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> externalRoots) {
+        this(context, callback, path, externalRoots, null);
+    }
+
+    public NodePickerPreview(@NonNull Context context, StringResultCallback callback, String path,
+                             java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> externalRoots, Runnable dumpStarter) {
         super(context, callback);
         binding = FloatPickerNodePreviewBinding.inflate(LayoutInflater.from(context), this, true);
         this.externalRoots = externalRoots;
+        this.dumpStarter = dumpStarter;
         nodePath = new PinNodePathString(path);
 
         binding.switchButton.setVisibility(VISIBLE);
@@ -62,10 +70,16 @@ public class NodePickerPreview extends BasePicker<String> {
             dismiss();
         });
 
-        binding.pickerButton.setOnClickListener(v -> new NodePicker(context, result -> {
-            nodePath.setValue(result);
-            binding.pathText.setText(nodePath.getSimpleValue(10, true));
-        }, nodePath.getValue(), externalRoots).show());
+        binding.pickerButton.setOnClickListener(v -> {
+            if (dumpStarter != null) {
+                dumpStarter.run();
+                return;
+            }
+            new NodePicker(context, result -> {
+                nodePath.setValue(result);
+                binding.pathText.setText(nodePath.getSimpleValue(10, true));
+            }, nodePath.getValue(), externalRoots).show();
+        });
 
         binding.copyButton.setOnClickListener(v -> AppUtil.copyToClipboard(getContext(), nodePath.getValue()));
 

@@ -143,9 +143,23 @@ public class ToolView extends Fragment {
                 .show();
     }
 
-    /** 页面控件树（_64r）：Shizuku dump 解析为控件树，用「控件信息」同款全屏选择器展示——
-     *  全屏框选控件、点选查看信息与稳定度、支持搜索与上下左右导航；失败回落文本诊断。 */
+    /** 页面控件树（_64t）：入口先出「选择控件」预览悬浮窗，点悬浮窗上的选择控件按钮
+     *  才开始 Shizuku dump 读取；读成功直接进全屏选择器，失败回落文本诊断。 */
     private static void showUiDumpDialog(android.content.Context context) {
+        top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView keepView =
+                (top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView)
+                        top.bogey.touch_tool.utils.float_window_manager.FloatWindow.getView(
+                                top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView.class.getName());
+        if (keepView == null) {
+            // 保活浮窗缺失（极端情况）：退回「点了就读」的旧流程
+            dumpAndShowPicker(context);
+            return;
+        }
+        new top.bogey.touch_tool.ui.blueprint.picker.NodePickerPreview(
+                keepView.getThemeContext(), null, null, null, () -> dumpAndShowPicker(context)).show();
+    }
+
+    private static void dumpAndShowPicker(android.content.Context context) {
         android.widget.Toast.makeText(context, "正在读取页面控件…", android.widget.Toast.LENGTH_SHORT).show();
         top.bogey.touch_tool.utils.ThreadUtil.execute(() -> {
             top.bogey.touch_tool.service.super_user.ISuperUser su = top.bogey.touch_tool.service.super_user.SuperUser.getInstance();
@@ -165,17 +179,7 @@ public class ToolView extends Fragment {
                 if (roots.isEmpty()) {
                     showUiDumpFailDialog(context, failFinal);
                 } else {
-                    // 与「控件信息」一致：先出「选择控件」预览悬浮窗，再进全屏选择器
-                    top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView keepView =
-                            (top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView)
-                                    top.bogey.touch_tool.utils.float_window_manager.FloatWindow.getView(
-                                            top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView.class.getName());
-                    if (keepView == null) {
-                        top.bogey.touch_tool.ui.blueprint.picker.NodePicker.showPicker(null, roots);
-                    } else {
-                        new top.bogey.touch_tool.ui.blueprint.picker.NodePickerPreview(
-                                keepView.getThemeContext(), null, null, roots).show();
-                    }
+                    top.bogey.touch_tool.ui.blueprint.picker.NodePicker.showPicker(null, roots);
                 }
             });
         });
