@@ -24,18 +24,22 @@ import top.bogey.touch_tool.service.TaskRunnable;
 public class NotificationStartAction extends StartAction {
     private final transient Pin appsPin = new NotLinkAblePin(new PinApplications(PinSubType.MULTI_APP, MainApplication.getInstance().getString(R.string.common_package)), R.string.pin_app);
     private final transient Pin typePin = new NotLinkAblePin(new PinSingleSelect(R.array.notification_type), R.string.notification_start_action_type);
+    // 内容过滤（_46）：留空=不过滤；填了则按正则匹配标题+正文，命中才触发。
+    // 正则天然支持多关键词（如 验证码|转账|提现）；写非法正则时退化为纯包含匹配
+    private final transient Pin keywordPin = new NotLinkAblePin(new PinString(), R.string.notification_start_action_match);
     private final transient Pin notifyAppPin = new Pin(new PinApplication(PinSubType.SINGLE_APP), R.string.notification_start_action_notify_app, true);
+    private final transient Pin notifyTitlePin = new Pin(new PinString(), R.string.notification_start_action_notify_title, true);
     private final transient Pin notifyTextPin = new Pin(new PinString(), R.string.notification_start_action_notify_text, true);
     private final transient Pin notifyValuePin = new Pin(new PinMap(new PinString(), new PinString()), R.string.notification_start_action_notify_value, true);
 
     public NotificationStartAction() {
         super(ActionType.NOTIFICATION_START);
-        addPins(appsPin, typePin, notifyAppPin, notifyTextPin, notifyValuePin);
+        addPins(appsPin, typePin, keywordPin, notifyAppPin, notifyTitlePin, notifyTextPin, notifyValuePin);
     }
 
     public NotificationStartAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(appsPin, typePin, notifyAppPin, notifyTextPin, notifyValuePin);
+        reAddPins(appsPin, typePin, keywordPin, notifyAppPin, notifyTitlePin, notifyTextPin, notifyValuePin);
     }
 
     @Override
@@ -47,6 +51,7 @@ public class NotificationStartAction extends StartAction {
         Map<String, String> content = notification.content();
         PinBase pinBase = PinBase.parseValue(content);
         notifyValuePin.setValue(pinBase);
+        notifyTitlePin.getValue(PinString.class).setValue(content.getOrDefault(Notification.EXTRA_TITLE, ""));
         notifyTextPin.getValue(PinString.class).setValue(content.get(Notification.EXTRA_TEXT));
         executeNext(runnable, executePin);
     }
@@ -61,6 +66,17 @@ public class NotificationStartAction extends StartAction {
         int index = typePin.getValue(PinSingleSelect.class).getIndex();
         if (index != notification.type().ordinal()) return false;
         PinApplication application = new PinApplication(notification.packageName());
-        return appsPin.getValue(PinApplications.class).contains(application);
+        if (!appsPin.getValue(PinApplications.class).contains(application)) return false;
+        // 内容过滤（_46）：标题+正文拼接后按关键词匹配，空关键词直接放行
+        String keyword = keywordPin.getValue(PinString.class).getValue();
+        if (keyword == null || keyword.trim().isEmpty()) return true;
+        String title = String.valueOf(notification.content().get(Notification.EXTRA_TITLE));
+        String text = String.valueOf(notification.content().get(Notification.EXTRA_TEXT));
+        String full = title + "\n" + text;
+        try {
+            return java.util.regex.Pattern.compile(keyword).matcher(full).find();
+        } catch (java.util.regex.PatternSyntaxException e) {
+            return full.contains(keyword);
+        }
     }
 }

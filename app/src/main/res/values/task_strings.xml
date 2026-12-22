@@ -68,6 +68,7 @@
     <string name="notification_start_action_match">匹配文本</string>
     <string name="notification_start_action_type">通知类型</string>
     <string name="notification_start_action_notify_app">通知应用</string>
+    <string name="notification_start_action_notify_title">通知标题</string>
     <string name="notification_start_action_notify_text">通知文本</string>
     <string name="notification_start_action_notify_value">通知详情</string>
 
