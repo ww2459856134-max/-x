@@ -224,10 +224,17 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
                 if (cursor > p.end) p.end = cursor;
             }
 
+            // 父动作（下一条日志层级更深）自身开销 = 到第一个子动作开始的间隔（真实分派时间），
+            // 不包含子动作时长——否则链式游标会先跳过整段子动作区间，造成时间倒退
+            boolean isParent = i + 1 < flat.size() && (Integer) flat.get(i + 1)[1] > depth;
+            long duration = isParent
+                    ? gapMicros(logInfo, (LogInfo) flat.get(i + 1)[0])
+                    : resolveDurationMicros(logInfo, i, flat);
+
             LogTimelineView.Entry entry = new LogTimelineView.Entry();
             entry.start = cursor;
             entry.depth = depth;
-            entry.end = cursor + resolveDurationMicros(logInfo, i, flat);
+            entry.end = cursor + duration;
             cursor = entry.end;
 
             if (log instanceof ActionLog actionLog) {
@@ -271,6 +278,15 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
             LogInfo next = (LogInfo) flat.get(j)[0];
             if (next.getTime() > logInfo.getTime()) return (next.getTime() - logInfo.getTime()) * 1000;
         }
+        return 0;
+    }
+
+    /** 两个动作之间的真实间隔（微秒）：纳秒时钟优先，墙钟差值兜底 */
+    private long gapMicros(LogInfo from, LogInfo to) {
+        if (from.getStartNanos() > 0 && to.getStartNanos() > from.getStartNanos()) {
+            return (to.getStartNanos() - from.getStartNanos()) / 1000;
+        }
+        if (to.getTime() > from.getTime()) return (to.getTime() - from.getTime()) * 1000;
         return 0;
     }
 
