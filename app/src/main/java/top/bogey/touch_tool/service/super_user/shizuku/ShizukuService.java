@@ -545,37 +545,31 @@ public class ShizukuService extends IShizukuService.Stub {
         try {
             String dispArg = displayId > 0 ? " --display " + displayId : "";
             // 方案①：cmd accessibility（binder 通道，服务进程安全）
-            CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1; echo EXIT:$?");
-            CmdResult chk = commandShellSession.runCommand("wc -c < " + path + " 2>/dev/null");
-            boolean ok1 = r1.getResult() && chk.getResult() && !chk.getOutput().trim().isEmpty() && !"0".equals(chk.getOutput().trim());
-            if (!ok1) {
-                dumpDiag = "cmd accessibility 失败: " + (r1.getOutput() == null ? "" : r1.getOutput().trim()) + "\n";
-                // 方案②：uiautomator（shell 会话内跑）
-                CmdResult r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " " + path + " 2>&1");
+            commandShellSession.runCommand("rm -f " + path + " /sdcard/window_dump.xml");
+            CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1");
+            // 方案②：uiautomator（注意：实测它会忽略传入路径，固定写 /sdcard/window_dump.xml）
+            CmdResult r2 = null;
+            if (!fileReady(path)) {
+                r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " 2>&1");
                 if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
                     Thread.sleep(800L);
-                    r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " " + path + " 2>&1");
-                }
-                chk = commandShellSession.runCommand("wc -c < " + path + " 2>/dev/null");
-                boolean ok2 = r2.getResult() && chk.getResult() && !chk.getOutput().trim().isEmpty() && !"0".equals(chk.getOutput().trim());
-                if (!ok2) {
-                    dumpDiag += "uiautomator 输出: " + (r2.getOutput() == null ? "" : r2.getOutput().trim());
-                    return null;
+                    r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " 2>&1");
                 }
             }
-            // gzip+base64 回读：accessibility 全窗口 dump 可能上 MB，压缩后小一个量级且避免行截断
-            long fileBytes = 0;
-            try {
-                fileBytes = Long.parseLong(chk.getOutput().trim());
-            } catch (Throwable ignored) {
-            }
-            CmdResult b64 = commandShellSession.runCommand("gzip -c " + path + " | base64");
-            commandShellSession.runCommand("rm -f " + path + " " + path + ".gz");
-            if (!b64.getResult() || b64.getOutput() == null || b64.getOutput().isEmpty()) {
-                dumpDiag += "gzip|base64 回读失败（文件 " + fileBytes + "B）";
+            // 本次会话内原子定位：候选路径按优先级探测，避免跨命令状态漂移
+            String found = locateFile(path);
+            if (found == null) {
+                dumpDiag = "dump 后未找到产物文件。\ncmd accessibility 输出: " + (r1.getOutput() == null ? "" : r1.getOutput().trim())
+                        + (r2 != null ? "\nuiautomator 输出: " + r2.getOutput().trim() : "");
                 return null;
             }
-            // 容错解码：去掉全部空白；长度不对齐时截掉残缺尾量子（记录截断事实）
+            // 原子读取：文件存在性与读取在同一条命令内完成，杜绝状态漂移
+            CmdResult b64 = commandShellSession.runCommand("if [ -s " + found + " ]; then gzip -c " + found + " | base64; else echo TTX_NOFILE; fi");
+            commandShellSession.runCommand("rm -f " + found);
+            if (b64.getOutput() == null || b64.getOutput().isEmpty() || b64.getOutput().contains("TTX_NOFILE")) {
+                dumpDiag = "读取瞬间文件已消失: " + found + "\n" + (b64.getOutput() == null ? "" : b64.getOutput().trim());
+                return null;
+            }
             String b64s = b64.getOutput().replaceAll("[\s]", "");
             int drop = 0;
             if (b64s.length() % 4 != 0) {
@@ -586,30 +580,46 @@ public class ShizukuService extends IShizukuService.Stub {
             try {
                 gz = java.util.Base64.getDecoder().decode(b64s);
             } catch (IllegalArgumentException e) {
-                dumpDiag += "base64 解码失败（b64 长度 " + b64.getOutput().length() + "，文件 " + fileBytes + "B，预计 b64≈" + (fileBytes + 2) / 3 * 4 + "）：" + e;
+                dumpDiag = "base64 解码失败（非 base64 内容片段: " + b64.getOutput().trim().substring(0, Math.min(120, b64.getOutput().trim().length())) + "）: " + e;
                 return null;
             }
             byte[] buf;
             try (java.util.zip.GZIPInputStream gzis = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz))) {
                 buf = readStream(gzis);
             } catch (Throwable e) {
-                dumpDiag += "gzip 解压失败（gz " + gz.length + "B，丢弃尾 " + drop + " 字符）：" + e;
+                dumpDiag = "gzip 解压失败（gz " + gz.length + "B）: " + e;
                 return null;
             }
             dumpDiag = "";
-            // BOM 判编码：uiautomator 可能写 UTF-16LE，cmd accessibility 一般 UTF-8
             if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
                 return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
             }
             return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
         } catch (Throwable t) {
             Log.w(TAG, "dumpWindowHierarchy: " + t);
-            dumpDiag += "异常: " + t;
+            dumpDiag = "异常: " + t;
             return null;
         }
     }
 
-    private static byte[] readStream(java.io.InputStream in) throws java.io.IOException {
+    /** dump 产物探测：优先指定路径，其次 uiautomator 的默认落点 /sdcard/window_dump.xml。 */
+    private String locateFile(String path) {
+        CmdResult ls = commandShellSession.runCommand(
+                "for f in " + path + " /sdcard/window_dump.xml; do [ -s \"$f\" ] && echo \"$f\"; done");
+        if (ls.getOutput() == null) return null;
+        for (String line : ls.getOutput().split("\n")) {
+            line = line.trim();
+            if (line.startsWith("/")) return line;
+        }
+        return null;
+    }
+
+    private boolean fileReady(String path) {
+        CmdResult c = commandShellSession.runCommand("[ -s " + path + " ] && echo Y");
+        return c.getResult() && c.getOutput() != null && c.getOutput().contains("Y");
+    }
+
+        private static byte[] readStream(java.io.InputStream in) throws java.io.IOException {
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
