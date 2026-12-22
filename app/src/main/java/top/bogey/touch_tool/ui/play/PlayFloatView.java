@@ -25,6 +25,8 @@ import top.bogey.touch_tool.bean.action.start.StartAction;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.databinding.FloatPlayBinding;
+
+import android.widget.LinearLayout;
 import top.bogey.touch_tool.service.ITaskListener;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskInfoSummary;
@@ -97,6 +99,8 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         super(context);
         binding = FloatPlayBinding.inflate(LayoutInflater.from(context), this, true);
         DisplayUtil.setViewMargin(binding.playButtonBox, padding, 0, padding, 0);
+
+        applyStyle();
 
         int alpha = SettingSaver.MANUAL_PLAY_VIEW_NOT_USED_FADE_LEVEL.get();
         setAlpha(NOT_PLAY_HIDE ? alpha / 100f : 1f);
@@ -226,6 +230,27 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         binding.playButtonBox.setVisibility(expand ? VISIBLE : GONE);
         binding.dragSpace.setVisibility(expand ? GONE : VISIBLE);
         binding.dragSpaceButton.setIconResource(inLeft() ? R.drawable.icon_keyboard_arrow_right : R.drawable.icon_keyboard_arrow_left);
+    }
+
+    /**
+     * 悬浮窗样式（_65i）：0=经典竖排（默认） 1=横排条 2=极简圆球。
+     * 设置页改动后可对已存在的悬浮窗实例即时生效。
+     */
+    public void applyStyle() {
+        int style = SettingSaver.MANUAL_PLAY_VIEW_STYLE.get();
+        binding.buttonBox.setOrientation(style == 1 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        // 极简圆球：卡片透明，只留图标本身；其余样式恢复默认卡片底色
+        if (style == 2) {
+            binding.playButtonBox.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
+            binding.playButtonBox.setStrokeWidth(0);
+            binding.dragSpace.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
+            binding.dragSpace.setStrokeWidth(0);
+        } else {
+            int cardColor = top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest);
+            binding.playButtonBox.setCardBackgroundColor(cardColor);
+            binding.dragSpace.setCardBackgroundColor(cardColor);
+        }
+        refreshCorner(false);
     }
 
     private void refreshCorner(boolean dragging) {

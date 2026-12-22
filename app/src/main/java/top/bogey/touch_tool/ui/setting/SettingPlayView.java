@@ -49,6 +49,21 @@ public class SettingPlayView extends Fragment {
         });
         binding.manualPlaySelect.checkIndex(SettingSaver.MANUAL_PLAY_VIEW_SHOW_TYPE.get());
 
+        // 悬浮窗样式（_65i）：改动即时应用到现存悬浮窗实例
+        binding.manualPlayStyleSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                View view = group.findViewById(checkedId);
+                int index = group.indexOfChild(view);
+                SettingSaver.MANUAL_PLAY_VIEW_STYLE.set(index);
+                top.bogey.touch_tool.ui.play.PlayFloatView playView =
+                        (top.bogey.touch_tool.ui.play.PlayFloatView)
+                                top.bogey.touch_tool.utils.float_window_manager.FloatWindow.getView(
+                                        top.bogey.touch_tool.ui.play.PlayFloatView.class.getName());
+                if (playView != null) playView.applyStyle();
+            }
+        });
+        binding.manualPlayStyleSelect.checkIndex(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get());
+
         // 暂停/停止
         binding.manualPlayPauseSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isChecked) {

@@ -247,6 +247,8 @@ public class SettingSaver {
     public final static SettingSave<Integer> MANUAL_PLAY_VIEW_SINGLE_BUTTON_SIZE = new SettingSave<>("MANUAL_PLAY_VIEW_SINGLE_BUTTON_SIZE", 1);
     /// 手动执行悬浮窗收起时宽度
     public final static SettingSave<Integer> MANUAL_PLAY_VIEW_ZOOM_SIZE = new SettingSave<>("MANUAL_PLAY_VIEW_ZOOM_SIZE", 1);
+    /// 悬浮窗样式：0=经典竖排（默认） 1=横排条 2=极简圆球
+    public final static SettingSave<Integer> MANUAL_PLAY_VIEW_STYLE = new SettingSave<>("MANUAL_PLAY_VIEW_STYLE", 0);
 
     public void init(Activity activity) {
         APP_HIDE_ACTIVITY_BACKGROUND.handle(activity);
