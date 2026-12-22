@@ -44,15 +44,25 @@ public class PlayFloatItemView extends FrameLayout implements ITaskListener {
     protected TaskRunnable runnable;
     protected boolean remove = false;
 
-    /** 极简圆球样式（_65i）：任务按钮卡片透明无边框，只留图标 */
-    public void setMinimalStyle(boolean minimal) {
-        if (minimal) {
-            binding.cardLayout.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
-            binding.cardLayout.setStrokeWidth(0);
+    /** 悬浮窗外观样式（_65k）：0=经典卡片 1=半透明磨砂 2=幽灵描边，任务按钮卡片跟随 */
+    public void applySurfaceStyle(int style) {
+        int surface = top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurface);
+        int outline = top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorOutline);
+        int cardColor;
+        int strokeWidth;
+        if (style == 1) {
+            cardColor = (surface & 0x00FFFFFF) | 0x73000000;
+            strokeWidth = 0;
+        } else if (style == 2) {
+            cardColor = android.graphics.Color.TRANSPARENT;
+            strokeWidth = (int) DisplayUtil.dp2px(getContext(), 1);
         } else {
-            binding.cardLayout.setCardBackgroundColor(top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurface));
-            binding.cardLayout.setStrokeWidth((int) DisplayUtil.dp2px(getContext(), 1));
+            cardColor = surface;
+            strokeWidth = (int) DisplayUtil.dp2px(getContext(), 1);
         }
+        binding.cardLayout.setCardBackgroundColor(cardColor);
+        binding.cardLayout.setStrokeWidth(strokeWidth);
+        binding.cardLayout.setStrokeColor(outline);
     }
 
     public PlayFloatItemView(@NonNull Context context, Task task, StartAction action) {

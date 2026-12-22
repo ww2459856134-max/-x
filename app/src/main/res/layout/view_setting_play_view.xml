@@ -57,7 +57,7 @@
                         android:id="@+id/manualPlayStyleSelect"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:description="悬浮窗外观样式（改动即时生效）"
+                        app:description="外观风格：经典卡片 / 半透明 / 幽灵描边（改动即时生效）"
                         app:icon="@drawable/icon_widgets"
                         app:options="@array/manual_play_style"
                         app:title="悬浮窗样式" />

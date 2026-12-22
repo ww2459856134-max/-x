@@ -26,7 +26,6 @@ import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.databinding.FloatPlayBinding;
 
-import android.widget.LinearLayout;
 import top.bogey.touch_tool.service.ITaskListener;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskInfoSummary;
@@ -180,7 +179,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         Task task = runnable.getStartTask();
         StartAction action = runnable.getStartAction();
         PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
-        itemView.setMinimalStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get() == 2);
+        itemView.applySurfaceStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get());
         binding.buttonBox.addView(itemView);
         itemView.setNeedRemove(true);
         itemView.onStart(runnable);
@@ -218,7 +217,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             if (action.isExpand()) expand = true;
             if (already.contains(action)) continue;
             PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
-            itemView.setMinimalStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get() == 2);
+            itemView.applySurfaceStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get());
             itemView.setVisibility(isHideNotRunningPlayItem() ? View.GONE : View.VISIBLE);
             binding.buttonBox.addView(itemView);
         }
@@ -238,21 +237,34 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
      * 悬浮窗样式（_65i）：0=经典竖排（默认） 1=横排条 2=极简圆球。
      * 设置页改动后可对已存在的悬浮窗实例即时生效。
      */
+    /**
+     * 悬浮窗外观样式（_65k）：0=经典卡片（默认） 1=半透明磨砂 2=幽灵描边。
+     * 设置页改动后可对已存在的悬浮窗实例即时生效。
+     */
     public void applyStyle() {
         int style = SettingSaver.MANUAL_PLAY_VIEW_STYLE.get();
-        binding.buttonBox.setOrientation(style == 1 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        boolean minimal = style == 2;
-        // 极简圆球：外层卡片与任务按钮全部透明，只留图标；其余样式恢复默认卡片底色
-        int cardColor = minimal
-                ? android.graphics.Color.TRANSPARENT
-                : top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest);
+        int cardColor;
+        int strokeWidth;
+        if (style == 1) {
+            // 半透明磨砂：底色保留色相，透明度降到 45%
+            int base = top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest);
+            cardColor = (base & 0x00FFFFFF) | 0x73000000;
+            strokeWidth = 0;
+        } else if (style == 2) {
+            // 幽灵描边：完全透明底 + 细边框
+            cardColor = android.graphics.Color.TRANSPARENT;
+            strokeWidth = (int) DisplayUtil.dp2px(getContext(), 1);
+        } else {
+            cardColor = top.bogey.touch_tool.utils.DisplayUtil.getAttrColor(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest);
+            strokeWidth = 0;
+        }
         binding.playButtonBox.setCardBackgroundColor(cardColor);
-        binding.playButtonBox.setStrokeWidth(0);
+        binding.playButtonBox.setStrokeWidth(strokeWidth);
         binding.dragSpace.setCardBackgroundColor(cardColor);
-        binding.dragSpace.setStrokeWidth(0);
+        binding.dragSpace.setStrokeWidth(strokeWidth);
         for (int i = 0; i < binding.buttonBox.getChildCount(); i++) {
             View child = binding.buttonBox.getChildAt(i);
-            if (child instanceof PlayFloatItemView) ((PlayFloatItemView) child).setMinimalStyle(minimal);
+            if (child instanceof PlayFloatItemView) ((PlayFloatItemView) child).applySurfaceStyle(style);
         }
         refreshCorner(false);
     }

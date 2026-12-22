@@ -193,9 +193,9 @@
     </string-array>
 
     <string-array name="manual_play_style">
-        <item>经典竖排</item>
-        <item>横排条</item>
-        <item>极简圆球</item>
+        <item>经典卡片</item>
+        <item>半透明</item>
+        <item>幽灵描边</item>
     </string-array>
 
     <string-array name="manual_action_show_type">
