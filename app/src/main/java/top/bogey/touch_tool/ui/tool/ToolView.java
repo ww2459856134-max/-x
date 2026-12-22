@@ -233,7 +233,13 @@ public class ToolView extends Fragment {
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                         .setTitle("内存诊断")
                         .setView(scroll)
-                        .setPositiveButton("完成", null);
+                        .setPositiveButton("完成", null)
+                        .setNeutralButton("复制", (d, w) -> {
+                            String text = body.getText().toString();
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) context.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("内存诊断", text));
+                            android.widget.Toast.makeText(context, "诊断已复制", android.widget.Toast.LENGTH_SHORT).show();
+                        });
         // 对话框关闭即停止刷新，避免泄漏 Handler
         android.app.Dialog dialog = builder.create();
         dialog.setOnShowListener(d -> handler.post(tick));
