@@ -196,6 +196,10 @@ public class SettingView extends Fragment {
         binding.imageLearnerSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_LEARNER_ENABLE.set(binding.imageLearnerSwitch.isChecked()));
         binding.imageLearnerSwitch.setChecked(SettingSaver.IMAGE_LEARNER_ENABLE.get());
 
+        // 重试轮匹配缓存开关：画面没变复用上轮识别结论，关闭用于 A/B 对比缓存贡献
+        binding.retryCacheSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_RETRY_CACHE.set(binding.retryCacheSwitch.isChecked()));
+        binding.retryCacheSwitch.setChecked(SettingSaver.IMAGE_RETRY_CACHE.get());
+
         // 忽略电量限制
         binding.ignoreBatterySwitch.setOnSwitchClickListener(v -> {
             if (binding.ignoreBatterySwitch.isChecked()) {

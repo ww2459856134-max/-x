@@ -336,6 +336,8 @@
 
     <string name="setting_image_learner">识别学习器</string>
     <string name="setting_image_learner_desc">识图卡自动积累命中位置热度、失败干扰样本与分数分布，越用越快越准；关闭后走不学习的裸路径，用于对比验证学习器的实际贡献</string>
+    <string name="setting_retry_cache">重试缓存</string>
+    <string name="setting_retry_cache_desc">识图卡等待重试时若画面与上一轮完全一致，直接沿用上一轮结论不再重复扫描，单轮识别接近零耗时；画面任何区域有变化都会重新识别，只有完整跑完的轮次才进缓存</string>
 
     <string name="app_setting_ignore_battery">忽略电量限制</string>
     <string name="app_setting_ignore_battery_desc">忽略电量限制来加强应用后台存活能力</string>

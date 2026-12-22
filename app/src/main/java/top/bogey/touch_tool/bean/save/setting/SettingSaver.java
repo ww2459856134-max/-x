@@ -105,6 +105,10 @@ public class SettingSaver {
     /// 识图退回「不学习」的裸路径（动态 ROI 仅存于内存）。用于 A/B 对比验证学习器贡献：
     /// 改 prefs IMAGE_LEARNER_ENABLE=false 跑同任务对比耗时与命中率
     public final static SettingSave<Boolean> IMAGE_LEARNER_ENABLE = new SettingSave<>("IMAGE_LEARNER_ENABLE", true);
+    /// 重试轮匹配缓存（默认开）：画面双指纹（全帧+热点ROI灰度网格）与上轮一致时直接复用上轮识别结论，
+    /// 等待重试场景识别段 ~0ms。只有完整执行完的轮次才写缓存（限流/中断/0分异常命中不写），
+    /// learnKey/相似度/策略/帧尺寸变化即失效，连续复用≤100次且≤10s。关掉用于 A/B 对比缓存贡献
+    public final static SettingSave<Boolean> IMAGE_RETRY_CACHE = new SettingSave<>("IMAGE_RETRY_CACHE", true);
 
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);

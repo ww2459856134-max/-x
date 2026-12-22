@@ -111,6 +111,14 @@
                         app:title="@string/setting_image_learner" />
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/retryCacheSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_retry_cache_desc"
+                        app:icon="@drawable/icon_refresh"
+                        app:title="@string/setting_retry_cache" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
