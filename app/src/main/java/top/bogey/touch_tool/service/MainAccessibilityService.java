@@ -1229,6 +1229,32 @@ public class MainAccessibilityService extends AccessibilityService {
     private static final long SCREEN_SHOT_CACHE_MS = 100L;
     private volatile long screenShotAt = 0L;
 
+    private static long bitmapBytes(Bitmap b) {
+        return (b == null || b.isRecycled()) ? 0 : (long) b.getRowBytes() * b.getHeight();
+    }
+
+    /** 内存诊断（_53）：无障碍/巡逻截图缓存明细。
+     *  返回 {现役+上一代字节, 巡逻 4 代字节, eco 硬件缓存字节}。 */
+    public long[] screenshotCacheStats() {
+        long hist = 0;
+        synchronized (screenShotLock) {
+            for (Bitmap b : patrolHistory) {
+                if (b != null && !b.isRecycled() && b != screenShotBitmap && b != staleScreenShot) {
+                    hist += bitmapBytes(b);
+                }
+            }
+        }
+        long hw;
+        synchronized (hwLock) {
+            hw = bitmapBytes(hwCache);
+        }
+        long main;
+        synchronized (screenShotLock) {
+            main = bitmapBytes(screenShotBitmap) + bitmapBytes(staleScreenShot);
+        }
+        return new long[]{main, hist, hw};
+    }
+
     private void replaceScreenShot(Bitmap bitmap) {
         if (bitmap == null) return;
         Bitmap recycle = null;

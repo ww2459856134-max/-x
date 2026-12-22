@@ -62,6 +62,19 @@ public class AppLog {
         }
     }
 
+    /** 内存诊断（_53）：日志缓冲条数与估算字节 {条数, 字节} */
+    public static int[] logStats() {
+        synchronized (logs) {
+            long bytes = 0;
+            for (Entry e : logs) {
+                bytes += (e.message() != null ? e.message().length() * 2L : 0)
+                        + (e.category() != null ? e.category().length() * 2L : 0)
+                        + (e.tag() != null ? e.tag().length() * 2L : 0) + 64L;
+            }
+            return new int[]{logs.size(), (int) Math.min(bytes, Integer.MAX_VALUE)};
+        }
+    }
+
     public static List<Entry> getLogs() {
         synchronized (logs) {
             return new ArrayList<>(logs);

@@ -91,6 +91,13 @@ public class ShizukuVirtualDisplayManager {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** 正在运行的真实虚拟屏，键是 displayId。 */
     private static final Map<Integer, Session> SESSIONS = new LinkedHashMap<>();
+
+    /** 内存诊断（_53）：当前虚拟副屏会话数 */
+    public static int sessionCount() {
+        synchronized (SESSIONS) {
+            return SESSIONS.size();
+        }
+    }
     private static final Map<String, String> COMPONENT_CACHE = new LinkedHashMap<>();
     /** 会话增删时通知（前台服务据此更新通知/决定是否停服务）。 */
     private static final java.util.List<Runnable> SESSION_LISTENERS = new java.util.concurrent.CopyOnWriteArrayList<>();
