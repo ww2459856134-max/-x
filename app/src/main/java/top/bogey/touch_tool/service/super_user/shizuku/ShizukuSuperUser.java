@@ -247,13 +247,22 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    /** 最近一次 dump 失败的诊断串（未连接/服务端 shell 输出/异常）。 */
+    public String lastDumpDiag = "";
+
     /** 页面控件树（_64）：uiautomator dump XML 文本，displayId<=0 主屏；失败/未连接返回 null。 */
     public String dumpWindowHierarchy(int displayId) {
         IShizukuService svc = shizukuService;
-        if (svc == null) return null;
+        if (svc == null) {
+            lastDumpDiag = "Shizuku 用户服务未连接（检查 Shizuku 是否活跃/已授权）";
+            return null;
+        }
         try {
-            return svc.dumpWindowHierarchy(displayId);
+            String xml = svc.dumpWindowHierarchy(displayId);
+            lastDumpDiag = xml != null ? "" : svc.getDumpDiag();
+            return xml;
         } catch (Throwable t) {
+            lastDumpDiag = "binder 调用异常: " + t;
             top.bogey.touch_tool.utils.AppLog.e(t);
             return null;
         }

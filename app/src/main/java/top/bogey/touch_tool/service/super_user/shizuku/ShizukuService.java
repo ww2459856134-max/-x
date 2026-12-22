@@ -520,6 +520,14 @@ public class ShizukuService extends IShizukuService.Stub {
      * 动画播放时会报 idle state 失败（文件不生成），等 800ms 重试一次；
      * Android 12+ 支持隐藏参数 --display（副屏），失败自动退回主屏。
      */
+    /** 最近一次 dump 失败的原始诊断（shell 输出），成功后清空。 */
+    private String dumpDiag = "";
+
+    @Override
+    public String getDumpDiag() {
+        return dumpDiag;
+    }
+
     @Override
     public String dumpWindowHierarchy(int displayId) {
         String path = "/data/local/tmp/ttx_dump_" + System.currentTimeMillis() + ".xml";
@@ -531,13 +539,17 @@ public class ShizukuService extends IShizukuService.Stub {
         } else {
             cmds.add(base + " " + path);
         }
+        dumpDiag = "";
         try {
             for (String cmd : cmds) {
                 for (int retry = 0; retry < 2; retry++) {
                     Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
-                    p.getInputStream().read(); // 排空输出防阻塞
+                    String out = readAll(p.getInputStream());
                     p.waitFor();
                     java.io.File f = new java.io.File(path);
+                    if (!(f.exists() && f.length() > 0)) {
+                        dumpDiag = "cmd: " + cmd + "\nshell 输出: " + (out == null || out.isEmpty() ? "（无）" : out.trim());
+                    }
                     if (f.exists() && f.length() > 0) {
                         byte[] buf = new byte[(int) f.length()];
                         try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
@@ -549,6 +561,7 @@ public class ShizukuService extends IShizukuService.Stub {
                             }
                         }
                         f.delete();
+                        dumpDiag = "";
                         // uiautomator 的 XML 可能是 UTF-8 或 UTF-16LE，按 BOM 判断
                         if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
                             return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
@@ -562,6 +575,18 @@ public class ShizukuService extends IShizukuService.Stub {
             Log.w(TAG, "dumpWindowHierarchy: " + t);
         }
         return null;
+    }
+
+    private static String readAll(java.io.InputStream in) {
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toString("UTF-8");
+        } catch (Throwable t) {
+            return t.toString();
+        }
     }
 
     /** DisplayControl 类缓存。Android 14+ 该类在 services.jar 里（不在启动类路径），须专用 ClassLoader 加载（scrcpy 同款）。 */

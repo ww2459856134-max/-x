@@ -149,16 +149,24 @@ public class ToolView extends Fragment {
         top.bogey.touch_tool.utils.ThreadUtil.execute(() -> {
             top.bogey.touch_tool.service.super_user.ISuperUser su = top.bogey.touch_tool.service.super_user.SuperUser.getInstance();
             String xml = null;
-            if (su instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
+            String failReason;
+            if (!(su instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku)) {
+                failReason = "当前特权通道不是 Shizuku（现在是 " + su.getClass().getSimpleName()
+                        + "）。控件树读取需要 Shizuku：请在 Shizuku App 里授权后重试。";
+            } else {
                 xml = shizuku.dumpWindowHierarchy(0);
+                failReason = shizuku.lastDumpDiag;
             }
             String xmlFinal = xml;
+            String failFinal = failReason;
             android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
             handler.post(() -> {
                 java.util.List<top.bogey.touch_tool.utils.UiHierarchy.Node> nodes = top.bogey.touch_tool.utils.UiHierarchy.parse(xmlFinal);
                 StringBuilder sb = new StringBuilder();
                 if (nodes.isEmpty()) {
-                    sb.append("❌ 读取失败：Shizuku 未连接，或当前页面动画未落定/被系统限制。\n（可稍后重试，或先把目标页面切到前台）");
+                    sb.append("❌ 读取失败\n").append(failFinal == null || failFinal.isEmpty()
+                            ? "原因未知（可稍后重试）" : failFinal)
+                            .append("\n\n常见原因：页面动画未落定（稍候重试）、弹窗抢了焦点、目标 App 禁止辅助读取。");
                 } else {
                     sb.append("共 ").append(nodes.size()).append(" 个控件（点条目复制，可粘贴进识图/点击卡）：\n\n");
                     for (top.bogey.touch_tool.utils.UiHierarchy.Node n : nodes) {
