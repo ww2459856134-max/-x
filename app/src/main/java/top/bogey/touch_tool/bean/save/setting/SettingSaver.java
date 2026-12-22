@@ -109,6 +109,11 @@ public class SettingSaver {
     /// 等待重试场景识别段 ~0ms。只有完整执行完的轮次才写缓存（限流/中断/0分异常命中不写），
     /// learnKey/相似度/策略/帧尺寸变化即失效，连续复用≤100次且≤10s。关掉用于 A/B 对比缓存贡献
     public final static SettingSave<Boolean> IMAGE_RETRY_CACHE = new SettingSave<>("IMAGE_RETRY_CACHE", true);
+    /// 金字塔粗筛档位（存设置 index）：0=自动（默认，K8 优先/小模板退 K4/再退全图直扫），
+    /// 1=禁用（全图直扫，最准但最慢），2=强制 K4，3=强制 K8。实测 145px 模板 K8 比直扫快 10 倍、
+    /// 结果与直扫完全一致；K4 比 K8 慢 ~40% 但粗筛信号更保真（小模板兜底档）。
+    /// 强制档仍保留「模板缩后不足 12px 自动回落直扫」的护栏
+    public final static SettingSave<Integer> IMAGE_PYRAMID_K = new SettingSave<>("IMAGE_PYRAMID_K", 0);
 
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);

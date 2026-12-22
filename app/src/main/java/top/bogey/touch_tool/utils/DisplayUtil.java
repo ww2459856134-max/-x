@@ -363,7 +363,13 @@ public class DisplayUtil {
         return maxWidth;
     }
 
-    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, long cache);
+    /// 金字塔粗筛档位换算：设置 index 0=自动 / 1=禁用 / 2=K4 / 3=K8 → native 参数（0/-1/4/8）
+    private static int pyramidK() {
+        int idx = top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_PYRAMID_K.get();
+        return idx == 1 ? -1 : (idx == 2 ? 4 : (idx == 3 ? 8 : 0));
+    }
+
+    public static native MatchResult nativeMatchTemplate(Bitmap bitmap, Bitmap template, int speed, boolean canny, boolean gray, boolean automask, int pyramidK, long cache);
 
     // 缩放选项第 4 项「特征点」：走 ORB 特征点匹配，对缩放/旋转/轻微形变鲁棒
     public static final int FEATURE_MATCH_SPEED = 3;
@@ -749,7 +755,7 @@ public class DisplayUtil {
         }
         MatchResult matchResult;
         try {
-            matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
+            matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, pyramidK(), prepareTemplate(template));
         } finally {
             if (fullScan) heavyMatchGate.release();
         }

@@ -352,7 +352,7 @@ static BestMatch matchRegionValue(const Mat &src, const Mat &tmp, bool canny, co
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jlong cache) {
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint speed, jboolean canny, jboolean gray, jboolean automask, jint pyramidK, jlong cache) {
     int scale = speed;
     // 模板缓存（性能优化 #1）：模板派生物（灰度/蒙版/ORB）跨帧复用
     TplEntry *entry = cache ? reinterpret_cast<TplEntry *>(cache) : nullptr;
@@ -444,10 +444,20 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     if (gray) toGrayIfNeeded(src);
 
     // 金字塔粗筛（原图模式提速）：先在 1/K 缩小图上粗筛候选点，再回原图逐一精匹配；
-    // 无候选或小图场景直接回退全图精确匹配，保证结果与直接全图匹配一致
-    int K = 8;
-    if (tmp.cols / K < 12 || tmp.rows / K < 12) K = 4;
-    if (tmp.cols / K < 12 || tmp.rows / K < 12) K = 0;
+    // 无候选或小图场景直接回退全图精确匹配，保证结果与直接全图匹配一致。
+    // 档位由设置传入：0=自动（8 优先、模板缩后不足 12px 退 4、再退直扫），-1=禁用（全图直扫），
+    // 4/8=强制档（仍保留缩后不足 12px 的护栏，防小模板在缩图上失真到认不出）
+    int K;
+    if (pyramidK == 0) {
+        K = 8;
+        if (tmp.cols / K < 12 || tmp.rows / K < 12) K = 4;
+        if (tmp.cols / K < 12 || tmp.rows / K < 12) K = 0;
+    } else if (pyramidK < 0) {
+        K = 0;
+    } else {
+        K = pyramidK;
+        if (tmp.cols / K < 12 || tmp.rows / K < 12) K = 0;
+    }
     if (src.cols * src.rows < 400 * 400) K = 0;
 
     if (K > 0) {

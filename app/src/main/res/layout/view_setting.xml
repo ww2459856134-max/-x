@@ -119,6 +119,15 @@
                         app:title="@string/setting_retry_cache" />
 
 
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSelect
+                        android:id="@+id/pyramidKSelect"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_pyramid_k_desc"
+                        app:icon="@drawable/icon_search"
+                        app:options="@array/pyramid_k_options"
+                        app:title="@string/setting_pyramid_k" />
+
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
                         android:layout_width="match_parent"

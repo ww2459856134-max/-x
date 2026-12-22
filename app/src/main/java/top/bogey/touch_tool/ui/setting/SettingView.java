@@ -234,6 +234,15 @@ public class SettingView extends Fragment {
             }
         });
         binding.autoBackupSelect.checkIndex(SettingSaver.TASK_AUTO_BACKUP.get());
+
+        // 金字塔粗筛档位：识别引擎「先缩图粗筛再原图精匹配」的档位选择
+        binding.pyramidKSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                View view = group.findViewById(checkedId);
+                SettingSaver.IMAGE_PYRAMID_K.set(group.indexOfChild(view));
+            }
+        });
+        binding.pyramidKSelect.checkIndex(SettingSaver.IMAGE_PYRAMID_K.get());
         binding.autoBackupSelect.setOnClickListener(v -> {
             ExportTaskDialog.autoBackup(activity);
             Toast.makeText(activity, R.string.app_setting_auto_backup_tips, Toast.LENGTH_SHORT).show();

@@ -305,6 +305,13 @@
         <item>手动选择</item>
     </string-array>
 
+    <string-array name="pyramid_k_options">
+        <item>自动（推荐）</item>
+        <item>关闭（全图直扫）</item>
+        <item>K=4（小模板兜底）</item>
+        <item>K=8（最快）</item>
+    </string-array>
+
     <string-array name="auto_backup_days">
         <item>不备份</item>
         <item>1天</item>
