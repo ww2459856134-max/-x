@@ -98,7 +98,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      */
-    public static final int USER_SERVICE_VERSION = 14;
+    public static final int USER_SERVICE_VERSION = 15;
 
     @Keep
     public ShizukuSuperUser() {
@@ -348,6 +348,14 @@ public class ShizukuSuperUser implements ISuperUser {
         if (bootLog != null) {
             lastDumpDiag += "\n── 服务进程启动日志（/data/local/tmp/vd-shell.log 尾部）──\n" + bootLog;
         }
+        // 兜底抢救（_64q）：uiautomator dump 每次都成功落盘 /sdcard/window_dump.xml，
+        // 只是读回之前服务进程被连带杀死——服务死了数据还在，直接从 Shizuku 服务端
+        // 独立通道把 60 秒内的新鲜产物抢回来
+        String rescued = recoverDumpViaServer();
+        if (rescued != null) {
+            lastDumpDiag = "（服务进程被 uiautomator 连带杀死，已从独立通道抢救 dump 数据）";
+            return rescued;
+        }
         String death = collectDeathEvidence();
         if (death != null) lastDumpDiag += "\n── 死亡证据（Shizuku 服务端独立通道采集）──\n" + death;
         if (lastBindDiag.contains("授权 ❌")) {
@@ -469,6 +477,47 @@ public class ShizukuSuperUser implements ISuperUser {
      * 与用户服务生命周期无关）读系统 crash 缓冲区和进程表——
      * 崩溃栈（如 SIGSEGV/UncaughtException）会留在 crash 缓冲区，即使进程已死。
      */
+    /** 经 Shizuku 服务端独立通道抢救 /sdcard/window_dump.xml（60 秒内的新鲜产物），失败返回 null。 */
+    private String recoverDumpViaServer() {
+        try {
+            String ageOut = serverCmd(new String[]{"sh", "-c", "echo $(( $(date +%s) - $(stat -c %Y /sdcard/window_dump.xml 2>/dev/null || echo 0) ))"});
+            int age = Integer.MAX_VALUE;
+            if (ageOut != null) {
+                try {
+                    age = Integer.parseInt(ageOut.trim().split("\n")[0].trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (age > 60) return null;
+            // 读产物：gzip|base64 单行输出，与用户服务侧相同的解码链
+            java.lang.reflect.Method m = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+            m.setAccessible(true);
+            Process p = (Process) m.invoke(null, new String[]{"sh", "-c", "gzip -c /sdcard/window_dump.xml | base64 -w 0"}, null, null);
+            String b64 = new String(p.getInputStream().readAllBytes()).trim();
+            p.destroy();
+            StringBuilder sb = new StringBuilder(b64.length());
+            for (char c : b64.toCharArray()) {
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=') {
+                    sb.append(c);
+                }
+            }
+            String s = sb.toString();
+            if (s.length() % 4 != 0) s = s.substring(0, s.length() - s.length() % 4);
+            byte[] gz = java.util.Base64.getMimeDecoder().decode(s);
+            byte[] buf;
+            try (java.util.zip.GZIPInputStream gzis = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz))) {
+                buf = gzis.readAllBytes();
+            }
+            if (buf.length < 20) return null;
+            if (buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
+                return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
+            }
+            return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private String collectDeathEvidence() {
         if (!rikka.shizuku.Shizuku.pingBinder()) return null;
         StringBuilder sb = new StringBuilder();

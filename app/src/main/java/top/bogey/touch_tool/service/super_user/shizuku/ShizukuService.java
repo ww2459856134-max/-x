@@ -605,17 +605,21 @@ public class ShizukuService extends IShizukuService.Stub {
             // 方案①：cmd accessibility（binder 通道，服务进程安全）
             commandShellSession.runCommand("rm -f " + path + " /sdcard/window_dump.xml");
             CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1");
-            bootLog("dump① cmd accessibility: " + truncate(r1.getOutput(), 400));
-            // 方案②：uiautomator（注意：实测它会忽略传入路径，固定写 /sdcard/window_dump.xml）
+            bootLog("dump① cmd accessibility(退出码" + r1.getResult() + "): " + truncate(r1.getOutput(), 400));
+            // 方案②：uiautomator（实测会忽略传入路径固定写 /sdcard/window_dump.xml）。
+            // _64q：uiautomator 退出时会连带杀死服务进程——把「dump+读取」合并进同一条
+            // sh 命令链（setsid 脱离进程组 + uiautomator 退出后立即 gzip|base64 读文件），
+            // 抢在进程被杀之前把数据送回 stdout
             CmdResult r2 = null;
             if (!fileReady(path)) {
-                bootLog("dump① 文件未生成 → uiautomator 回退（注意：此路径实测会杀死服务进程）");
-                r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " 2>&1");
-                bootLog("dump② uiautomator 输出: " + truncate(r2.getOutput(), 300));
+                bootLog("dump① 文件未生成 → uiautomator 合并链（dump 完成后立刻原地读取）");
+                String readChain = "if [ -s /sdcard/window_dump.xml ]; then gzip -c /sdcard/window_dump.xml | base64 -w 0; else echo TTX_NODUMP; fi";
+                r2 = commandShellSession.runCommand("setsid sh -c 'uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1'; " + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log");
+                bootLog("dump② 合并链输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
                 if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
                     Thread.sleep(800L);
-                    r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " 2>&1");
-                    bootLog("dump② 重试输出: " + truncate(r2.getOutput(), 300));
+                    r2 = commandShellSession.runCommand("setsid sh -c 'uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1'; " + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log");
+                    bootLog("dump② 重试输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
                 }
             }
             // 本次会话内原子定位：候选路径按优先级探测，避免跨命令状态漂移
@@ -634,42 +638,61 @@ public class ShizukuService extends IShizukuService.Stub {
                 return null;
             }
             // 逐字符过滤（只用 isLetterOrDigit/+/=），稳妥避开转义陷阱；MIME 解码器本身也忽略换行
-            StringBuilder b64sb = new StringBuilder(b64.getOutput().length());
-            for (char c : b64.getOutput().toCharArray()) {
-                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=') {
-                    b64sb.append(c);
-                }
-            }
-            String b64s = b64sb.toString();
-            int drop = 0;
-            if (b64s.length() % 4 != 0) {
-                drop = b64s.length() % 4;
-                b64s = b64s.substring(0, b64s.length() - drop);
-            }
-            byte[] gz;
-            try {
-                gz = java.util.Base64.getMimeDecoder().decode(b64s);
-            } catch (IllegalArgumentException e) {
-                dumpDiag = "base64 解码失败（非 base64 内容片段: " + b64.getOutput().trim().substring(0, Math.min(120, b64.getOutput().trim().length())) + "）: " + e;
-                return null;
-            }
-            byte[] buf;
-            try (java.util.zip.GZIPInputStream gzis = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz))) {
-                buf = readStream(gzis);
-            } catch (Throwable e) {
-                dumpDiag = "gzip 解压失败（gz " + gz.length + "B）: " + e;
-                return null;
-            }
+            String xml = decodeGzipB64(b64.getOutput());
+            if (xml == null) return null;
             dumpDiag = "";
-            if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
-                return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
-            }
-            return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+            return xml;
         } catch (Throwable t) {
             Log.w(TAG, "dumpWindowHierarchy: " + t);
             dumpDiag = "异常: " + t;
             return null;
         }
+    }
+
+    /** gzip|base64 输出解码（_64q）：先按 ---UIA--- 标记切掉诊断尾巴，再逐字符白名单过滤、解 base64、解压。 */
+    private String decodeGzipB64(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            dumpDiag = "base64 输入为空";
+            return null;
+        }
+        String b64Part = raw;
+        if (b64Part.contains("---UIA---")) {
+            b64Part = b64Part.substring(0, b64Part.indexOf("---UIA---"));
+        }
+        if (b64Part.contains("TTX_NODUMP")) {
+            dumpDiag = "uiautomator 报告 dump 完成，但产物文件读取时不存在";
+            return null;
+        }
+        StringBuilder b64sb = new StringBuilder(b64Part.length());
+        for (char c : b64Part.toCharArray()) {
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=') {
+                b64sb.append(c);
+            }
+        }
+        String b64s = b64sb.toString();
+        int drop = 0;
+        if (b64s.length() % 4 != 0) {
+            drop = b64s.length() % 4;
+            b64s = b64s.substring(0, b64s.length() - drop);
+        }
+        byte[] gz;
+        try {
+            gz = java.util.Base64.getMimeDecoder().decode(b64s);
+        } catch (IllegalArgumentException e) {
+            dumpDiag = "base64 解码失败（长度 " + b64s.length() + "）: " + e;
+            return null;
+        }
+        byte[] buf;
+        try (java.util.zip.GZIPInputStream gzis = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz))) {
+            buf = readStream(gzis);
+        } catch (Throwable e) {
+            dumpDiag = "gzip 解压失败（gz " + gz.length + "B）: " + e;
+            return null;
+        }
+        if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
+            return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
+        }
+        return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** dump 产物探测：优先指定路径，其次 uiautomator 的默认落点 /sdcard/window_dump.xml。 */
