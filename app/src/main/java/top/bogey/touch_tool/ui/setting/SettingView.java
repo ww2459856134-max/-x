@@ -467,6 +467,8 @@ public class SettingView extends Fragment {
         binding.hidBleDevice.setOnClickListener(v -> pickBleDevice());
         refreshHidBle();
 
+        initPreferenceSettings();
+
         return binding.getRoot();
     }
 
@@ -527,6 +529,104 @@ public class SettingView extends Fragment {
         if (key == null || key.isEmpty()) return "未配置";
         if (key.length() <= 6) return "已配置";
         return key.substring(0, 4) + "****";
+    }
+
+    /**
+     * 「偏好设置」区绑定（_65c）：上游重构把整个区域的控件点击逻辑弄丢了
+     * （布局在、代码无绑定，点什么都无反应）——逐项补回。
+     */
+    private void initPreferenceSettings() {
+        // ---- 任务设置 ----
+        binding.showTouchSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_GESTURE_TRACE.set(binding.showTouchSwitch.isChecked()));
+        binding.showTouchSwitch.setChecked(SettingSaver.TASK_GESTURE_TRACE.get());
+
+        binding.showTargetAreaSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_TARGET_MARK.set(binding.showTargetAreaSwitch.isChecked()));
+        binding.showTargetAreaSwitch.setChecked(SettingSaver.TASK_TARGET_MARK.get());
+
+        binding.taskTipsSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RUNNING_TIPS.set(binding.taskTipsSwitch.isChecked()));
+        binding.taskTipsSwitch.setChecked(SettingSaver.TASK_RUNNING_TIPS.get());
+
+        binding.detailLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_DETAIL_LOG.set(binding.detailLogSwitch.isChecked()));
+        binding.detailLogSwitch.setChecked(SettingSaver.TASK_DETAIL_LOG.get());
+
+        binding.resetLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RESET_DETAIL_LOG.set(binding.resetLogSwitch.isChecked()));
+        binding.resetLogSwitch.setChecked(SettingSaver.TASK_RESET_DETAIL_LOG.get());
+
+        binding.volumeButtonExitSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_VOLUME_KEY_STOP.set(binding.volumeButtonExitSwitch.isChecked()));
+        binding.volumeButtonExitSwitch.setChecked(SettingSaver.TASK_VOLUME_KEY_STOP.get());
+
+        // ---- 画布设置 ----
+        binding.cardTypeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int index = group.indexOfChild(group.findViewById(checkedId));
+            if (index >= 0) SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.set(index);
+        });
+        binding.cardTypeSelect.checkIndex(SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.get());
+
+        binding.arrangeCardOffset.setSliderOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser) SettingSaver.BLUEPRINT_CARD_ARRANGE_PADDING.set((int) value);
+        });
+        binding.arrangeCardOffset.setValue(SettingSaver.BLUEPRINT_CARD_ARRANGE_PADDING.get());
+
+        binding.chainAddSwitch.setOnSwitchClickListener(v -> SettingSaver.BLUEPRINT_CHAIN_ADD.set(binding.chainAddSwitch.isChecked()));
+        binding.chainAddSwitch.setChecked(SettingSaver.BLUEPRINT_CHAIN_ADD.get());
+
+        // ---- 偏好设置 ----
+        // 手动执行：进手动执行悬浮窗设置页（导航 action 已在 nav_main 定义）
+        binding.manualPlaySetting.setOnClickListener(v -> {
+            MainActivity activity = (MainActivity) getActivity();
+            if (activity != null) {
+                Navigation.findNavController(activity, R.id.conView)
+                        .navigate(SettingViewDirections.actionSettingToSettingPlayView());
+            }
+        });
+
+        binding.supportFreeFormSwitch.setOnSwitchClickListener(v -> SettingSaver.FREE_FORM_OPTIMIZE.set(binding.supportFreeFormSwitch.isChecked()));
+        binding.supportFreeFormSwitch.setChecked(SettingSaver.FREE_FORM_OPTIMIZE.get());
+
+        // 主题（跟随系统/跟随时间/总是关闭/总是开启），NightMode.set 内部会应用模式
+        binding.themeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int index = group.indexOfChild(group.findViewById(checkedId));
+            if (index >= 0) SettingSaver.NIGHT_MODE.set(index);
+        });
+        binding.themeSelect.checkIndex(SettingSaver.NIGHT_MODE.get());
+
+        // 动态颜色开关 + 自选颜色（描述里"点击此处自选颜色"即整行点击）
+        binding.dynamicColorSwitch.setOnSwitchClickListener(v -> {
+            SettingSaver.DYNAMIC_COLOR.set(requireActivity(), binding.dynamicColorSwitch.isChecked());
+        });
+        binding.dynamicColorSwitch.setChecked(SettingSaver.DYNAMIC_COLOR.get());
+        binding.dynamicColorSwitch.setOnClickListener(v -> pickDynamicColor());
+    }
+
+    /** 自选主色调：预置色板 + 自定义（纯黑=回壁纸主色调），选完立即生效并重建界面 */
+    private void pickDynamicColor() {
+        int current = SettingSaver.DYNAMIC_COLOR_OPTIONS.get();
+        int[] colors = new int[]{
+                android.graphics.Color.BLACK,
+                android.graphics.Color.rgb(0xE8, 0x5D, 0x5A),
+                android.graphics.Color.rgb(0xF2, 0x9C, 0x27),
+                android.graphics.Color.rgb(0x8B, 0xC3, 0x4A),
+                android.graphics.Color.rgb(0x03, 0xA9, 0xF4),
+                android.graphics.Color.rgb(0x67, 0x3A, 0xB7),
+                android.graphics.Color.rgb(0xE9, 0x1E, 0x63),
+                android.graphics.Color.rgb(0x00, 0x89, 0x7B),
+        };
+        String[] names = new String[]{"壁纸主色调（纯黑）", "红", "橙", "绿", "蓝", "紫", "粉红", "青"};
+        CharSequence[] labels = new String[colors.length];
+        for (int i = 0; i < colors.length; i++) {
+            labels[i] = (colors[i] == current ? "● " : "○ ") + names[i];
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("自选颜色")
+                .setItems(labels, (dialog, which) -> {
+                    SettingSaver.DYNAMIC_COLOR_OPTIONS.set(colors[which]);
+                    Toast.makeText(requireContext(), "颜色已应用", Toast.LENGTH_SHORT).show();
+                    requireActivity().recreate();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     /** 安全的主线程调度：页面已退出（Fragment 未挂载）时静默丢弃，不再抛 IllegalStateException */
