@@ -36,16 +36,10 @@
             android:orientation="vertical"
             android:paddingHorizontal="?attr/defaultPadding">
 
-            <FrameLayout
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="?attr/iconButtonSize"
                 android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/copyAllButton"
-                    style="?attr/iconButton"
-                    android:layout_marginStart="72dp"
-                    app:icon="@drawable/icon_content_copy" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/exportButton"
@@ -54,36 +48,34 @@
                     app:icon="@drawable/icon_upload" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/copyAllButton"
+                    style="?attr/iconButton"
+                    app:icon="@drawable/icon_content_copy" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/title"
                     style="?attr/iconButtonOutlined"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="108dp"
-                    android:layout_marginEnd="72dp"
+                    android:layout_gravity="center_vertical"
+                    android:layout_marginHorizontal="6dp"
+                    android:layout_weight="1"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge" />
 
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_gravity="end">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/clearButton"
+                    style="?attr/iconButton"
+                    app:icon="@drawable/icon_delete" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/clearButton"
-                        style="?attr/iconButton"
-                        app:icon="@drawable/icon_delete" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/closeButton"
+                    style="?attr/iconButton"
+                    app:icon="@drawable/icon_close" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/closeButton"
-                        style="?attr/iconButton"
-                        app:icon="@drawable/icon_close" />
-
-                </LinearLayout>
-
-            </FrameLayout>
+            </LinearLayout>
 
             <com.google.android.material.card.MaterialCardView
                 style="?attr/materialCardViewFilledStyle"
