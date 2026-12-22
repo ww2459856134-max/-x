@@ -36,7 +36,7 @@ public class ShizukuSuperUser implements ISuperUser {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             shizukuService = IShizukuService.Stub.asInterface(service);
-            lastBindDiag = "onServiceConnected ✅";
+            lastBindDiag = "onServiceConnected ✅" + permDiag();
             top.bogey.touch_tool.utils.AppLog.add("Shizuku", "绑定", "用户服务已连接");
             if (callback != null) callback.onResult(true);
         }
@@ -59,11 +59,7 @@ public class ShizukuSuperUser implements ISuperUser {
                 Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
             } catch (Throwable ignored) {
             }
-            try {
-                Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
-            } catch (Throwable t) {
-                lastBindDiag += "｜重绑失败: " + t;
-            }
+            bindShizukuService();
         }
 
         @Override
@@ -324,6 +320,11 @@ public class ShizukuSuperUser implements ISuperUser {
             }
         }
         lastDumpDiag += "\n绑定轨迹: " + lastBindDiag;
+        if (lastBindDiag.contains("授权 ❌")) {
+            lastDumpDiag += "\n💡 重装 APK 后 Shizuku 授权可能失效，请重新授权后再试";
+        } else {
+            lastDumpDiag += "\n💡 建议：在 Shizuku App 里停止服务后重新启动（或重启手机），再回 App 重试";
+        }
         // 对照测试：重试耗尽后用 runCommand 探一次服务进程是否整体失活——
         // id 可通 → 只有 dump 会杀死服务进程（uiautomator 与服务进程互斥类问题）；
         // id 也 DeadObject → 用户服务进程整体没活过，问题在 Shizuku 服务端
@@ -410,28 +411,56 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    /** 授权状态诊断（_64j）：重装 APK 后 Shizuku 授权可能被撤销，连接成功也会立即被拒。 */
+    private String permDiag() {
+        try {
+            int g = Shizuku.checkSelfPermission();
+            return g == PackageManager.PERMISSION_GRANTED ? "（授权 ✅）" : "（授权 ❌ code=" + g + "，重装后可能被撤销，请在 Shizuku App 里重新授权）";
+        } catch (Throwable t) {
+            return "（授权状态未知: " + t.getMessage() + "）";
+        }
+    }
+
+    /** 上次发起 bind 的时间戳：限制重绑频率，避免 bind 风暴把刚启动的服务进程顶掉。 */
+    private volatile long lastBindMs = 0L;
+
     private void bindShizukuService() {
-        if (shizukuService == null) {
+        if (shizukuService != null) return;
+        // bind 风暴防护（_64j）：重试循环里每次都 unbind(force)+bind 会把刚拉起的进程强杀，
+        // 两次 bind 之间至少间隔 3 秒
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastBindMs < 3000L) return;
+        lastBindMs = now;
+        try {
             if (Shizuku.getVersion() < 12) {
                 Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
                 lastBindDiag = "bindUserService（旧版 API）";
             } else {
                 int version = Shizuku.peekUserService(ARGS, USER_SERVICE_CONNECTION);
-                lastBindDiag = "peek 版本=" + version + "（期望 " + USER_SERVICE_VERSION + "）";
-                if (version != USER_SERVICE_VERSION) {
-                    // 版本不符（旧服务进程还在跑旧代码）：解绑并强制重启服务，保证新服务端代码生效
+                if (version == -1) {
+                    // 关键修正（_64j）：peek=-1 只表示"Shizuku 侧当前没有运行中的用户服务"，
+                    // 首次绑定前是正常状态——直接 bind 即可，绝不能 force unbind，
+                    // 否则刚拉起的服务进程会被自己杀掉（连上即死的根因）
+                    lastBindDiag = "peek 版本=-1（服务未运行，正常首次绑定）";
+                    Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
+                } else if (version != USER_SERVICE_VERSION) {
+                    // 真正的版本不符（旧服务进程还在跑旧代码）：解绑并强制重启服务
                     try {
                         Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
-                        lastBindDiag += "，版本不符 → 强制重启服务进程";
+                        lastBindDiag = "peek 版本=" + version + " ≠ " + USER_SERVICE_VERSION + " → 强制重启服务进程";
                     } catch (Exception e) {
-                        lastBindDiag += "，unbind 异常: " + e;
+                        lastBindDiag = "peek 版本=" + version + "，unbind 异常: " + e;
                     }
                     Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
                 } else {
-                    lastBindDiag += "，bindUserService";
+                    lastBindDiag = "peek 版本=" + version + " ✅，bindUserService";
                     Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
                 }
+                lastBindDiag += permDiag();
             }
+        } catch (Throwable t) {
+            lastBindDiag = "bind 异常: " + t + permDiag();
+            top.bogey.touch_tool.utils.AppLog.e(t);
         }
     }
 
