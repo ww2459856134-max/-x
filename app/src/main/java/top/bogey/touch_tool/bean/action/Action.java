@@ -82,7 +82,10 @@ public abstract class Action extends Identity implements PinListener {
 
     protected Action(ActionType type) {
         this.type = type;
-        expandType = ExpandType.values()[SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.get()];
+        // MMKV 存档损坏时索引可能越界，夹回合法区间
+        int expandIdx = SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.get();
+        ExpandType[] types = ExpandType.values();
+        expandType = types[Math.max(0, Math.min(types.length - 1, expandIdx))];
     }
 
     protected Action(JsonObject jsonObject) {

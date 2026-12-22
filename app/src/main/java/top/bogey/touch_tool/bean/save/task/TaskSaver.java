@@ -112,7 +112,11 @@ public class TaskSaver {
 
     public List<Task> getTasks() {
         List<Task> tasks = new ArrayList<>();
-        saves.forEach((k, v) -> tasks.add(v.getTask()));
+        saves.forEach((k, v) -> {
+            // 坏档隔离：解析失败返回 null 的任务不进列表，避免列表页崩溃循环
+            Task task = v.getTask();
+            if (task != null) tasks.add(task);
+        });
         return tasks;
     }
 
@@ -120,6 +124,7 @@ public class TaskSaver {
         List<Task> tasks = new ArrayList<>();
         saves.forEach((k, v) -> {
             Task task = v.getTask();
+            if (task == null) return;
             if (matchTag(tag, task.getTags())) {
                 tasks.add(task);
             }
@@ -131,6 +136,7 @@ public class TaskSaver {
         List<Task> tasks = new ArrayList<>();
         saves.forEach((k, v) -> {
             Task task = v.getTask();
+            if (task == null) return;
             List<Action> actions = task.getActions(actionClass);
             if (actions != null && !actions.isEmpty()) {
                 tasks.add(task);

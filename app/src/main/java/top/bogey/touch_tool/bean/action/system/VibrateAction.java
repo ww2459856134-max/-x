@@ -29,6 +29,12 @@ public class VibrateAction extends ExecuteAction {
     public void execute(TaskRunnable runnable, Pin pin) {
         PinNumber<?> duration = getPinValue(runnable, durationPin);
         MainAccessibilityService service = MainApplication.getInstance().getService();
+        // 无障碍未就绪时按未达成处理，禁止裸解引用
+        if (service == null) {
+            markUnachieved();
+            executeNext(runnable, outPin);
+            return;
+        }
         service.vibrate(duration.longValue());
         executeNext(runnable, outPin);
     }

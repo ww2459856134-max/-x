@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import top.bogey.touch_tool.MainApplication;
+import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinColor;
 import top.bogey.touch_tool.databinding.ViewToolBinding;
@@ -77,8 +78,12 @@ public class ToolView extends Fragment {
             }
             case TOOL_MAIN_SHOT_MODE -> showMainShotModeDialog(context);
             case TOOL_MODEL_MANAGER -> {
-                NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
-                controller.navigate(ToolViewDirections.actionToolToModelManagerView());
+                // 深链入口（tt://open_tool）在 MainActivity 未运行时 activity 为 null，直接导航必崩
+                MainActivity activity = MainApplication.getInstance().getActivity();
+                if (activity != null) {
+                    NavController controller = Navigation.findNavController(activity, R.id.conView);
+                    controller.navigate(ToolViewDirections.actionToolToModelManagerView());
+                }
             }
             case TOOL_PACKAGE_ACTIVITY -> new AppInfoFloatView(context).show();
             case TOOL_NODE_PICKER -> new NodePickerPreview(context, null, null).show();

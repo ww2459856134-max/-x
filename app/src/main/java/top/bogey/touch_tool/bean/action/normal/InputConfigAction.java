@@ -108,6 +108,8 @@ public class InputConfigAction extends ExecuteAction implements DynamicPinsActio
                 if (action instanceof InputConfigAction inputConfigAction) {
                     for (Pin dynamicPin : inputConfigAction.getDynamicPins()) {
                         Pin pinById = getPinById(dynamicPin.getId());
+                        // 副本与运行实例针脚 id 可能漂移，或旧档缺 value：任一侧缺失即跳过
+                        if (pinById == null || dynamicPin.getValue() == null || pinById.getValue() == null) continue;
                         dynamicPin.getValue().sync(pinById.getValue());
                     }
                     saveTask.save();

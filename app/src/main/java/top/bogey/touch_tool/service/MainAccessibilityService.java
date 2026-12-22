@@ -118,6 +118,8 @@ public class MainAccessibilityService extends AccessibilityService {
         if (event == null) return;
 
         if (event.getClassName() == null) return;
+        // 无源事件（系统界面等）packageName 可为 null，直接解引用会崩
+        if (event.getPackageName() == null) return;
 
         String packageName = event.getPackageName().toString();
         String className = event.getClassName().toString();
@@ -1277,7 +1279,12 @@ public class MainAccessibilityService extends AccessibilityService {
 
     public synchronized Bitmap getScreenShotByCapture() {
         Bitmap cachedBitmap = getCachedScreenShot();
-        if (captureBinder == null) return cachedBitmap;
+        // 录屏断连/停止投放会在其他线程把 captureBinder 置 null，判空与调用间有竞态窗口，整体兜住
+        CaptureService.CaptureBinder binderSnapshot;
+        synchronized (this) {
+            binderSnapshot = captureBinder;
+        }
+        if (binderSnapshot == null) return cachedBitmap;
 
         // 100ms 帧缓存（性能优化 #3）：命中时直接复用上一帧，不再走 ImageReader 抓全屏。
         // 返回缓存位图的语义与原"抓取失败回退缓存"分支一致，调用方本就须容忍共享位图。
@@ -1286,7 +1293,13 @@ public class MainAccessibilityService extends AccessibilityService {
             return cachedBitmap;
         }
 
-        Bitmap bitmap = captureBinder.getScreenShot();
+        Bitmap bitmap;
+        try {
+            bitmap = binderSnapshot.getScreenShot();
+        } catch (Throwable t) {
+            top.bogey.touch_tool.utils.AppLog.e("录屏", "取帧失败（可能已断连）", t);
+            return cachedBitmap;
+        }
         if (bitmap == null) {
             return cachedBitmap;
         } else {
@@ -1769,11 +1782,13 @@ public class MainAccessibilityService extends AccessibilityService {
     }
 
     private Bitmap getScreenShotByShellCapPng() {
-        if (!(SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser)) {
+        // 权限通道可在运行中被切换，instanceof 与强转必须用同一次 getInstance() 快照
+        top.bogey.touch_tool.service.super_user.ISuperUser suCheck = SuperUser.getInstance();
+        if (!(suCheck instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser)) {
             return null;
         }
         top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser su =
-                (top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) SuperUser.getInstance();
+                (top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) suCheck;
         String file = "/data/local/tmp/.ttx_shot.png";
         try {
             top.bogey.touch_tool.service.super_user.CmdResult r =
@@ -2003,8 +2018,9 @@ public class MainAccessibilityService extends AccessibilityService {
 
     private void initTTS() {
         if (tts != null) return;
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
+        TextToSpeech local = new TextToSpeech(this, status -> {
+            // 回调异步到达，期间 destroyTTS 可能已把 tts 置 null，用局部引用防崩
+            if (status == TextToSpeech.SUCCESS && tts != null) {
                 tts.setLanguage(Locale.CHINA);
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override

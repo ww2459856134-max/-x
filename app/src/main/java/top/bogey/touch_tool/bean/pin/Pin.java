@@ -435,14 +435,18 @@ public class Pin extends Identity {
         if (titleId == 0) {
             if (isSameClass(PinList.class)) {
                 PinList list = getValue();
-                PinInfo info = PinInfo.getPinInfo(list.getValueType());
-                if (info != null) return info.getTitle() + MainApplication.getInstance().getString(R.string.pin_list);
+                if (list != null) { // 旧档/反序列化缺 value 时为 null
+                    PinInfo info = PinInfo.getPinInfo(list.getValueType());
+                    if (info != null) return info.getTitle() + MainApplication.getInstance().getString(R.string.pin_list);
+                }
             }
             if (isSameClass(PinMap.class)) {
                 PinMap map = getValue();
-                PinInfo keyInfo = PinInfo.getPinInfo(map.getKeyType());
-                PinInfo valueInfo = PinInfo.getPinInfo(map.getValueType());
-                if (keyInfo != null && valueInfo != null) return keyInfo.getTitle() + "-" + valueInfo.getTitle();
+                if (map != null) {
+                    PinInfo keyInfo = PinInfo.getPinInfo(map.getKeyType());
+                    PinInfo valueInfo = PinInfo.getPinInfo(map.getValueType());
+                    if (keyInfo != null && valueInfo != null) return keyInfo.getTitle() + "-" + valueInfo.getTitle();
+                }
             }
             return "";
         }

@@ -75,8 +75,11 @@ public class FindImageAction extends FindExecuteAction implements TestRunAble {
             bitmap = source.getImage();
         } else {
             MainAccessibilityService service = MainApplication.getInstance().getService();
-            bitmap = service.tryGetScreenShot();
+            // 无障碍未就绪时 service 可为 null，取图失败同样按未命中处理
+            bitmap = service != null ? service.tryGetScreenShot() : null;
         }
+        // 帧为空（无障碍未就绪/截屏全失败/图片源未填）直接按未命中返回，禁止空帧进入匹配链
+        if (bitmap == null || bitmap.isRecycled()) return false;
         PinImage template = getPinValue(runnable, templatePin);
         PinNumber<?> similarity = getPinValue(runnable, similarityPin);
         PinSingleSelect scale = getPinValue(runnable, scalePin);

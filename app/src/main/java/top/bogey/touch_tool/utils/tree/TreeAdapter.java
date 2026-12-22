@@ -71,10 +71,12 @@ public abstract class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewH
         if (!node.isExpanded()) return;
         node.setExpanded(false);
         int index = treeNodes.indexOf(node);
+        if (index < 0) return; // 节点已被 setTreeNodes/collapseAll 移除时 indexOf=-1，继续会崩
         notifyItemChanged(index);
 
         int nextIndex = index + 1;
         List<TreeNode> nodes = node.getExpandedChildren();
+        if (nextIndex + nodes.size() > treeNodes.size()) return;
         treeNodes.subList(nextIndex, nextIndex + nodes.size()).clear();
         notifyItemRangeRemoved(nextIndex, nodes.size());
     }

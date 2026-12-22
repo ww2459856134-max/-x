@@ -369,8 +369,9 @@ public class MirrorDisplaySession {
      */
     public String switchSurface(Surface target) {
         if (displayId <= 0) return "display 未创建";
-        if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) return "非 Shizuku 通道";
-        return ((ShizukuSuperUser) SuperUser.getInstance()).setVirtualDisplaySurface(displayId, target);
+        top.bogey.touch_tool.service.super_user.ISuperUser suCheck = SuperUser.getInstance();
+        if (!(suCheck instanceof ShizukuSuperUser)) return "非 Shizuku 通道";
+        return ((ShizukuSuperUser) suCheck).setVirtualDisplaySurface(displayId, target);
     }
 
     private Bitmap copySnapshot(Bitmap src) {

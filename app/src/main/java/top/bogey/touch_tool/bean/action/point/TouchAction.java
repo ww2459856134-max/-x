@@ -63,6 +63,12 @@ public class TouchAction extends ExecuteAction {
 
         AtomicBoolean pause = new AtomicBoolean(true);
         MainAccessibilityService service = MainApplication.getInstance().getService();
+        // 无障碍未就绪（被系统杀掉/未开启）时按未达成处理，直接走下一步，禁止裸解引用
+        if (service == null) {
+            markUnachieved();
+            executeNext(runnable, outPin);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             service.runGesture(path.getStrokesList(time.floatValue(), offsetX, offsetY), result -> {
                 pause.set(false);

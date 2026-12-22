@@ -3,6 +3,7 @@ package top.bogey.touch_tool.bean.action.system;
 import com.google.gson.JsonObject;
 
 import top.bogey.touch_tool.MainApplication;
+import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.ActionType;
 import top.bogey.touch_tool.bean.action.parent.CalculateAction;
@@ -33,8 +34,11 @@ public class GetScreenStatusAction extends CalculateAction {
     @Override
     public void calculate(TaskRunnable runnable, Pin pin) {
         TaskInfoSummary.PhoneState state = AppUtil.getPhoneState(MainApplication.getInstance());
+        // 无障碍未就绪时取不到屏幕参数：输出默认值而不是崩
+        MainAccessibilityService service = MainApplication.getInstance().getService();
         statePin.getValue(PinSingleSelect.class).setIndex(state.ordinal());
-        sizePin.getValue(PinArea.class).setValue(DisplayUtil.getScreenArea(MainApplication.getInstance().getService()));
-        orientationPin.getValue(PinBoolean.class).setValue(DisplayUtil.isPortrait(MainApplication.getInstance().getService()));
+        sizePin.getValue(PinArea.class).setValue(service != null
+                ? DisplayUtil.getScreenArea(service) : new android.graphics.Rect(0, 0, 0, 0));
+        orientationPin.getValue(PinBoolean.class).setValue(service != null && DisplayUtil.isPortrait(service));
     }
 }

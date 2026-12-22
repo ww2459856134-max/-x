@@ -22,7 +22,11 @@ public class DragViewHolderHelper extends ItemTouchHelper.SimpleCallback {
 
     @Override
     public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
-        adapter.swap(viewHolder.getBindingAdapterPosition(), target.getBindingAdapterPosition());
+        // 拖动中条目被删/动画提交时 position 可为 NO_POSITION(-1)，swap 会越界崩溃
+        int from = viewHolder.getBindingAdapterPosition();
+        int to = target.getBindingAdapterPosition();
+        if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false;
+        adapter.swap(from, to);
         return true;
     }
 

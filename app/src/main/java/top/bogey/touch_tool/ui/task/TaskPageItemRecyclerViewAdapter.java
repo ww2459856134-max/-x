@@ -174,6 +174,7 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
 
             binding.getRoot().setOnLongClickListener(v -> {
                 int position = getBindingAdapterPosition();
+                if (position < 0 || position >= tasks.size()) return false; // NO_POSITION/越界防护
                 Task task = tasks.get(position);
 
                 if (!taskView.selecting) {
@@ -187,6 +188,7 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
 
             binding.editButton.setOnClickListener(v -> {
                 int position = getBindingAdapterPosition();
+                if (position < 0 || position >= tasks.size()) return; // NO_POSITION/越界防护
                 Task task = tasks.get(position);
 
                 EditTaskDialog dialog = new EditTaskDialog(context, task);
@@ -207,6 +209,7 @@ public class TaskPageItemRecyclerViewAdapter extends RecyclerView.Adapter<TaskPa
 
             binding.enableSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 int position = getBindingAdapterPosition();
+                if (position < 0 || position >= tasks.size()) return; // NO_POSITION/越界防护（复用期间可能触发）
                 Task task = tasks.get(position);
                 if (task.isEnable() == isChecked) return;
                 task.setEnable(isChecked);

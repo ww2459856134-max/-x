@@ -40,6 +40,7 @@ public abstract class FloatViewTileService extends TileService {
 
     private void updateTile() {
         Tile tile = getQsTile();
+        if (tile == null) return; // 未绑定/未 listening 时系统返回 null（SlotTileService 同款防护）
         MainAccessibilityService service = MainApplication.getInstance().getService();
         if (service != null && service.isEnabled()) {
             View view = FloatWindow.getView(getFloatViewName());

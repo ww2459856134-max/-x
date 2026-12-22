@@ -31,6 +31,12 @@ public class SystemKeyAction extends ExecuteAction {
     public void execute(TaskRunnable runnable, Pin pin) {
         PinSingleSelect key = getPinValue(runnable, keyPin);
         MainAccessibilityService service = MainApplication.getInstance().getService();
+        // 无障碍未就绪时按未达成处理，禁止裸解引用
+        if (service == null) {
+            markUnachieved();
+            executeNext(runnable, outPin);
+            return;
+        }
         switch (key.getIndex()) {
             case 0 -> service.performGlobalAction(MainAccessibilityService.GLOBAL_ACTION_BACK);
             case 1 -> service.performGlobalAction(MainAccessibilityService.GLOBAL_ACTION_HOME);

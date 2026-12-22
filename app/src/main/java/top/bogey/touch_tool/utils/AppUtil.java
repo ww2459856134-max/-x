@@ -342,7 +342,12 @@ public class AppUtil {
 
     public static <T> void chineseSort(List<T> list, Function<T, String> function) {
         Collator collator = Collator.getInstance(Locale.CHINA);
-        list.sort((o1, o2) -> collator.compare(function.apply(o1), function.apply(o2)));
+        list.sort((o1, o2) -> {
+            // 提取 key 可能为 null（空 name 等），Collator.compare(null) 会 NPE
+            String k1 = function.apply(o1);
+            String k2 = function.apply(o2);
+            return collator.compare(k1 == null ? "" : k1, k2 == null ? "" : k2);
+        });
     }
 
     public static Pattern getPattern(String pattern) {

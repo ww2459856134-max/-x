@@ -247,14 +247,21 @@ public class RecognitionLearner {
         TplData data = getData(key);
         if (data == null) return null;
 
-        // ①多位置记忆精准快扫区：每个槽位矩形外扩 50%（至少 2% 屏幕边），
+        // data.rects 会被并行识图的 recordHit 在 dataLock 内增删，
+        // 这里必须先取快照再遍历，否则并发遍历抛 ConcurrentModificationException
+        java.util.List<int[]> rectsSnapshot;
+        synchronized (dataLock) {
+            rectsSnapshot = new java.util.ArrayList<>(data.rects);
+        }
+
+        // ①多位置记忆精准快扫区：每个槽位矩形外扩 50%（至少 2% 屏幕边长），
         // 多槽位合并成包围盒——但包围盒超过 30% 屏幕面积说明记忆位置分散，
         // 合并区已接近全图失去快扫意义，此时只取命中次数最高的槽位。
         // 进程重启后第一轮就有精准快扫区（随 TplData 持久化）
-        if (!data.rects.isEmpty()) {
+        if (!rectsSnapshot.isEmpty()) {
             Rect merged = null, bestRect = null;
             int bestCount = -1;
-            for (int[] r : data.rects) {
+            for (int[] r : rectsSnapshot) {
                 if (r.length < 5 || r[2] <= r[0] || r[3] <= r[1]) continue;
                 Rect e = expandNormRect(r[0], r[1], r[2], r[3], screenW, screenH);
                 if (e == null) continue;
@@ -353,7 +360,8 @@ public class RecognitionLearner {
         Bitmap crop = DisplayUtil.safeClipBitmap(frame, best.area.left, best.area.top, best.area.width(), best.area.height());
         if (crop == null || crop.getWidth() < 8 || crop.getHeight() < 8) return;
         Bitmap small = DisplayUtil.createScaledBitmap(crop, COMPARE_SIZE, COMPARE_SIZE);
-        crop.recycle();
+        // createScaledBitmap 对同尺寸返回原图本身，回收会连带废掉 small（同尺寸 24×24 模板必崩）
+        if (small != crop) crop.recycle();
         if (small == null) return;
         submitNegative(key, small, template);
     }
@@ -377,7 +385,8 @@ public class RecognitionLearner {
         Bitmap crop = DisplayUtil.safeClipBitmap(frame, nearMiss.left, nearMiss.top, nearMiss.width(), nearMiss.height());
         if (crop == null || crop.getWidth() < 8 || crop.getHeight() < 8) return;
         Bitmap small = DisplayUtil.createScaledBitmap(crop, COMPARE_SIZE, COMPARE_SIZE);
-        crop.recycle();
+        // 同上：同尺寸返回原图，无条件 recycle 会连带废掉 small
+        if (small != crop) crop.recycle();
         if (small == null) return;
         submitNegative(key, small, template);
     }

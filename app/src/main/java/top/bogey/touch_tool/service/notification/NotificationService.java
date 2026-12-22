@@ -43,9 +43,11 @@ public class NotificationService extends NotificationListenerService {
         String packageName = sbn.getPackageName();
         Map<String, String> content = new HashMap<>();
         Bundle extras = sbn.getNotification().extras;
-        for (String key : extras.keySet()) {
-            Object value = extras.get(key);
-            content.put(key, String.valueOf(value));
+        if (extras != null) {
+            for (String key : extras.keySet()) {
+                Object value = extras.get(key);
+                content.put(key, String.valueOf(value));
+            }
         }
         TaskInfoSummary.getInstance().setNotification(TaskInfoSummary.NotificationType.NOTIFICATION, packageName, content);
     }

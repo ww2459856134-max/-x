@@ -109,7 +109,7 @@ public class ExecuteTaskAction extends Action implements DynamicPinsAction, Sync
     public void resetReturnValue(TaskRunnable runnable, Pin pin) {
         if (isRealTimeMode(runnable.getTask()) || (!pin.isOut() && pin.isSameClass(PinExecute.class))) {
             for (Pin p : getDynamicPins()) {
-                if (p.isOut()) {
+                if (p.isOut() && p.getValue() != null) {
                     p.getValue().reset();
                 }
             }
@@ -225,7 +225,8 @@ public class ExecuteTaskAction extends Action implements DynamicPinsAction, Sync
                 dynamicPin.setOut(!dynamicPin.isOut());
                 addPin(dynamicPin);
             } else {
-                // 同步针脚默认值，只有当类型变更时才同步默认值
+                // 同步针脚默认值，只有当类型变更时才同步默认值（旧档针脚 value 可能为 null，跳过同步）
+                if (syncPin.getValue() == null || dynamicPin.getValue() == null) continue;
                 if (!syncPin.isSameClass(dynamicPin)) {
                     dynamicPin.clearLinks(context);
                     dynamicPin.setValue(syncPin.getValue().copy());

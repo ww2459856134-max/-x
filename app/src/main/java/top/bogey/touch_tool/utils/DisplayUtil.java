@@ -427,7 +427,9 @@ public class DisplayUtil {
         synchronized (tplCache) {
             reapTombstones();
             for (Long h : tplCache.values()) {
+                if (h == null) continue;
                 long[] s = nativeTemplateStats(h);
+                if (s == null || s.length < 3) continue; // JNI 返回 null 时防护
                 entry += s[0];
                 smallCount += s[1];
                 smallBytes += s[2];
@@ -504,22 +506,29 @@ public class DisplayUtil {
         });
     }
 
-    public static synchronized long prepareTemplate(Bitmap template) {
+    public static long prepareTemplate(Bitmap template) {
         // 预生成缓存关闭：返回 0（native 侧 entry=null，每次匹配现场重建派生物）
         if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_TPL_CACHE.get()) return 0;
-        Long h = tplCache.get(template);
-        if (h == null || h == 0) {
-            h = nativePrepareTemplate(template);
-            while (tplCache.size() >= 64) {
-                Iterator<Map.Entry<Bitmap, Long>> it = tplCache.entrySet().iterator();
-                Map.Entry<Bitmap, Long> oldest = it.next();
-                it.remove();
-                retireTemplate(oldest.getValue() == null ? 0 : oldest.getValue());
+        // tplCache（access-order LinkedHashMap 非线程安全）必须全程用 tplCache 监视器保护；
+        // 原先方法级 synchronized(DisplayUtil.class) 与 templateReady/tplNativeStats 的 tplCache 锁不一致，
+        // 并发读写可致链表环/CME
+        synchronized (tplCache) {
+            Long h = tplCache.get(template);
+            if (h == null || h == 0) {
+                h = nativePrepareTemplate(template);
+                while (tplCache.size() >= 64) {
+                    Iterator<Map.Entry<Bitmap, Long>> it = tplCache.entrySet().iterator();
+                    Map.Entry<Bitmap, Long> oldest = it.next();
+                    it.remove();
+                    retireTemplate(oldest.getValue() == null ? 0 : oldest.getValue());
+                }
+                // 预生成失败（句柄 0）不入缓存：避免诊断遍历与匹配反复拿无效句柄
+                if (h != 0) tplCache.put(template, h);
+                return h;
             }
-            tplCache.put(template, h);
+            reapTombstones();
+            return h;
         }
-        reapTombstones();
-        return h;
     }
 
     // 多尺度档的缩放模板也缓存（避免每帧 createScaledBitmap），按 scale 下标存；

@@ -56,7 +56,9 @@ public class GsonUtil {
     public static <T> T getAsObject(JsonObject jsonObject, String key, Class<T> clazz, T defaultValue) {
         if (jsonObject.has(key)) {
             try {
-                return gson.fromJson(jsonObject.get(key), clazz);
+                // 字段显式为 "key": null 时 fromJson 返回 null 而非异常，须回退默认值
+                T result = gson.fromJson(jsonObject.get(key), clazz);
+                return result != null ? result : defaultValue;
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -67,7 +69,9 @@ public class GsonUtil {
     public static <T> T getAsObject(JsonObject jsonObject, String key, Type typeOfSrc, T defaultValue) {
         if (jsonObject.has(key)) {
             try {
-                return gson.fromJson(jsonObject.get(key), typeOfSrc);
+                // 同上：显式 null 回退默认值
+                T result = gson.fromJson(jsonObject.get(key), typeOfSrc);
+                return result != null ? result : defaultValue;
             } catch (Exception e) {
                 e.printStackTrace();
             }

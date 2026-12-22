@@ -46,7 +46,10 @@ public class SystemEventReceiver extends BroadcastReceiver {
                 int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 100);
                 int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
                 int state = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
-                TaskInfoSummary.getInstance().setBatteryInfo(level * 100 / scale, TaskInfoSummary.BatteryState.values()[state - 1]);
+                // ROM 可能上报 0 或越界状态值，夹到合法区间（UNKNOWN=0 由下方处理）
+                TaskInfoSummary.BatteryState[] states = TaskInfoSummary.BatteryState.values();
+                int idx = Math.max(0, Math.min(states.length - 1, state - 1));
+                TaskInfoSummary.getInstance().setBatteryInfo(level * 100 / Math.max(1, scale), states[idx]);
             }
 
             case Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, Intent.ACTION_USER_PRESENT -> TaskInfoSummary.getInstance().onPhoneStateChanged();

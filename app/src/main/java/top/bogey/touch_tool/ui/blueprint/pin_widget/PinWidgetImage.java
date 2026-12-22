@@ -75,6 +75,7 @@ public class PinWidgetImage extends PinWidget<PinImage> {
             }).show());
             case FILE_CONTENT -> binding.pickButton.setOnClickListener(v -> {
                 MainActivity activity = MainApplication.getInstance().getActivity();
+                if (activity == null) return; // Activity 销毁后点击防护
                 activity.launcherPickMedia((code, intent) -> {
                     if (code == Activity.RESULT_OK) {
                         Bitmap bitmap = null;

@@ -165,11 +165,13 @@ public class ShellFrameStream {
     /** 拉起 screenrecord 进程并启动解码喂流线程。 */
     private static boolean launch() {
         String[] cmd = new String[]{"screenrecord", "--output-format=h264", "--time-limit", "180", "-"};
-        if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) {
+        // 权限通道可在运行中被切换，instanceof 与强转必须用同一次 getInstance() 快照
+        top.bogey.touch_tool.service.super_user.ISuperUser suCheck = SuperUser.getInstance();
+        if (!(suCheck instanceof ShizukuSuperUser)) {
             lastError = "Shizuku 不可用";
             return false;
         }
-        ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
+        ShizukuSuperUser su = (ShizukuSuperUser) suCheck;
         android.os.ParcelFileDescriptor pfd = su.startProcessStream(cmd, "screenrecord");
         if (pfd == null) {
             lastError = "拉起 screenrecord 失败: " + su.lastProcError;

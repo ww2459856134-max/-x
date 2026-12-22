@@ -24,7 +24,7 @@ public class ShizukuSuperUser implements ISuperUser {
     private final static int SHIZUKU_CODE = 16777114;
     private final static String SHIZUKU_SUFFIX = "UserService";
 
-    private IShizukuService shizukuService = null;
+    private volatile IShizukuService shizukuService = null;
     private Shizuku.UserServiceArgs ARGS;
 
     private BooleanResultCallback callback;
@@ -103,9 +103,9 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** requestedRefreshRate：app 进程里算好的主屏最高刷新率（shell 进程里读不准）。 */
     public int createVirtualDisplay(int width, int height, int dpi, int flags, android.view.Surface surface, float requestedRefreshRate) {
-        if (shizukuService == null) return -1;
+        IShizukuService svc = shizukuService; if (svc == null) return -1;
         try {
-            return shizukuService.createVirtualDisplay2(width, height, dpi, flags, surface, requestedRefreshRate);
+            return svc.createVirtualDisplay2(width, height, dpi, flags, surface, requestedRefreshRate);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return -1;
@@ -113,9 +113,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectTap(int displayId, float x, float y) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectTap(displayId, x, y);
+            return svc.injectTap(displayId, x, y);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -123,9 +123,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectSwipe(int displayId, float x1, float y1, float x2, float y2, int durationMs) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectSwipe(displayId, x1, y1, x2, y2, durationMs);
+            return svc.injectSwipe(displayId, x1, y1, x2, y2, durationMs);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -133,9 +133,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectMotion(int displayId, int action, float x, float y) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectMotion(displayId, action, x, y);
+            return svc.injectMotion(displayId, action, x, y);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -143,9 +143,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectDown(int displayId, float x, float y) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectDown(displayId, x, y);
+            return svc.injectDown(displayId, x, y);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -153,9 +153,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectMove(int displayId, float x, float y) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectMove(displayId, x, y);
+            return svc.injectMove(displayId, x, y);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -163,9 +163,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectUp(int displayId, float x, float y) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectUp(displayId, x, y);
+            return svc.injectUp(displayId, x, y);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -173,9 +173,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public boolean injectKey(int displayId, int keyCode) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectKey(displayId, keyCode);
+            return svc.injectKey(displayId, keyCode);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
             return false;
@@ -184,54 +184,54 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** 结束用户服务进程：它创建的虚拟屏会随进程一起被系统回收，用于清理历史残留。 */
     public void restartUserService() {
-        if (shizukuService == null) return;
+        IShizukuService svc = shizukuService; if (svc == null) return;
         try {
-            shizukuService.destory();
+            svc.destory();
         } catch (Throwable ignored) {
         }
         shizukuService = null;
     }
 
     public boolean injectMoves(int displayId, float[] xs, float[] ys) {
-        if (shizukuService == null) return false;
+        IShizukuService svc = shizukuService; if (svc == null) return false;
         try {
-            return shizukuService.injectMoves(displayId, xs, ys);
+            return svc.injectMoves(displayId, xs, ys);
         } catch (Throwable throwable) {
             return false;
         }
     }
 
     public String getLastVirtualDisplayError() {
-        if (shizukuService == null) return "";
+        IShizukuService svc = shizukuService; if (svc == null) return "";
         try {
-            return shizukuService.getLastVirtualDisplayError();
+            return svc.getLastVirtualDisplayError();
         } catch (Throwable throwable) {
             return "";
         }
     }
 
     public String diagnoseInjection() {
-        if (shizukuService == null) return "服务未连接";
+        IShizukuService svc = shizukuService; if (svc == null) return "服务未连接";
         try {
-            return shizukuService.diagnoseInjection();
+            return svc.diagnoseInjection();
         } catch (Throwable throwable) {
             return "诊断异常：" + throwable;
         }
     }
 
     public void releaseAllVirtualDisplays() {
-        if (shizukuService == null) return;
+        IShizukuService svc = shizukuService; if (svc == null) return;
         try {
-            shizukuService.releaseAllVirtualDisplays();
+            svc.releaseAllVirtualDisplays();
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
         }
     }
 
     public void releaseVirtualDisplay(int displayId) {
-        if (shizukuService == null) return;
+        IShizukuService svc = shizukuService; if (svc == null) return;
         try {
-            shizukuService.releaseVirtualDisplay(displayId);
+            svc.releaseVirtualDisplay(displayId);
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
         }
@@ -239,9 +239,9 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** 热替换虚拟屏输出 Surface（直渲预览用），返回空串表示成功。 */
     public String setVirtualDisplaySurface(int displayId, android.view.Surface surface) {
-        if (shizukuService == null) return "Shizuku 未连接";
+        IShizukuService svc = shizukuService; if (svc == null) return "Shizuku 未连接";
         try {
-            return shizukuService.setVirtualDisplaySurface(displayId, surface);
+            return svc.setVirtualDisplaySurface(displayId, surface);
         } catch (Throwable throwable) {
             return String.valueOf(throwable);
         }
@@ -249,9 +249,10 @@ public class ShizukuSuperUser implements ISuperUser {
 
     @Override
     public CmdResult runCommand(String cmd) {
-        if (shizukuService != null) {
+        IShizukuService svc = shizukuService;
+        if (svc != null) {
             try {
-                return shizukuService.runCommand(cmd);
+                return svc.runCommand(cmd);
             } catch (Throwable e) {
                 // 与其它方法保持一致：binder 异常（含 RemoteException/DeadObject）返回安全值，
                 // 不上抛 RuntimeException——避免打断整条任务链
@@ -265,12 +266,12 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** 主屏镜像：DisplayManager.createVirtualDisplay（shell uid，无弹窗、无频控）。 */
     public String createMainMirror(int width, int height, android.view.Surface surface) {
-        if (shizukuService == null) return "Shizuku 服务未连接";
+        IShizukuService svc = shizukuService; if (svc == null) return "Shizuku 服务未连接";
         try {
-            int id = shizukuService.createMainMirror(width, height, surface);
+            int id = svc.createMainMirror(width, height, surface);
             if (id >= 0) return null;
             try {
-                String diag = shizukuService.getMainMirrorDiag();
+                String diag = svc.getMainMirrorDiag();
                 return "主屏镜像建立失败（SurfaceControl 直建与 DisplayManager 均被拒绝）"
                         + (diag == null || diag.isEmpty() ? "" : "｜" + diag);
             } catch (Throwable ignored) {
@@ -283,9 +284,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public void releaseMainMirror() {
-        if (shizukuService == null) return;
+        IShizukuService svc = shizukuService; if (svc == null) return;
         try {
-            shizukuService.releaseMainMirror();
+            svc.releaseMainMirror();
         } catch (Throwable throwable) {
             top.bogey.touch_tool.utils.AppLog.e(throwable);
         }
@@ -296,12 +297,13 @@ public class ShizukuSuperUser implements ISuperUser {
     /** 在 shell uid 服务进程内拉起命令，返回 stdout 管道（key 隔离：screenrecord/screencap 互不顶杀）。 */
     public android.os.ParcelFileDescriptor startProcessStream(String[] cmd, String key) {
         lastProcError = "";
-        if (shizukuService == null) {
+        IShizukuService svc = shizukuService;
+        if (svc == null) {
             lastProcError = "Shizuku 服务未连接";
             return null;
         }
         try {
-            android.os.ParcelFileDescriptor pfd = shizukuService.startProcessStream2(cmd, key);
+            android.os.ParcelFileDescriptor pfd = svc.startProcessStream2(cmd, key);
             if (pfd == null) lastProcError = "服务端拉起失败";
             return pfd;
         } catch (Throwable throwable) {
@@ -312,9 +314,9 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     public void stopProcessStream(String key) {
-        if (shizukuService == null) return;
+        IShizukuService svc = shizukuService; if (svc == null) return;
         try {
-            shizukuService.stopProcessStream2(key);
+            svc.stopProcessStream2(key);
         } catch (Throwable ignored) {
         }
     }

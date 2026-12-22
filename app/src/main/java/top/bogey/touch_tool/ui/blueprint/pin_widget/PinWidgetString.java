@@ -213,6 +213,7 @@ public class PinWidgetString extends PinWidget<PinString> {
                 binding.pickButton.setIconResource(R.drawable.icon_notifications);
                 binding.pickButton.setOnClickListener(v -> {
                     MainActivity activity = MainApplication.getInstance().getActivity();
+                    if (activity == null) return; // Activity 销毁后点击防护
                     activity.launcherRingtone(value, (code, intent) -> {
                         if (code == Activity.RESULT_OK) {
                             Uri uri = intent.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
@@ -389,6 +390,7 @@ public class PinWidgetString extends PinWidget<PinString> {
                 binding.pickButton.setIconResource(R.drawable.icon_folder);
                 binding.pickButton.setOnClickListener(v -> {
                     MainActivity activity = MainApplication.getInstance().getActivity();
+                    if (activity == null) return; // Activity 销毁后点击防护
                     activity.launcherOpenDocument((code, intent) -> {
                         if (code == Activity.RESULT_OK) {
                             Uri uri = intent.getData();

@@ -343,7 +343,8 @@ public class TaskView extends Fragment implements TaskSaveListener {
     }
 
     public void showBottomBar() {
-        MainApplication.getInstance().getActivity().hideBottomNavigation();
+        MainActivity activity = MainApplication.getInstance().getActivity();
+        if (activity != null) activity.hideBottomNavigation(); // onDetachedFromWindow 可能在 Activity 销毁后触发
 
         binding.addButton.hide();
         binding.bottomBar.setVisibility(View.VISIBLE);
@@ -354,7 +355,8 @@ public class TaskView extends Fragment implements TaskSaveListener {
     }
 
     public void hideBottomBar() {
-        MainApplication.getInstance().getActivity().showBottomNavigation();
+        MainActivity activity = MainApplication.getInstance().getActivity();
+        if (activity != null) activity.showBottomNavigation(); // 同上判空
 
         binding.addButton.show();
         binding.bottomBar.setVisibility(View.GONE);

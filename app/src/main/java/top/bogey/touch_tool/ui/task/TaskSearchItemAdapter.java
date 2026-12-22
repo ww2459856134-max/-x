@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import top.bogey.touch_tool.MainApplication;
+import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.base.Identity;
 import top.bogey.touch_tool.bean.save.SearchHistorySaver;
@@ -69,6 +70,7 @@ public class TaskSearchItemAdapter extends RecyclerView.Adapter<TaskSearchItemAd
 
             binding.getRoot().setOnClickListener(v -> {
                 int position = getBindingAdapterPosition();
+                if (position < 0 || position >= tasks.size()) return; // NO_POSITION/越界防护
                 Task task = tasks.get(position);
 
                 if (AppUtil.isRelease(context)) {
@@ -79,7 +81,13 @@ public class TaskSearchItemAdapter extends RecyclerView.Adapter<TaskSearchItemAd
                     }
                 }
 
-                NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
+                // 与 TaskPageItemRecyclerViewAdapter 同款防护：仅当前停在任务页才导航
+                // （快速双击/已切走后再点击会因 destination 不是 task 抛 IllegalArgumentException）
+                MainActivity activity = MainApplication.getInstance().getActivity();
+                if (activity == null) return;
+                NavController controller = Navigation.findNavController(activity, R.id.conView);
+                androidx.navigation.NavDestination dest = controller.getCurrentDestination();
+                if (dest == null || dest.getId() != R.id.task) return;
                 controller.navigate(top.bogey.touch_tool.ui.task.TaskViewDirections.actionTaskToBlueprint(task.getId()));
 
                 SearchHistorySaver.getInstance().addSearchHistory(tag);

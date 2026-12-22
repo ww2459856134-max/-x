@@ -123,7 +123,9 @@ public class MainScreenMirror {
             lastError = "本会话已判定不可用（无帧停机/建屏失败过）";
             return lastError;
         }
-        if (!(SuperUser.getInstance() instanceof ShizukuSuperUser)) {
+        // 权限通道可在任务运行中被切换，两次 getInstance() 可能拿到不同实例，必须复用同一快照
+        top.bogey.touch_tool.service.super_user.ISuperUser suCheck = SuperUser.getInstance();
+        if (!(suCheck instanceof ShizukuSuperUser)) {
             lastError = "Shizuku 不可用";
             return lastError;
         }
@@ -142,7 +144,7 @@ public class MainScreenMirror {
 
             // 缓冲 4 张：镜像合成节奏快（60fps）时 3 张易在取图/心跳交汇瞬间打满队列丢帧
             ImageReader newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
-            ShizukuSuperUser su = (ShizukuSuperUser) SuperUser.getInstance();
+            ShizukuSuperUser su = (ShizukuSuperUser) suCheck; // 复用上方快照，避免二次 getInstance 竞态
             String err = su.createMainMirror(width, height, newReader.getSurface());
             if (err != null) {
                 newReader.close();
