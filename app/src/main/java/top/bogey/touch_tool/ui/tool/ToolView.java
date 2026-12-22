@@ -291,12 +291,12 @@ public class ToolView extends Fragment {
                 break;
             }
         }
-        String[] modes = {"智能（主屏镜像→H.264帧流→无障碍→shell→录屏，毫秒级，推荐）",
+        String[] modes = {"智能（按优先级自动回退：主屏镜像→H.264帧流→无障碍→shell→录屏，推荐）",
                 "仅录屏（MediaProjection，需授权，失败回退无障碍）",
-                "仅无障碍截屏（约 1 秒频控，原始实现）",
-                "仅主屏镜像（Shizuku，毫秒级）",
-                "仅 H.264 帧流（screenrecord 软/硬解）",
-                "仅无障碍1（预截巡逻，命中缓存 ~0ms，后台 1 秒一拍）"};
+                "仅无障碍截屏（受系统 1 秒频控）",
+                "仅主屏镜像（Shizuku 常驻建屏，毫秒级出帧）",
+                "仅 H.264 帧流（screenrecord 常驻解码）",
+                "仅无障碍1（后台每秒预截，取图命中缓存 ~0ms）"};
         String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "无障碍1"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                 .setTitle("主屏截图模式（当前：" + labels[currentPos] + "）")
