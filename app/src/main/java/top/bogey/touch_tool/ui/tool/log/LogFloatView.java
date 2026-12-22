@@ -104,13 +104,6 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
 
         binding.closeButton.setOnClickListener(v -> dismiss());
 
-        // 错误快速过滤（_65x）：一键只看失败/异常行
-        binding.errorFilterButton.setChecked(adapter.errorOnly);
-        binding.errorFilterButton.setOnClickListener(v -> {
-            adapter.setErrorOnly(binding.errorFilterButton.isChecked());
-            binding.recyclerView.scrollToPosition(adapter.getItemCount() - 1);
-        });
-
         binding.exportButton.setOnClickListener(v -> {
             StringBuilder builder = new StringBuilder();
             for (LogInfo log : adapter.getLogs()) {

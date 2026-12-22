@@ -48,20 +48,12 @@
                     app:icon="@drawable/icon_upload" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/errorFilterButton"
-                    style="?attr/iconButton"
-                    android:layout_marginStart="80dp"
-                    app:backgroundTint="@color/fill_button_background_check"
-                    app:icon="@drawable/icon_cancel"
-                    app:iconTint="@color/button_container_check" />
-
-                <com.google.android.material.button.MaterialButton
                     android:id="@+id/title"
                     style="?attr/iconButtonOutlined"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:layout_marginHorizontal="108dp"
+                    android:layout_marginHorizontal="72dp"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="1"
