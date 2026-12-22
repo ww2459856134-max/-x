@@ -124,6 +124,10 @@ public class SettingSaver {
     /// 时生成一次（入口异步预热藏进等待窗口），匹配时直接复用；关闭后每次匹配现场重建
     /// （native cache 传 0），用于 A/B 对比预生成缓存的实际贡献，识别段会明显变慢
     public final static SettingSave<Boolean> IMAGE_TPL_CACHE = new SettingSave<>("IMAGE_TPL_CACHE", true);
+    /// 分享码图片有损压缩（默认开）：生成分享码时把内嵌 WebP 模板图重编码为 q90，
+    /// 实测 32K 字符的码降到 ~12K（-62%）；q90 重编码与 q100 原图的像素平均差 1/255，
+    /// NCC 匹配相似度影响 <0.01（阈值 0.8，余量巨大）。关闭则原图直出不再压缩
+    public final static SettingSave<Boolean> SHARE_IMAGE_LOSSY = new SettingSave<>("SHARE_IMAGE_LOSSY", true);
     /// 金字塔粗筛档位（存设置 index）：0=自动（默认，K8 优先/小模板退 K4/再退全图直扫），
     /// 1=禁用（全图直扫，最准但最慢），2=强制 K4，3=强制 K8。实测 145px 模板 K8 比直扫快 10 倍、
     /// 结果与直扫完全一致；K4 比 K8 慢 ~40% 但粗筛信号更保真（小模板兜底档）。
