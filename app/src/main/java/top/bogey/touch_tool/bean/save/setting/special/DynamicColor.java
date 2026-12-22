@@ -26,7 +26,8 @@ public class DynamicColor extends SettingSave<Boolean> {
 
     public void set(Activity activity, Boolean value) {
         super.set(value);
-        activity.recreate();
+        // 与 DynamicColorOption 同理：立即 recreate 在 MIUI 上会吞按钮文字，延迟重建
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(activity::recreate, 600);
     }
 
     public void handle(Application  application) {
