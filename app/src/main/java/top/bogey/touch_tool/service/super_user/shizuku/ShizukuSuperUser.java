@@ -29,16 +29,48 @@ public class ShizukuSuperUser implements ISuperUser {
 
     private BooleanResultCallback callback;
 
+    /** 绑定状态诊断（_64e）：绑定/断连/死亡事件的轨迹，排障时直接可见。 */
+    public String lastBindDiag = "（尚无绑定事件）";
+
     private final ServiceConnection USER_SERVICE_CONNECTION = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             shizukuService = IShizukuService.Stub.asInterface(service);
+            lastBindDiag = "onServiceConnected ✅";
+            top.bogey.touch_tool.utils.AppLog.add("Shizuku", "绑定", "用户服务已连接");
             if (callback != null) callback.onResult(true);
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             shizukuService = null;
+            lastBindDiag = "onServiceDisconnected（服务进程断连）";
+            top.bogey.touch_tool.utils.AppLog.add("Shizuku", "断连", "用户服务进程断连，等待重绑");
+        }
+
+        @Override
+        public void onBindingDied(ComponentName name) {
+            // 关键补漏（_64e）：宿主进程死亡时必须主动清空并强制重绑，
+            // 否则旧 binder 残留，后续调用全部 DeadObject
+            shizukuService = null;
+            lastBindDiag = "onBindingDied（宿主进程死亡）→ 强制重绑";
+            top.bogey.touch_tool.utils.AppLog.add("Shizuku", "死亡", "绑定死亡，强制重绑");
+            try {
+                Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+            } catch (Throwable ignored) {
+            }
+            try {
+                Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
+            } catch (Throwable t) {
+                lastBindDiag += "｜重绑失败: " + t;
+            }
+        }
+
+        @Override
+        public void onNullBinding(ComponentName name) {
+            shizukuService = null;
+            lastBindDiag = "onNullBinding（服务未启动成功）";
+            top.bogey.touch_tool.utils.AppLog.add("Shizuku", "空绑定", "服务未启动成功");
         }
     };
 
@@ -258,7 +290,7 @@ public class ShizukuSuperUser implements ISuperUser {
         for (int attempt = 0; attempt <= waits.length; attempt++) {
             IShizukuService svc = shizukuService;
             if (svc == null) {
-                lastDumpDiag = "Shizuku 用户服务未连接，正在重连…（第 " + (attempt + 1) + " 次）";
+                lastDumpDiag = "Shizuku 用户服务未连接，正在重连…（第 " + (attempt + 1) + " 次）\n绑定状态: " + lastBindDiag;
                 bindShizukuService();
             } else {
                 try {
@@ -266,7 +298,12 @@ public class ShizukuSuperUser implements ISuperUser {
                     lastDumpDiag = xml != null ? "" : svc.getDumpDiag();
                     return xml;
                 } catch (android.os.DeadObjectException e) {
-                    lastDumpDiag = "Shizuku 用户服务进程失活（DeadObject），正在重连…（第 " + (attempt + 1) + " 次）";
+                    lastDumpDiag = "Shizuku 用户服务进程失活（DeadObject），正在重连…（第 " + (attempt + 1) + " 次）\n绑定状态: " + lastBindDiag;
+                    // 强制清掉可能残留的死 binder 再重绑
+                    try {
+                        Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+                    } catch (Throwable ignored) {
+                    }
                     bindShizukuService();
                 } catch (Throwable t) {
                     lastDumpDiag = "binder 调用异常: " + t;
@@ -286,6 +323,7 @@ public class ShizukuSuperUser implements ISuperUser {
                 }
             }
         }
+        lastDumpDiag += "\n绑定轨迹: " + lastBindDiag;
         // 对照测试：重试耗尽后用 runCommand 探一次服务进程是否整体失活——
         // id 可通 → 只有 dump 会杀死服务进程（uiautomator 与服务进程互斥类问题）；
         // id 也 DeadObject → 用户服务进程整体没活过，问题在 Shizuku 服务端
@@ -376,14 +414,21 @@ public class ShizukuSuperUser implements ISuperUser {
         if (shizukuService == null) {
             if (Shizuku.getVersion() < 12) {
                 Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
+                lastBindDiag = "bindUserService（旧版 API）";
             } else {
                 int version = Shizuku.peekUserService(ARGS, USER_SERVICE_CONNECTION);
+                lastBindDiag = "peek 版本=" + version + "（期望 " + USER_SERVICE_VERSION + "）";
                 if (version != USER_SERVICE_VERSION) {
                     // 版本不符（旧服务进程还在跑旧代码）：解绑并强制重启服务，保证新服务端代码生效
                     try {
                         Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
-                    } catch (Exception ignored) {
+                        lastBindDiag += "，版本不符 → 强制重启服务进程";
+                    } catch (Exception e) {
+                        lastBindDiag += "，unbind 异常: " + e;
                     }
+                    Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
+                } else {
+                    lastBindDiag += "，bindUserService";
                     Shizuku.bindUserService(ARGS, USER_SERVICE_CONNECTION);
                 }
             }
