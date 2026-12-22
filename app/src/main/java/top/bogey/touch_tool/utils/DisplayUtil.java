@@ -413,6 +413,28 @@ public class DisplayUtil {
         }
     }
 
+    // 内存诊断（工具页「内存诊断」卡用）：各识别缓存的实时占用快照
+    public static int tplCacheSize() {
+        synchronized (tplCache) {
+            reapTombstones();
+            return tplCache.size();
+        }
+    }
+
+    /** 多尺度缩放缓存中的模板数与缩放 Bitmap 总数（"3 个模板 / 7 张缩图" 的数据源） */
+    public static int[] scaledCacheStats() {
+        synchronized (DisplayUtil.class) {
+            int groups = 0, bitmaps = 0;
+            for (Bitmap[] arr : scaledCache.values()) {
+                groups++;
+                for (Bitmap b : arr) {
+                    if (b != null && !b.isRecycled()) bitmaps++;
+                }
+            }
+            return new int[]{groups, bitmaps};
+        }
+    }
+
     // 模板/GPU 预热线程（首次识图优化）：预生成成本（灰度+蒙版+ORB特征几十 ms、
     // GPU 探测可能上百 ms）全部移出匹配路径，在卡片延时/等待循环期间后台完成
     private static final java.util.concurrent.ExecutorService warmPool =

@@ -350,6 +350,17 @@ public class MainScreenMirror {
         return null;
     }
 
+    /** 内存诊断：当前副本池存量（张数），供工具页「内存诊断」卡展示 */
+    public static int sparesCount() {
+        synchronized (frameLock) {
+            int n = 0;
+            for (Bitmap b : spares) {
+                if (b != null && !b.isRecycled()) n++;
+            }
+            return n;
+        }
+    }
+
     /** Image(RGBA_8888) → 软件 ARGB 位图（处理行对齐 padding）。 */
     private static Bitmap toSoftwareBitmap(Image image) {
         try {

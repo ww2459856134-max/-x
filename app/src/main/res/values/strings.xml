@@ -285,6 +285,7 @@
     <string name="running_log">任务日志</string>
     <string name="model_manager">模型管理</string>
     <string name="image_recognition_tool">图片识别</string>
+    <string name="memory_diag_tool">内存诊断</string>
 
 
     <!-- 模型管理 -->

@@ -36,6 +36,7 @@ public class ToolView extends Fragment {
     public static final String TOOL_MODEL_MANAGER = "model_manager";
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
     public static final String TOOL_IMAGE_RECOGNITION = "image_recognition";
+    public static final String TOOL_MEMORY_DIAG = "memory_diag";
 
     @Nullable
     @Override
@@ -52,6 +53,7 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_draw, R.string.running_log));
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
         items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
+        items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
@@ -84,6 +86,7 @@ public class ToolView extends Fragment {
             case TOOL_RUNNING_LOG -> new LogFloatView(context).show();
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
             case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
+            case TOOL_MEMORY_DIAG -> showMemoryDiagDialog(context);
         }
     }
 
@@ -132,8 +135,77 @@ public class ToolView extends Fragment {
                 .show();
     }
 
-    /** Switch 行：标题+说明+开关，点击切换即时写入设置 */
-    private static android.view.View switchRow(android.content.Context context, String title, String desc,
+    /** 内存诊断：实时展示进程内存与各识别缓存占用，定位「跑多了变卡」是 CPU 满载还是内存高 */
+    private static void showMemoryDiagDialog(android.content.Context context) {
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        android.widget.LinearLayout root = new android.widget.LinearLayout(context);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (18 * context.getResources().getDisplayMetrics().density);
+        root.setPadding(pad * 2, pad, pad * 2, pad);
+        scroll.addView(root);
+
+        android.widget.TextView body = new android.widget.TextView(context);
+        body.setTextSize(13);
+        body.setTypeface(android.graphics.Typeface.MONOSPACE);
+        body.setLineSpacing(2f, 1f);
+        root.addView(body);
+
+        android.widget.TextView tip = new android.widget.TextView(context);
+        tip.setTextSize(12);
+        tip.setAlpha(0.65f);
+        tip.setText("\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。识别缓存条目数上限：模板 64、副本池 8。");
+        tip.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(tip);
+
+        java.text.DecimalFormat df = new java.text.DecimalFormat("#.0");
+        Runnable[] sampler = new Runnable[1];
+        Runnable sample = new Runnable() {
+            @Override
+            public void run() {
+                Runtime rt = Runtime.getRuntime();
+                long javaUsed = rt.totalMemory() - rt.freeMemory();
+                long nativeUsed = android.os.Debug.getNativeHeapAllocatedSize();
+                long pss = android.os.Debug.getPss();
+                int[] scaled = top.bogey.touch_tool.utils.DisplayUtil.scaledCacheStats();
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("── 进程内存 ──\n");
+                sb.append("总 PSS：").append(df.format(pss / 1024.0)).append(" MB\n");
+                sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
+                sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB\n");
+                sb.append("线程数：").append(Thread.activeCount()).append("\n");
+                sb.append("\n── 识别缓存 ──\n");
+                sb.append("模板预生成缓存：").append(top.bogey.touch_tool.utils.DisplayUtil.tplCacheSize()).append(" / 64 个模板\n");
+                sb.append("多尺度缩放缓存：").append(scaled[0]).append(" 个模板 / ").append(scaled[1]).append(" 张缩图\n");
+                sb.append("帧副本池：").append(top.bogey.touch_tool.service.display.MainScreenMirror.sparesCount()).append(" / 8 张全帧\n");
+                body.setText(sb.toString());
+            }
+        };
+        sampler[0] = sample;
+
+        android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                sample.run();
+                handler.postDelayed(this, 1000);
+            }
+        };
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder builder =
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                        .setTitle("内存诊断")
+                        .setView(scroll)
+                        .setPositiveButton("完成", null);
+        // 对话框关闭即停止刷新，避免泄漏 Handler
+        android.app.Dialog dialog = builder.create();
+        dialog.setOnShowListener(d -> handler.post(tick));
+        dialog.setOnDismissListener(d -> handler.removeCallbacksAndMessages(null));
+        dialog.show();
+    }
+
+    /** Switch 行：标题+说明+开关，点击切换即时写入设置 */    private static android.view.View switchRow(android.content.Context context, String title, String desc,
                                                top.bogey.touch_tool.bean.save.setting.SettingSave<Boolean> setting) {
         android.widget.LinearLayout row = new android.widget.LinearLayout(context);
         row.setOrientation(android.widget.LinearLayout.VERTICAL);
