@@ -31,13 +31,11 @@ public abstract class FullScreenPicker<T> extends BasePicker<T> {
     protected abstract void realShow();
 
     protected void onShow() {
-        // 无障碍服务未连接（共存包下被系统关闭/未激活）：弹窗提示并关闭选择器，
-        // 不能继续走 ScreenInfo（内部依赖 service 截图与 getWindows）导致 NPE 崩溃
+        // 无障碍服务未连接不再中断：ScreenInfo 已判空降级（截图为 null、窗口列表为空），
+        // 外部控件树模式（如 Shizuku dump 注入）完全不依赖服务，后续 realOnShow 的
+        // 截图空回退会把选区 UI 显示出来。仅提示一次
         if (service == null) {
-            android.widget.Toast.makeText(getContext(), "无障碍服务未连接，请先在系统设置中开启", android.widget.Toast.LENGTH_LONG).show();
-            FloatWindow.dismiss(tag);
-            if (callback != null) callback.onResult(null);
-            return;
+            android.widget.Toast.makeText(getContext(), "无障碍服务未连接：无截图背景，仅控件树可选", android.widget.Toast.LENGTH_LONG).show();
         }
         postDelayed(() -> {
             screenInfo = new ScreenInfo(service);
@@ -71,7 +69,12 @@ public abstract class FullScreenPicker<T> extends BasePicker<T> {
     public void show() {
         // 同 tag 残留守卫，理由见 BasePicker.show()
         FloatWindow.dismiss(tag);
-        FloatWindow.with(MainApplication.getInstance().getService())
+        // 无障碍服务未连接时回退应用上下文：走 TYPE_APPLICATION_OVERLAY 系统悬浮窗
+        // （需悬浮窗权限，预览悬浮窗能弹出即说明已授权）。之前硬依赖 service 作为
+        // 上下文，service 为 null 时 show() 静默返回——选择器压根不弹出，用户只能
+        // 回到 App 里才能看到控件树
+        MainAccessibilityService svc = MainApplication.getInstance().getService();
+        FloatWindow.with(svc != null ? svc : getContext())
                 .setLayout(this)
                 .setTag(tag)
                 .setDragAble(dragAble)
