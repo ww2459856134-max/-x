@@ -161,6 +161,16 @@ public class ToolView extends Fragment {
         java.text.DecimalFormat df = new java.text.DecimalFormat("0.0");
         // 磁盘占用：目录遍历较重，打开对话框时算一次，不做每秒轮询
         final String diskStat = top.bogey.touch_tool.utils.DevDiag.diskUsage(context);
+        // 设备静态信息：型号/系统/屏幕，一次即可
+        final String deviceInfo;
+        {
+            android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            android.view.Display display = ((android.app.Activity) context).getWindowManager().getDefaultDisplay();
+            deviceInfo = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                    + "，Android " + android.os.Build.VERSION.RELEASE + "（SDK " + android.os.Build.VERSION.SDK_INT + "）"
+                    + "，屏幕 " + dm.widthPixels + "x" + dm.heightPixels
+                    + " @" + (display != null ? String.valueOf(display.getRefreshRate()) : "?") + "Hz";
+        }
         Runnable[] sampler = new Runnable[1];
         Runnable sample = new Runnable() {
             @Override
@@ -214,7 +224,37 @@ public class ToolView extends Fragment {
                 sb.append("\n── 线程明细（按名聚合，Top 6） ──\n");
                 sb.append(top.bogey.touch_tool.utils.DevDiag.threadGroups(6)).append("\n");
                 sb.append("\n── 磁盘占用 ──\n");
-                sb.append(diskStat);
+                sb.append(diskStat).append("\n");
+
+                // 整机内存压力 + 电池（轻量，随秒刷）
+                android.app.ActivityManager am = (android.app.ActivityManager) context.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
+                if (am != null) am.getMemoryInfo(mem);
+                android.content.Intent batt = context.registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+                int level = batt != null ? batt.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) : -1;
+                int scale = batt != null ? batt.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) : -1;
+                int status = batt != null ? batt.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) : -1;
+                float temp = batt != null ? batt.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0f : 0;
+                sb.append("\n── 设备与系统 ──\n");
+                sb.append(deviceInfo).append("\n");
+                if (am != null) {
+                    sb.append("整机内存：可用 ").append(df.format(mem.availMem / 1073741824.0)).append(" / ").append(df.format(mem.totalMem / 1073741824.0)).append(" GB");
+                    if (mem.lowMemory) sb.append("（⚠️ 系统低内存，后台可能被杀）");
+                    sb.append("\n");
+                }
+                if (level >= 0 && scale > 0) {
+                    sb.append("电池：").append(level * 100 / scale).append("%，").append(temp).append("℃")
+                            .append(status == android.os.BatteryManager.BATTERY_STATUS_CHARGING || status == android.os.BatteryManager.BATTERY_STATUS_FULL ? "，充电中" : "").append("\n");
+                }
+                sb.append("\n── 服务状态 ──\n");
+                sb.append("无障碍服务：").append(svc != null && svc.isConnected() ? "✅ 已连接" : "❌ 未连接").append("\n");
+                boolean shizuku = false;
+                try {
+                    shizuku = rikka.shizuku.Shizuku.pingBinder();
+                } catch (Throwable ignored) {
+                }
+                sb.append("Shizuku：").append(shizuku ? "✅ 活跃" : "❌ 未运行").append("，通道：").append(top.bogey.touch_tool.service.super_user.SuperUser.getInstance().getClass().getSimpleName()).append("\n");
+                sb.append("H.264 帧流：").append(top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot());
                 body.setText(sb.toString());
             }
         };
