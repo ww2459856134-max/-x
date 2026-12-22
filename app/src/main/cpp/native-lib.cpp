@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <map>
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 
@@ -27,33 +28,36 @@ using namespace cv;
 
 // ---- 同帧缩图缓存（金字塔粗筛提速）：镜像共享批次帧下多个分支拿到同一帧，
 // 各自做 1/K 整屏 INTER_AREA 缩放是重复劳动；以 Java 侧帧令牌（frameToken，同令牌⇒同内容）
-// 为键缓存缩图，同批分支只算一次。容量 4 环形替换（4 张 1/8 缩图 ≈ 数百 KB）。
-// 令牌 0（非共享帧来源：副本池副本/heartBitmap 复用擦写实例）绝不缓存，防脏缓存。
-// 键含灰度标志：灰度/彩色两引擎可能先后用同一帧，缩图通道数不同不能混用。
+// 为键缓存缩图，同批分支只算一次。容量 8 环形替换（键含 K 后自动档同帧可能同时存在
+// 1/8 与 1/4 两种缩图，4 槽不够）。令牌 0（非共享帧来源：副本池副本/heartBitmap 复用
+// 擦写实例）绝不缓存，防脏缓存。
+// 键含灰度标志与金字塔档位 K：灰度/彩色两引擎缩图通道数不同、不同 K 缩放倍率不同，
+// 任何一项不同都不能混用（否则粗筛在错配尺度上跑出垃圾候选 → 静默漏判）。
 static std::mutex g_frameSmallMutex;
 struct FrameSmallCacheEntry {
     long token = 0;
     int w = 0, h = 0;
     bool gray = false;
+    int k = 0;
     Mat small;
 };
-static FrameSmallCacheEntry g_frameSmallCache[4];
+static FrameSmallCacheEntry g_frameSmallCache[8];
 static int g_frameSmallCursor = 0;
 
-static Mat *lookupFrameSmall(long token, int w, int h, bool gray) {
+static Mat *lookupFrameSmall(long token, int w, int h, bool gray, int k) {
     lock_guard<mutex> lk(g_frameSmallMutex);
     for (auto &e : g_frameSmallCache) {
-        if (e.token == token && e.w == w && e.h == h && e.gray == gray && !e.small.empty()) return &e.small;
+        if (e.token == token && e.w == w && e.h == h && e.gray == gray && e.k == k && !e.small.empty()) return &e.small;
     }
     return nullptr;
 }
 
-static void storeFrameSmall(long token, int w, int h, bool gray, const Mat &small) {
+static void storeFrameSmall(long token, int w, int h, bool gray, int k, const Mat &small) {
     if (small.empty()) return;
     lock_guard<mutex> lk(g_frameSmallMutex);
     FrameSmallCacheEntry &e = g_frameSmallCache[g_frameSmallCursor];
-    g_frameSmallCursor = (g_frameSmallCursor + 1) % 4;
-    e.token = token; e.w = w; e.h = h; e.gray = gray;
+    g_frameSmallCursor = (g_frameSmallCursor + 1) % 8;
+    e.token = token; e.w = w; e.h = h; e.gray = gray; e.k = k;
     e.small = small; // Mat 引用计数浅拷贝，缩图只读匹配无竞争
 }
 
@@ -133,7 +137,32 @@ struct TplEntry {
     Mat mask;                 // 自动蒙版（可能为空 = 放弃蒙版）
     vector<KeyPoint> kps;     // ORB 模板特征点
     Mat desc;                 // ORB 模板描述子
+    // 金字塔粗筛的模板缩图缓存（性能优化 #3 续）：键 = K*2+gray（K 与通道都必须区分），
+    // 同模板多分支/多候选轮只 resize 一次。entry 可能被多分支并发读，插入走互斥
+    std::map<int, Mat> smallByK;
+    std::mutex smallMutex;
 };
+
+// 取模板 1/K 缩图：TplEntry 存在时缓存进条目（键 = K*2+gray，K 与通道都必须区分），
+// 否则现场生成一次性缩图不缓存（thread_local 各线程独立，避免并发覆盖）。
+// 惰性生成：第一个用到的分支付 resize，后续直取；条目内引用不失效（map 只增不删）
+static const Mat &getTemplateSmall(TplEntry *entry, const Mat &tmp, int K, bool gray) {
+    static thread_local Mat oneShot;
+    if (entry == nullptr) {
+        resize(tmp, oneShot, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
+        return oneShot;
+    }
+    int key = K * 2 + (gray ? 1 : 0);
+    {
+        lock_guard<mutex> lk(entry->smallMutex);
+        auto it = entry->smallByK.find(key);
+        if (it != entry->smallByK.end() && !it->second.empty()) return it->second;
+    }
+    Mat small;
+    resize(tmp, small, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
+    lock_guard<mutex> lk(entry->smallMutex);
+    return entry->smallByK.emplace(key, small).first->second;
+}
 
 static float calculateIoU(const Rect &a, const Rect &b) {
     int inner_x1 = max(a.x, b.x);
@@ -508,17 +537,18 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchTemplate(JNIEnv *env, jc
     if (src.cols * src.rows < 400 * 400) K = 0;
 
     if (K > 0) {
-        Mat srcSmall, tmpSmall;
+        Mat srcSmall;
         // 同帧缩图缓存：共享批次帧（frameToken>0）下同批分支共用一份 1/K 缩图，
-        // 只有第一个到的分支付 resize 成本，其余直取缓存
-        Mat *cachedSmall = (frameToken != 0) ? lookupFrameSmall(frameToken, src.cols, src.rows, gray) : nullptr;
+        // 只有第一个到的分支付 resize 成本，其余直取缓存（键含 K：不同分支档位不同不混用）
+        Mat *cachedSmall = (frameToken != 0) ? lookupFrameSmall(frameToken, src.cols, src.rows, gray, K) : nullptr;
         if (cachedSmall != nullptr) {
             srcSmall = *cachedSmall;
         } else {
             resize(src, srcSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
-            if (frameToken != 0) storeFrameSmall(frameToken, src.cols, src.rows, gray, srcSmall);
+            if (frameToken != 0) storeFrameSmall(frameToken, src.cols, src.rows, gray, K, srcSmall);
         }
-        resize(tmp, tmpSmall, Size(), 1.0 / K, 1.0 / K, INTER_AREA);
+        // 模板缩图缓存（进 TplEntry，按 K+通道区分）：同模板多分支只 resize 一次
+        const Mat &tmpSmall = getTemplateSmall(entry, tmp, K, gray);
 
         Mat coarse;
         matchTemplateParallel(srcSmall, tmpSmall, coarse);
