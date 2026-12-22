@@ -18,6 +18,10 @@ public class SavedNodeInfo {
     public boolean visible;
     public Rect area;
 
+    /** 空节点（_64r）：供 Shizuku dump 解析等外部数据源直接填充字段。 */
+    public SavedNodeInfo() {
+    }
+
     public SavedNodeInfo(NodeInfo nodeInfo) {
         clazz = nodeInfo.clazz;
         id = nodeInfo.id;
