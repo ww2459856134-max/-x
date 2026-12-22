@@ -614,18 +614,26 @@ public class ShizukuService extends IShizukuService.Stub {
             // _64q：uiautomator 退出时会连带杀死服务进程——把「dump+读取」合并进同一条
             // sh 命令链，抢在进程被杀之前把数据送回 stdout
             CmdResult r2 = null;
-            if (!fileReady(session, path)) {
-                bootLog("dump① 文件未生成 → uiautomator 合并链（dump 完成后立刻原地读取）");
-                // base64 用 tr -d '\n' 兼容（-w 0 部分设备不支持）；不用 setsid（部分设备缺失会整链失效）
-                String readChain = "if [ -s /sdcard/window_dump.xml ]; then gzip -c /sdcard/window_dump.xml | base64 | tr -d '\\n'; else echo TTX_NODUMP; fi";
-                String chain = "uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1; "
-                        + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log";
+            int rounds = 0;
+            while (rounds < 3 && !fileReady(session, path)) {
+                rounds++;
+                bootLog("dump① 文件未生成 → uiautomator 合并链第 " + rounds + " 轮");
+                // base64 用 tr -d '\n' 兼容（-w 0 部分设备不支持）。
+                // uiautomator 放进独立会话（setsid）：实测服务进程被强停时按进程组 SIGKILL，
+                // sh/uiautomator 继承同组会被连坐杀死（uia.log 显示 Killed）——独立会话免疫连坐
+                String run = "uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1";
+                String guarded = "if command -v setsid >/dev/null 2>&1; then setsid sh -c \"" + run + "\"; else " + run + "; fi";
+                String readChain = "i=0; while [ $i -lt 16 ]; do [ -s /sdcard/window_dump.xml ] && break; sleep 0.5; i=$((i+1)); done; "
+                        + "if [ -s /sdcard/window_dump.xml ]; then gzip -c /sdcard/window_dump.xml | base64 | tr -d '\\n'; else echo TTX_NODUMP; fi";
+                String chain = guarded + "; " + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log";
                 r2 = session.runCommand(chain);
-                bootLog("dump② 合并链输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
-                if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
-                    Thread.sleep(800L);
-                    r2 = session.runCommand(chain);
-                    bootLog("dump② 重试输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
+                bootLog("dump② 第" + rounds + "轮输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50)
+                        + " | UIA: " + truncate(r2.getOutput() == null ? "" : r2.getOutput().substring(r2.getOutput().indexOf("---UIA---")).replace("\n", " "), 80));
+                if (r2.getOutput() != null && !r2.getOutput().contains("TTX_NODUMP")) break;
+                try {
+                    Thread.sleep(1200L);
+                } catch (InterruptedException ignored) {
+                    break;
                 }
             }
             // 本次会话内原子定位：候选路径按优先级探测，避免跨命令状态漂移
