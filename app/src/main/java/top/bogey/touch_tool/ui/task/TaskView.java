@@ -155,16 +155,24 @@ public class TaskView extends Fragment implements TaskSaveListener {
             }
         }, "*/*"));
 
-        // 分享码导入：粘贴分享码直接导入任务
-        binding.shareImportButton.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.task_share_code_import, "", code -> {
-            if (code == null || code.trim().isEmpty()) return;
-            TaskRecord record = TaskShareCode.decode(code);
-            if (record == null) {
-                Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
+        // 分享码导入：优先直接读剪贴板（粘贴容错解码），有码直接进导入对话框，无码再弹手输框
+        binding.shareImportButton.setOnClickListener(v -> {
+            String clip = getClipboardText();
+            if (clip != null && top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(clip) != null) {
+                TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(clip);
+                ImportTaskDialog.showDialog(requireContext(), record);
                 return;
             }
-            ImportTaskDialog.showDialog(requireContext(), record);
-        }));
+            AppUtil.showEditDialog(requireContext(), R.string.task_share_code_import, "", code -> {
+                if (code == null || code.trim().isEmpty()) return;
+                TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(code);
+                if (record == null) {
+                    Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                ImportTaskDialog.showDialog(requireContext(), record);
+            });
+        });
 
         // 分享码生成：把选中任务（含引用的子任务和变量）打包成一段分享码，复制即可发给别人
         binding.shareCodeButton.setOnClickListener(v -> {
@@ -188,12 +196,13 @@ public class TaskView extends Fragment implements TaskSaveListener {
             if (shareCode == null) {
                 Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
             } else {
-                AppUtil.showEditDialog(requireContext(), R.string.task_share_code, shareCode, result -> {
-                    if (result != null && !result.isEmpty()) {
-                        AppUtil.copyToClipboard(requireContext(), shareCode);
-                        Toast.makeText(requireContext(), R.string.task_share_code_copied, Toast.LENGTH_SHORT).show();
-                    }
-                });
+                // 复制到剪贴板兜底，再直接拉起系统分享面板（微信/QQ 一键发送，不用手动中转）
+                AppUtil.copyToClipboard(requireContext(), shareCode);
+                Toast.makeText(requireContext(), R.string.task_share_code_copied, Toast.LENGTH_SHORT).show();
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(android.content.Intent.EXTRA_TEXT, shareCode);
+                startActivity(android.content.Intent.createChooser(send, getString(R.string.task_share_code)));
             }
 
             unselectAll();
@@ -402,5 +411,21 @@ public class TaskView extends Fragment implements TaskSaveListener {
     @Override
     public void onRemove(Task task) {
         AppUtil.runOnUiThread(this::resetTags);
+    }
+
+    /** 分享码导入（_43）：读剪贴板纯文本，空/不可读返回 null */
+    @Nullable
+    private String getClipboardText() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            android.content.ClipData data = cm != null ? cm.getPrimaryClip() : null;
+            if (data != null && data.getItemCount() > 0) {
+                CharSequence text = data.getItemAt(0).getText();
+                return text == null ? null : text.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 }
