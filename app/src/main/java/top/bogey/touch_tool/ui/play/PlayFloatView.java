@@ -79,7 +79,8 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         }
         // 悬浮窗诊断（_65m）：放行路径也记录，定位「匹配成功但按钮不出现」
         Point pos = SettingSaver.MANUAL_PLAY_VIEW_POS.get();
-        diagLog(actions, "过滤放行 → 任务数=" + actions.size() + "，记录位置=(" + pos.x + "," + pos.y + ")，悬浮窗"
+        diagLog(actions, "过滤放行 → 任务数=" + actions.size() + "，清单=" + taskNames(actions)
+                + "，记录位置=(" + pos.x + "," + pos.y + ")，悬浮窗"
                 + (FloatWindow.getView(PlayFloatView.class.getName()) == null ? "不存在将新建" : "已存在将更新"));
         new Handler(Looper.getMainLooper()).post(() -> {
             View playFloatView = FloatWindow.getView(PlayFloatView.class.getName());
@@ -99,6 +100,13 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         for (TaskInfoSummary.ManualExecuteInfo info : actions) {
             LogSaver.getInstance().addLog(info.task().getId(), new LogInfo(new NormalLog("[悬浮窗诊断] " + reason)), true);
         }
+    }
+
+    /** 悬浮窗诊断（_65o）：匹配任务清单 */
+    private static String taskNames(List<TaskInfoSummary.ManualExecuteInfo> actions) {
+        StringBuilder sb = new StringBuilder();
+        for (TaskInfoSummary.ManualExecuteInfo info : actions) sb.append("[").append(info.task().getTitle()).append("]");
+        return sb.toString();
     }
 
     public static void addRunningAction(TaskRunnable runnable) {
@@ -217,6 +225,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     public void setActions(List<TaskInfoSummary.ManualExecuteInfo> actions) {
         Set<ManualStartAction> already = new HashSet<>();
         Set<PlayFloatItemView> needRemove = new HashSet<>();
+        StringBuilder diag = new StringBuilder();
 
         int childCount = binding.buttonBox.getChildCount();
         for (int index = childCount - 1; index >= 0; index--) {
@@ -230,10 +239,14 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                     already.add(action);
                     itemView.setNeedRemove(false);
                     flag = false;
+                    diag.append(" [保留]").append(task.getTitle());
                     break;
                 }
             }
-            if (flag) needRemove.add(itemView);
+            if (flag) {
+                needRemove.add(itemView);
+                diag.append(" [移除旧按钮]").append(itemView.getTask().getTitle());
+            }
         }
 
         boolean expand = false;
@@ -241,20 +254,24 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             Task task = info.task();
             ManualStartAction action = info.action();
             if (action.isExpand()) expand = true;
-            if (already.contains(action)) continue;
+            if (already.contains(action)) {
+                diag.append(" [跳过-已存在]").append(task.getTitle());
+                continue;
+            }
             PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
             itemView.applySurfaceStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get());
             itemView.setVisibility(isHideNotRunningPlayItem() ? View.GONE : View.VISIBLE);
             binding.buttonBox.addView(itemView);
+            diag.append(" [新增]").append(task.getTitle());
         }
         if (expand) refreshExpand(true);
 
         needRemove.forEach(PlayFloatItemView::tryRemoveFromParent);
 
-        // 悬浮窗诊断（_65m/_65n）：更新完成后输出按钮数量与展开态，写入所有匹配任务的日志
+        // 悬浮窗诊断（_65m/_65n/_65o）：更新完成后输出每个按钮的处置与最终数量，写入所有匹配任务的日志
         for (TaskInfoSummary.ManualExecuteInfo info : actions) {
             LogSaver.getInstance().addLog(info.task().getId(),
-                    new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 → 按钮数=" + binding.buttonBox.getChildCount()
+                    new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 →" + diag + "，最终按钮数=" + binding.buttonBox.getChildCount()
                             + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
                             + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
         }
