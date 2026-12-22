@@ -305,6 +305,19 @@
         <item>手动选择</item>
     </string-array>
 
+    <string-array name="fuse_gate_options">
+        <item>限 2 路（推荐）</item>
+        <item>关闭（不限流）</item>
+        <item>限 3 路</item>
+        <item>限 4 路</item>
+    </string-array>
+
+    <string-array name="gpu_mode_options">
+        <item>自动（推荐）</item>
+        <item>强制开</item>
+        <item>强制关</item>
+    </string-array>
+
     <string-array name="pyramid_k_options">
         <item>自动（推荐）</item>
         <item>关闭（全图直扫）</item>

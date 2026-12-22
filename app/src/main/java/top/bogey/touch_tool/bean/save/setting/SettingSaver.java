@@ -109,6 +109,17 @@ public class SettingSaver {
     /// 等待重试场景识别段 ~0ms。只有完整执行完的轮次才写缓存（限流/中断/0分异常命中不写），
     /// learnKey/相似度/策略/帧尺寸变化即失效，连续复用≤100次且≤10s。关掉用于 A/B 对比缓存贡献
     public final static SettingSave<Boolean> IMAGE_RETRY_CACHE = new SettingSave<>("IMAGE_RETRY_CACHE", true);
+    /// 热度快扫子开关（默认开）：只关「命中位置热度 ROI 先扫」这一段，负样本学习保留——
+    /// A/B 分清学习器贡献结构：热度快扫省的时间 vs 负样本防误点（学习器主开关全关）
+    public final static SettingSave<Boolean> IMAGE_LEARNER_HOTROI = new SettingSave<>("IMAGE_LEARNER_HOTROI", true);
+    /// ORB 特征点兜底（默认开）：智能链最后一级，对旋转/缩放/形变鲁棒但最贵且是并发踩踏元凶；
+    /// 关闭用于统计其真实救回率，救回率低可常关省心
+    public final static SettingSave<Boolean> IMAGE_ORB_FALLBACK = new SettingSave<>("IMAGE_ORB_FALLBACK", true);
+    /// 并发保险丝档位（存设置 index）：0=限2路(默认,261221 实测标定)/1=关闭(不限流,A/B 复现踩踏)/2=限3路/3=限4路。
+    /// 只限「全图模板扫描/特征点匹配」重活，热度 ROI 快扫与帧缓存不占票
+    public final static SettingSave<Integer> IMAGE_FUSE_GATE = new SettingSave<>("IMAGE_FUSE_GATE", 0);
+    /// GPU (OpenCL) 加速模式（存设置 index）：0=自动(默认,运行时基准探测快才用)/1=强制开(有就跳过基准)/2=强制关(CPU 纯跑,A/B 对比)
+    public final static SettingSave<Integer> IMAGE_GPU_MODE = new SettingSave<>("IMAGE_GPU_MODE", 0);
     /// 模板预生成缓存（默认开）：模板的灰度/自动蒙版/ORB 描述子等派生物在 prepareTemplate
     /// 时生成一次（入口异步预热藏进等待窗口），匹配时直接复用；关闭后每次匹配现场重建
     /// （native cache 传 0），用于 A/B 对比预生成缓存的实际贡献，识别段会明显变慢

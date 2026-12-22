@@ -137,6 +137,56 @@
                         app:title="@string/setting_tpl_cache" />
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/hotRoiSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_hot_roi_desc"
+                        app:icon="@drawable/icon_my_location"
+                        app:title="@string/setting_hot_roi" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/orbFallbackSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_orb_fallback_desc"
+                        app:icon="@drawable/icon_function"
+                        app:title="@string/setting_orb_fallback" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSelect
+                        android:id="@+id/fuseGateSelect"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_fuse_gate_desc"
+                        app:icon="@drawable/icon_hourglass_bottom"
+                        app:options="@array/fuse_gate_options"
+                        app:title="@string/setting_fuse_gate" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSelect
+                        android:id="@+id/gpuModeSelect"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_gpu_mode_desc"
+                        app:icon="@drawable/icon_graph_1"
+                        app:options="@array/gpu_mode_options"
+                        app:title="@string/setting_gpu_mode" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/sharedFrameSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_shared_frame_desc"
+                        app:icon="@drawable/icon_link"
+                        app:title="@string/setting_shared_frame" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/multiScaleSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_multi_scale_desc"
+                        app:icon="@drawable/icon_crop"
+                        app:title="@string/setting_multi_scale" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

@@ -433,6 +433,7 @@ public class DisplayUtil {
         // 应用启动即后台预热 GPU 探测（OpenCL 首次初始化最贵，绝不该发生在首次匹配里）
         warmPool.execute(() -> {
             try {
+                nativeSetGpuMode(top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_GPU_MODE.get());
                 nativeWarmupGpu();
             } catch (Throwable ignored) {
             }
@@ -626,22 +627,50 @@ public class DisplayUtil {
     // 实测单路 100ms 级被拖到 2s（261221 23:52 日志：3 分支并发 ORB 未中 1984~2370ms）。
     // 限流最多 2 路并发执行重活，其余分支排队——排队等的是毫秒级，远好于互相拖死。
     // 热度 ROI 快扫（毫秒级）与帧缓存命中不占票，不受影响。
-    private static final Semaphore heavyMatchGate = new Semaphore(2);
+    // 档位信号量组（Semaphore 不可调容量）：按设置取用，0=限2 / 2=限3 / 3=限4
+    private static final Semaphore[] heavyMatchGates = {new Semaphore(2), new Semaphore(3), new Semaphore(4)};
+
+    private static Semaphore heavyMatchGate() {
+        int idx = top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_FUSE_GATE.get();
+        if (idx == 1) return null; // 关闭限流：A/B 对比保险丝贡献（会复现并发踩踏）
+        return heavyMatchGates[idx == 2 ? 1 : (idx == 3 ? 2 : 0)];
+    }
 
     /**
      * 重活进闸：heavy=false 直接通过；有票立即走；无票先标记「限流排队」再阻塞等票。
      * 阻塞可被中断——赛马/快速失败停分支时，排队的分支立刻放弃本轮匹配返回 null（语义=未命中）。
+     * 档位为「关闭」时不占票直接过（IMAGE_FUSE_GATE）。
      */
+    /// 当前线程持有的闸票：acquire 记下、release 放回同一把（Semaphore 不可重入，
+    /// 档位中途切换时必须放回原闸而不是按当前设置取闸）
+    private static final ThreadLocal<Semaphore> heldGate = new ThreadLocal<>();
+
     private static boolean acquireHeavyGate(boolean heavy) {
+        heldGate.remove();
         if (!heavy) return true;
-        if (heavyMatchGate.tryAcquire()) return true;
+        Semaphore gate = heavyMatchGate();
+        if (gate == null) return true;
+        if (gate.tryAcquire()) {
+            heldGate.set(gate);
+            return true;
+        }
         markMatchDetail("限流排队");
         try {
-            heavyMatchGate.acquire();
+            gate.acquire();
+            heldGate.set(gate);
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
+        }
+    }
+
+    /// 放回本线程持有的闸票（无票场景如限流关闭/热度快扫直接跳过）
+    private static void releaseHeavyGate() {
+        Semaphore g = heldGate.get();
+        if (g != null) {
+            g.release();
+            heldGate.remove();
         }
     }
 
@@ -664,6 +693,16 @@ public class DisplayUtil {
     }
 
     public static native int nativeGpuState();
+
+    /** GPU 模式：0 自动（基准探测）/ 1 强制开（有 OpenCL 就用，跳过基准）/ 2 强制关。设置页改档即调 */
+    public static void setGpuMode(int mode) {
+        try {
+            nativeSetGpuMode(mode);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static native void nativeSetGpuMode(int mode);
 
     private static String frameKey(Bitmap template, int speed, boolean canny, boolean gray, boolean automask, Rect area) {
         // area 参与键（正确性修复 #1）：同帧同模板可能用不同 ROI 多次调用
@@ -735,7 +774,7 @@ public class DisplayUtil {
             try {
                 matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             } finally {
-                heavyMatchGate.release();
+                releaseHeavyGate();
             }
             if (tmp != null) tmp.recycle();
             if (matchResult == null || matchResult.value * 100 < similarity) {
@@ -767,7 +806,7 @@ public class DisplayUtil {
         try {
             matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, pyramidK(), frameToken(bitmap), prepareTemplate(template));
         } finally {
-            if (fullScan) heavyMatchGate.release();
+            if (fullScan) releaseHeavyGate();
         }
         if (tmp != null) tmp.recycle();
         if (matchResult == null || matchResult.value * 100 < similarity) {
@@ -828,10 +867,13 @@ public class DisplayUtil {
         if (bitmap == null || template == null) return null;
         MatchResult r = matchTemplateMultiScale(bitmap, template, area, similarity, canny, automask);
         if (r != null) return r;
-        // 降级到特征点匹配（对旋转/缩放/轻微形变鲁棒）
-        MatchResult fr = matchTemplateResult(bitmap, template, area, similarity, FEATURE_MATCH_SPEED, false, false, false);
-        if (fr != null) markMatchDetail("特征点"); // 识别路径诊断：多尺度未中、特征点兜底命中
-        return fr;
+        // 降级到特征点匹配（对旋转/缩放/轻微形变鲁棒）；开关关闭则到此为止（A/B 统计兜底救回率）
+        if (top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_ORB_FALLBACK.get()) {
+            MatchResult fr = matchTemplateResult(bitmap, template, area, similarity, FEATURE_MATCH_SPEED, false, false, false);
+            if (fr != null) markMatchDetail("特征点"); // 识别路径诊断：多尺度未中、特征点兜底命中
+            return fr;
+        }
+        return null;
     }
 
     public static native List<MatchResult> nativeMatchAllTemplate(Bitmap bitmap, Bitmap template, int similarity, int speed, boolean canny);
@@ -894,7 +936,7 @@ public class DisplayUtil {
         try {
             matchResults = nativeMatchAllTemplate(bitmap, template, similarity, (int) Math.pow(2, speed), canny);
         } finally {
-            if (fullScanAll) heavyMatchGate.release();
+            if (fullScanAll) releaseHeavyGate();
         }
         if (tmp != null) tmp.recycle();
 

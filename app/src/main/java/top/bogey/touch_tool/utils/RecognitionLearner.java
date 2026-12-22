@@ -240,6 +240,8 @@ public class RecognitionLearner {
      */
     public Rect hotRoi(String key, int screenW, int screenH) {
         if (key == null || screenW <= 0 || screenH <= 0 || !enabled()) return null;
+        // 热度快扫子开关：只关「ROI 先扫」这段，负样本学习/阈值建议保留（A/B 分清贡献结构）
+        if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_LEARNER_HOTROI.get()) return null;
         // 必须走 getData（懒加载）：进程重启后学习数据在 prefs 里，直接读 dataCache
         // 会拿不到，导致重启后第一轮全部跳过热度快扫、退化成全图扫描
         TplData data = getData(key);

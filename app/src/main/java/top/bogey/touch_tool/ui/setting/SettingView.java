@@ -39,6 +39,7 @@ import top.bogey.touch_tool.databinding.ViewSettingBinding;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskInfoSummary;
 import top.bogey.touch_tool.service.notification.NotificationService;
+import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.service.super_user.ISuperUser;
 import top.bogey.touch_tool.service.super_user.SuperUser;
 import top.bogey.touch_tool.service.super_user.root.RootSuperUser;
@@ -247,6 +248,42 @@ public class SettingView extends Fragment {
         // 模板预生成缓存开关：模板派生物（灰度/蒙版/ORB）预生成复用，关闭用于 A/B 对比
         binding.tplCacheSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_TPL_CACHE.set(binding.tplCacheSwitch.isChecked()));
         binding.tplCacheSwitch.setChecked(SettingSaver.IMAGE_TPL_CACHE.get());
+
+        // 热度快扫子开关：只关热度 ROI 先扫，负样本学习保留（学习器贡献结构 A/B）
+        binding.hotRoiSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_LEARNER_HOTROI.set(binding.hotRoiSwitch.isChecked()));
+        binding.hotRoiSwitch.setChecked(SettingSaver.IMAGE_LEARNER_HOTROI.get());
+
+        // ORB 特征点兜底开关：智能链最后一级，关闭用于统计兜底救回率
+        binding.orbFallbackSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_ORB_FALLBACK.set(binding.orbFallbackSwitch.isChecked()));
+        binding.orbFallbackSwitch.setChecked(SettingSaver.IMAGE_ORB_FALLBACK.get());
+
+        // 并发保险丝档位：限流全图扫描/特征点匹配的重活并发（关=不限流 A/B 对比）
+        binding.fuseGateSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                View view = group.findViewById(checkedId);
+                SettingSaver.IMAGE_FUSE_GATE.set(group.indexOfChild(view));
+            }
+        });
+        binding.fuseGateSelect.checkIndex(SettingSaver.IMAGE_FUSE_GATE.get());
+
+        // GPU 加速模式：自动/强制开/强制关，改档即时生效
+        binding.gpuModeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                View view = group.findViewById(checkedId);
+                int idx = group.indexOfChild(view);
+                SettingSaver.IMAGE_GPU_MODE.set(idx);
+                DisplayUtil.setGpuMode(idx);
+            }
+        });
+        binding.gpuModeSelect.checkIndex(SettingSaver.IMAGE_GPU_MODE.get());
+
+        // 共享批次帧开关：镜像领队新帧只读共享给同批分支（补挂 UI，原 prefs-only）
+        binding.sharedFrameSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_MIRROR_SHARED_FRAME.set(binding.sharedFrameSwitch.isChecked()));
+        binding.sharedFrameSwitch.setChecked(SettingSaver.IMAGE_MIRROR_SHARED_FRAME.get());
+
+        // 多尺度档开关：模板与屏幕 DPI/分辨率差异排查用，一般保持关
+        binding.multiScaleSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_MULTI_SCALE.set(binding.multiScaleSwitch.isChecked()));
+        binding.multiScaleSwitch.setChecked(SettingSaver.IMAGE_MULTI_SCALE.get());
         binding.autoBackupSelect.setOnClickListener(v -> {
             ExportTaskDialog.autoBackup(activity);
             Toast.makeText(activity, R.string.app_setting_auto_backup_tips, Toast.LENGTH_SHORT).show();

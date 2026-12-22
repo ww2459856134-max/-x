@@ -279,15 +279,24 @@ static bool probeGpu() {
 
 // GPU 探测状态缓存：-1 未探测，0 = CPU，1 = GPU（探测可能上百 ms，支持预热）
 static std::atomic<int> g_gpuState{-1};
+// GPU 模式（设置页可调）：0=自动（基准探测快才用）/ 1=强制开（有 OpenCL 就用，跳过基准）/ 2=强制关
+static std::atomic<int> g_gpuMode{0};
 // GPU 运行时失败计数（修复 #6）：全帧 UMat 拷贝开销大，若 GPU 匹配连续失败
 // 说明该设备 GPU 路径不可靠，本进程内永久禁用，避免反复"拷贝+异常回退"白耗时
 static std::atomic<int> g_gpuFailCount{0};
 
 static bool gpuEnabled() {
+    int m = g_gpuMode.load(std::memory_order_relaxed);
+    if (m == 2) return false;
     if (g_gpuFailCount.load(std::memory_order_relaxed) >= 2) return false;
     int s = g_gpuState.load(std::memory_order_relaxed);
     if (s < 0) {
-        s = probeGpu() ? 1 : 0;
+        if (m == 1) {
+            // 强制开：跳过基准探测，有 OpenCL 就用（用户自担 GPU 慢的风险）
+            s = cv::ocl::haveOpenCL() ? 1 : 0;
+        } else {
+            s = probeGpu() ? 1 : 0;
+        }
         g_gpuState.store(s, std::memory_order_relaxed);
     }
     return s == 1;
@@ -296,6 +305,11 @@ static bool gpuEnabled() {
 extern "C" JNIEXPORT void JNICALL
 Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeWarmupGpu(JNIEnv *env, jclass clazz) {
     gpuEnabled();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeSetGpuMode(JNIEnv *env, jclass clazz, jint mode) {
+    g_gpuMode.store(mode, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT jint JNICALL
