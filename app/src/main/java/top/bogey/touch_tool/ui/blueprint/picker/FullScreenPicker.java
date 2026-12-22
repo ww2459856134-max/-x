@@ -31,6 +31,14 @@ public abstract class FullScreenPicker<T> extends BasePicker<T> {
     protected abstract void realShow();
 
     protected void onShow() {
+        // 无障碍服务未连接（共存包下被系统关闭/未激活）：弹窗提示并关闭选择器，
+        // 不能继续走 ScreenInfo（内部依赖 service 截图与 getWindows）导致 NPE 崩溃
+        if (service == null) {
+            android.widget.Toast.makeText(getContext(), "无障碍服务未连接，请先在系统设置中开启", android.widget.Toast.LENGTH_LONG).show();
+            FloatWindow.dismiss(tag);
+            if (callback != null) callback.onResult(null);
+            return;
+        }
         postDelayed(() -> {
             screenInfo = new ScreenInfo(service);
             // 截图未就绪（镜像/帧流冷启动、无障碍频控）：短暂重试一次，

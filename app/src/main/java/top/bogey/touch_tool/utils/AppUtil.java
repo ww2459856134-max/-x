@@ -714,6 +714,9 @@ public class AppUtil {
     // displayId > 0 时只返回该屏幕的窗口（虚拟屏）；0 表示不过滤（全部屏幕）
     public static List<AccessibilityNodeInfo> getWindows(AccessibilityService service, int displayId) {
         List<AccessibilityNodeInfo> windows = new ArrayList<>();
+        // 无障碍服务未连接（如共存包下服务被系统关闭/未激活）时返回空列表，调用方按"无窗口"降级，
+        // 不能裸调 service.getWindows() 导致 NPE 崩溃
+        if (service == null) return windows;
         List<AccessibilityWindowInfo> list = service.getWindows();
         for (AccessibilityWindowInfo window : list) {
             if (window == null) continue;
