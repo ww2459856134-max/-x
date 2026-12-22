@@ -153,7 +153,9 @@ public class ToolView extends Fragment {
         android.widget.TextView tip = new android.widget.TextView(context);
         tip.setTextSize(12);
         tip.setAlpha(0.65f);
-        tip.setText("\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。CPU% 为两次刷新差分（含全部线程，可超 100%）；取图/识图耗时为各通道最近 50 个样本的 P50/P95/最大值。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽、副本池 8。");
+        tip.setText((top.bogey.touch_tool.bean.save.setting.SettingSaver.DIAG_ENABLED.get() ? ""
+                : "⚠️ 诊断采集已关闭：以下为打开瞬间的快照（不自动刷新，数值静止）；打开底部开关后恢复每秒刷新。\n\n")
+                + "\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。CPU% 为两次刷新差分（含全部线程，可超 100%）；取图/识图耗时为各通道最近 50 个样本的 P50/P95/最大值。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽、副本池 8。");
         tip.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(tip);
@@ -321,7 +323,14 @@ public class ToolView extends Fragment {
                         });
         // 对话框关闭即停止刷新，避免泄漏 Handler
         android.app.Dialog dialog = builder.create();
-        dialog.setOnShowListener(d -> handler.post(tick));
+        dialog.setOnShowListener(d -> {
+            // 诊断采集关闭（_61）：只出一次快照不自动刷新，数值完全静止；开启后恢复每秒刷新
+            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.DIAG_ENABLED.get()) {
+                handler.post(tick);
+            } else {
+                sample.run();
+            }
+        });
         dialog.setOnDismissListener(d -> handler.removeCallbacksAndMessages(null));
         dialog.show();
     }
