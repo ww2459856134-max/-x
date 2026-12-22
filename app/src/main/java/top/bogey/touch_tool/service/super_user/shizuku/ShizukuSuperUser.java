@@ -80,7 +80,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      */
-    public static final int USER_SERVICE_VERSION = 9;
+    public static final int USER_SERVICE_VERSION = 10;
 
     @Keep
     public ShizukuSuperUser() {

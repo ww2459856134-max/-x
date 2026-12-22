@@ -563,13 +563,39 @@ public class ShizukuService extends IShizukuService.Stub {
                     return null;
                 }
             }
-            CmdResult b64 = commandShellSession.runCommand("base64 " + path);
-            commandShellSession.runCommand("rm -f " + path);
+            // gzip+base64 回读：accessibility 全窗口 dump 可能上 MB，压缩后小一个量级且避免行截断
+            long fileBytes = 0;
+            try {
+                fileBytes = Long.parseLong(chk.getOutput().trim());
+            } catch (Throwable ignored) {
+            }
+            CmdResult b64 = commandShellSession.runCommand("gzip -c " + path + " | base64");
+            commandShellSession.runCommand("rm -f " + path + " " + path + ".gz");
             if (!b64.getResult() || b64.getOutput() == null || b64.getOutput().isEmpty()) {
-                dumpDiag += "base64 回读失败";
+                dumpDiag += "gzip|base64 回读失败（文件 " + fileBytes + "B）";
                 return null;
             }
-            byte[] buf = java.util.Base64.getMimeDecoder().decode(b64.getOutput().replace("\n", ""));
+            // 容错解码：去掉全部空白；长度不对齐时截掉残缺尾量子（记录截断事实）
+            String b64s = b64.getOutput().replaceAll("[\s]", "");
+            int drop = 0;
+            if (b64s.length() % 4 != 0) {
+                drop = b64s.length() % 4;
+                b64s = b64s.substring(0, b64s.length() - drop);
+            }
+            byte[] gz;
+            try {
+                gz = java.util.Base64.getDecoder().decode(b64s);
+            } catch (IllegalArgumentException e) {
+                dumpDiag += "base64 解码失败（b64 长度 " + b64.getOutput().length() + "，文件 " + fileBytes + "B，预计 b64≈" + (fileBytes + 2) / 3 * 4 + "）：" + e;
+                return null;
+            }
+            byte[] buf;
+            try (java.util.zip.GZIPInputStream gzis = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz))) {
+                buf = readStream(gzis);
+            } catch (Throwable e) {
+                dumpDiag += "gzip 解压失败（gz " + gz.length + "B，丢弃尾 " + drop + " 字符）：" + e;
+                return null;
+            }
             dumpDiag = "";
             // BOM 判编码：uiautomator 可能写 UTF-16LE，cmd accessibility 一般 UTF-8
             if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
@@ -581,6 +607,14 @@ public class ShizukuService extends IShizukuService.Stub {
             dumpDiag += "异常: " + t;
             return null;
         }
+    }
+
+    private static byte[] readStream(java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        return bos.toByteArray();
     }
 
     /** DisplayControl 类缓存。Android 14+ 该类在 services.jar 里（不在启动类路径），须专用 ClassLoader 加载（scrcpy 同款）。 */
