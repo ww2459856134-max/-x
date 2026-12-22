@@ -38,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.util.concurrent.Semaphore;
+
 public class DisplayUtil {
     private static int statusHeight = -1;
 
@@ -603,6 +605,30 @@ public class DisplayUtil {
         sb.append(tag);
     }
 
+    // ===== 并发保险丝（261222）=====
+    // 全图模板扫描与 ORB 特征点兜底是 CPU 大户：并行识图 ≥3 个分支同时跌进来会互相抢核，
+    // 实测单路 100ms 级被拖到 2s（261221 23:52 日志：3 分支并发 ORB 未中 1984~2370ms）。
+    // 限流最多 2 路并发执行重活，其余分支排队——排队等的是毫秒级，远好于互相拖死。
+    // 热度 ROI 快扫（毫秒级）与帧缓存命中不占票，不受影响。
+    private static final Semaphore heavyMatchGate = new Semaphore(2);
+
+    /**
+     * 重活进闸：heavy=false 直接通过；有票立即走；无票先标记「限流排队」再阻塞等票。
+     * 阻塞可被中断——赛马/快速失败停分支时，排队的分支立刻放弃本轮匹配返回 null（语义=未命中）。
+     */
+    private static boolean acquireHeavyGate(boolean heavy) {
+        if (!heavy) return true;
+        if (heavyMatchGate.tryAcquire()) return true;
+        markMatchDetail("限流排队");
+        try {
+            heavyMatchGate.acquire();
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     // 帧复用诊断计数：命中=指纹相同且复用了缓存结果；落空=指纹相同但该模板无缓存
     public static volatile long frameReuseHits = 0;
     public static volatile long frameReuseMisses = 0;
@@ -682,9 +708,19 @@ public class DisplayUtil {
             if (bitmap == null) return null;
         }
 
-        // 特征点匹配（ORB）：不参与降采样加速与 Canny，引擎内自带尺度和旋转鲁棒性
+        // 特征点匹配（ORB）：不参与降采样加速与 Canny，引擎内自带尺度和旋转鲁棒性。
+        // ORB 全帧提取特征点是识别链最重的 CPU 活（100ms~2s 级），无条件进保险丝闸
         if (speed == FEATURE_MATCH_SPEED) {
-            MatchResult matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
+            if (!acquireHeavyGate(true)) { // 排队中被中断（分支已停）：按未命中处理
+                if (tmp != null) tmp.recycle();
+                return null;
+            }
+            MatchResult matchResult;
+            try {
+                matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
+            } finally {
+                heavyMatchGate.release();
+            }
             if (tmp != null) tmp.recycle();
             if (matchResult == null || matchResult.value * 100 < similarity) {
                 if (matchResult != null) {
@@ -704,7 +740,19 @@ public class DisplayUtil {
             return matchResult;
         }
 
-        MatchResult matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
+        // 模板匹配：全图扫描（area 为空）才是重活（多分支并发互抢核的踩踏点之一），
+        // ROI 局部扫描（热度区/上次命中区）毫秒级，不进闸
+        boolean fullScan = area.isEmpty();
+        if (!acquireHeavyGate(fullScan)) { // 排队中被中断（分支已停）：按未命中处理
+            if (tmp != null) tmp.recycle();
+            return null;
+        }
+        MatchResult matchResult;
+        try {
+            matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, prepareTemplate(template));
+        } finally {
+            if (fullScan) heavyMatchGate.release();
+        }
         if (tmp != null) tmp.recycle();
         if (matchResult == null || matchResult.value * 100 < similarity) {
             if (matchResult != null) {
@@ -820,7 +868,18 @@ public class DisplayUtil {
             if (bitmap == null) return null;
         }
 
-        List<MatchResult> matchResults = nativeMatchAllTemplate(bitmap, template, similarity, (int) Math.pow(2, speed), canny);
+        // 多候选扫描同样是全图重活（多目标找图/失败学习旧路径），全图时进保险丝闸
+        List<MatchResult> matchResults;
+        boolean fullScanAll = area.isEmpty();
+        if (!acquireHeavyGate(fullScanAll)) { // 排队中被中断：按未命中处理
+            if (tmp != null) tmp.recycle();
+            return null;
+        }
+        try {
+            matchResults = nativeMatchAllTemplate(bitmap, template, similarity, (int) Math.pow(2, speed), canny);
+        } finally {
+            if (fullScanAll) heavyMatchGate.release();
+        }
         if (tmp != null) tmp.recycle();
 
         if (matchResults == null || matchResults.isEmpty()) {
