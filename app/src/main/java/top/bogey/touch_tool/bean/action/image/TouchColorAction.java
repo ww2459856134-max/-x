@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 
+import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
@@ -67,6 +68,8 @@ public class TouchColorAction extends ExecuteAction {
         PinArea area = getPinValue(runnable, areaPin);
 
         List<Rect> rectList = DisplayUtil.matchColor(bitmap, template.getValue().getColor(), area.getValue(), similarity.intValue());
+        // 图片目标标记（_65r）
+        if (rectList != null) rectList.forEach(rect -> { if (!rect.isEmpty()) MarkTargetFloatView.showTargetArea(rect); });
         if (rectList != null && !rectList.isEmpty()) {
             List<Rect> validList = new ArrayList<>();
             int minArea = template.getValue().getMinArea();

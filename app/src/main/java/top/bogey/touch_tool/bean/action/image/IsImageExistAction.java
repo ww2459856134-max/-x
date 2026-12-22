@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 
 import java.util.List;
 
+import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
@@ -61,6 +62,8 @@ public class IsImageExistAction extends CalculateAction {
         PinBoolean canny = getPinValue(runnable, cannyPin);
 
         Rect rect = DisplayUtil.matchTemplate(bitmap, template.getImage(), null, similarity.intValue(), scale.getIndex(), canny.getValue());
+        // 图片目标标记（_65r）
+        if (rect != null && !rect.isEmpty()) MarkTargetFloatView.showTargetArea(rect);
 
         resultPin.getValue(PinBoolean.class).setValue(rect != null && !rect.isEmpty());
     }

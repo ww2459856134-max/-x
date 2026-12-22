@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 
 import java.util.List;
 
+import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
@@ -71,6 +72,8 @@ public class FindImagesAction extends FindExecuteAction {
         List<MatchResult> rectList = DisplayUtil.matchAllTemplate(bitmap, template.getImage(), null, similarity.intValue(), scale.getIndex(), canny.getValue());
         if (rectList != null && !rectList.isEmpty()) {
             rectList.forEach(result -> {
+                // 图片目标标记（_65r）
+                MarkTargetFloatView.showTargetArea(result.area);
                 areasPin.getValue(PinList.class).add(new PinArea(result.area));
                 similaritiesPin.getValue(PinList.class).add(new PinInteger((int) (result.value * 100)));
             });
