@@ -475,9 +475,12 @@ public class TaskRunnable implements Runnable {
 
     /** 计算型动作日志的起始时间：getPinValue 在 calculate 前设置，addDebugLog(0) 时使用（_66e） */
     private long calcDebugStartTime = 0;
+    // 对应的高精度纳秒时钟（_66j），微秒级耗时靠它
+    private long calcDebugStartNanos = 0;
 
     public void markCalcDebugStart(long time) {
         calcDebugStartTime = time;
+        calcDebugStartNanos = android.os.SystemClock.elapsedRealtimeNanos();
     }
 
     public void addDebugLog(Action action, int stackOption) {
@@ -488,8 +491,10 @@ public class TaskRunnable implements Runnable {
             // 结束时间取当前时间——否则识别耗时会被错误地算到上一条日志头上
             if (stackOption == 0 && calcDebugStartTime > 0) {
                 logInfo.setTime(calcDebugStartTime);
+                logInfo.setStartNanos(calcDebugStartNanos);
                 logInfo.setEndTime(System.currentTimeMillis());
                 calcDebugStartTime = 0;
+                calcDebugStartNanos = 0;
             }
             addLog(logInfo, stackOption);
         }

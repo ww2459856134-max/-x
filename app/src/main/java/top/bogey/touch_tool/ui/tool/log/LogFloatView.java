@@ -201,9 +201,10 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
     }
 
     /**
-     * 构建时间线数据：链式推进（_66i）——从 0ms 开始，每个动作接在上一个结束的位置，
-     * 形成连续的执行序列。耗时三级解析：真实 endTime → 下一条日志墙钟差值 → 最小 1ms，
-     * 保证任何一步都不会显示 0 耗时。父流程动作长条延伸到最后一个子动作结束。
+     * 构建时间线数据：链式推进（_66j）——从 0 开始，每个动作接在上一个结束的位置，
+     * 形成连续的执行序列。内部时间单位为微秒。
+     * 耗时优先用高精度纳秒时钟（新任务，微秒级），旧日志退回下一条日志墙钟差值（毫秒精度），不人为兜底。
+     * 父流程动作长条延伸到最后一个子动作结束。
      */
     private List<LogTimelineView.Entry> buildTimelineEntries() {
         List<Object[]> flat = new ArrayList<>(); // [LogInfo, depth]
@@ -211,7 +212,7 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
 
         List<LogTimelineView.Entry> entries = new ArrayList<>();
         ArrayDeque<LogTimelineView.Entry> parents = new ArrayDeque<>();
-        long cursor = 0;
+        long cursor = 0; // 微秒
         for (int i = 0; i < flat.size(); i++) {
             LogInfo logInfo = (LogInfo) flat.get(i)[0];
             int depth = (Integer) flat.get(i)[1];
@@ -226,7 +227,7 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
             LogTimelineView.Entry entry = new LogTimelineView.Entry();
             entry.start = cursor;
             entry.depth = depth;
-            entry.end = cursor + Math.max(resolveDuration(logInfo, i, flat), 1);
+            entry.end = cursor + resolveDurationMicros(logInfo, i, flat);
             cursor = entry.end;
 
             if (log instanceof ActionLog actionLog) {
@@ -262,15 +263,15 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
         }
     }
 
-    /** 耗时三级解析：真实 endTime → 下一条日志墙钟差值 → 1ms 兜底 */
-    private long resolveDuration(LogInfo logInfo, int index, List<Object[]> flat) {
-        long endTime = logInfo.getEndTime();
-        if (endTime > logInfo.getTime()) return endTime - logInfo.getTime();
+    /** 耗时解析（微秒）：高精度纳秒时钟优先 → 旧日志用下一条日志墙钟差值（毫秒精度） */
+    private long resolveDurationMicros(LogInfo logInfo, int index, List<Object[]> flat) {
+        long startNanos = logInfo.getStartNanos(), endNanos = logInfo.getEndNanos();
+        if (startNanos > 0 && endNanos > startNanos) return (endNanos - startNanos) / 1000;
         for (int j = index + 1; j < flat.size(); j++) {
             LogInfo next = (LogInfo) flat.get(j)[0];
-            if (next.getTime() > logInfo.getTime()) return next.getTime() - logInfo.getTime();
+            if (next.getTime() > logInfo.getTime()) return (next.getTime() - logInfo.getTime()) * 1000;
         }
-        return 1;
+        return 0;
     }
 
     /** 按动作类型分类着色：识图（青）/触摸（橙）/应用（蓝）/流程等待（灰）/其他（主题色） */
@@ -306,16 +307,17 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
     private void showTimelineDetail(LogTimelineView.Entry entry) {
         long duration = entry.end - entry.start;
         binding.timelineDetailText.setText(
-                relTime(entry.start) + " 开始 · 耗时 " + relTime(duration)
+                relMicros(entry.start) + " 开始 · 耗时 " + relMicros(duration)
                         + (entry.fail ? " · 失败" : ""));
         binding.timelineDetail.setVisibility(VISIBLE);
     }
 
-    /** 相对时间格式化：1ms~999ms 显示 x ms，以上显示秒/分秒 */
-    private String relTime(long ms) {
-        if (ms < 1000) return ms + " ms";
-        if (ms < 60000) return String.format("%.2f 秒", ms / 1000f);
-        return (ms / 60000) + " 分 " + (ms % 60000 / 1000) + " 秒";
+    /** 相对时间格式化（微秒入参）：1ms 内显示 µs，100ms 内显示 ms，60s 内显示秒，以上分秒 */
+    private String relMicros(long us) {
+        if (us < 1000) return us + "µs";
+        if (us < 100000) return String.format("%.2fms", us / 1000f);
+        if (us < 60000000) return String.format("%.2fs", us / 1000000f);
+        return (us / 60000000) + " 分 " + (us % 60000000 / 1000000) + " 秒";
     }
 
     /**

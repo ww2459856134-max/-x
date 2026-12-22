@@ -41,7 +41,9 @@ public class LogTimelineView extends View {
         void onSelect(Entry entry);
     }
 
-    private static final long[] TICK_STEPS = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000};
+    // 刻度步长（微秒，_66j）：10µs~10 分钟，按总时长自动选择
+    private static final long[] TICK_STEPS = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000,
+            100000, 200000, 500000, 1000000, 2000000, 5000000, 10000000, 15000000, 30000000, 60000000, 120000000, 300000000, 600000000};
 
     private final int rowHeight = (int) DisplayUtil.dp2px(getContext(), 36);
     private final int rulerHeight = (int) DisplayUtil.dp2px(getContext(), 22);
@@ -104,7 +106,7 @@ public class LogTimelineView extends View {
             long last = 0;
             for (Entry entry : list) last = Math.max(last, entry.end);
             t1 = last;
-            long span = Math.max(t1 - t0, 100);
+            long span = Math.max(t1 - t0, 1000);
             scale = (getMeasuredWidth() > 0)
                     ? (getMeasuredWidth() - nameWidth - hPadding * 2f) / span : 0;
         }
@@ -121,7 +123,7 @@ public class LogTimelineView extends View {
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH);
         if (entries != null && !entries.isEmpty()) {
-            long span = Math.max(t1 - t0, 100);
+            long span = Math.max(t1 - t0, 1000);
             scale = (w - nameWidth - hPadding * 2f) / span;
         }
     }
@@ -135,7 +137,7 @@ public class LogTimelineView extends View {
         int chartWidth = width - nameWidth - hPadding;
 
         // 顶部刻度
-        long span = Math.max(t1 - t0, 100);
+        long span = Math.max(t1 - t0, 1000);
         long step = 1000;
         for (long s : TICK_STEPS) {
             if (span / s <= 8) {
@@ -204,11 +206,13 @@ public class LogTimelineView extends View {
         }
     }
 
-    /** 相对时间格式化：1 秒内显示 x ms，1 分钟内显示 0.12s，超出一分钟显示 1m05s */
-    private String relTime(long ms) {
-        if (ms < 1000) return ms + "ms";
-        if (ms < 60000) return String.format("%.2fs", ms / 1000f);
-        return (ms / 60000) + "m" + String.format("%02d", (int) (ms % 60000 / 1000)) + "s";
+    /** 相对时间格式化（微秒入参）：1ms 内显示 µs，100ms 内显示 ms，60s 内显示秒，以上分秒 */
+    private String relTime(long us) {
+        if (us < 1000) return us + "µs";
+        if (us < 100000) return String.format("%.2fms", us / 1000f);
+        if (us < 60000000) return String.format("%.2fs", us / 1000000f);
+        long totalSec = us / 1000000;
+        return (totalSec / 60) + "m" + String.format("%02d", (int) (totalSec % 60)) + "s";
     }
 
     @Override
