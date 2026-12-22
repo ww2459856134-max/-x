@@ -547,29 +547,29 @@ public class ShizukuService extends IShizukuService.Stub {
             // 方案①：cmd accessibility（binder 通道，服务进程安全）
             CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1; echo EXIT:$?");
             CmdResult chk = commandShellSession.runCommand("wc -c < " + path + " 2>/dev/null");
-            boolean ok1 = r1.result && chk.result && !chk.output.trim().isEmpty() && !"0".equals(chk.output.trim());
+            boolean ok1 = r1.getResult() && chk.getResult() && !chk.getOutput().trim().isEmpty() && !"0".equals(chk.getOutput().trim());
             if (!ok1) {
-                dumpDiag = "cmd accessibility 失败: " + (r1.output == null ? "" : r1.output.trim()) + "\n";
+                dumpDiag = "cmd accessibility 失败: " + (r1.getOutput() == null ? "" : r1.getOutput().trim()) + "\n";
                 // 方案②：uiautomator（shell 会话内跑）
                 CmdResult r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " " + path + " 2>&1");
-                if (r2.output != null && r2.output.contains("could not get idle")) {
+                if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
                     Thread.sleep(800L);
                     r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " " + path + " 2>&1");
                 }
                 chk = commandShellSession.runCommand("wc -c < " + path + " 2>/dev/null");
-                boolean ok2 = r2.result && chk.result && !chk.output.trim().isEmpty() && !"0".equals(chk.output.trim());
+                boolean ok2 = r2.getResult() && chk.getResult() && !chk.getOutput().trim().isEmpty() && !"0".equals(chk.getOutput().trim());
                 if (!ok2) {
-                    dumpDiag += "uiautomator 输出: " + (r2.output == null ? "" : r2.output.trim());
+                    dumpDiag += "uiautomator 输出: " + (r2.getOutput() == null ? "" : r2.getOutput().trim());
                     return null;
                 }
             }
             CmdResult b64 = commandShellSession.runCommand("base64 " + path);
             commandShellSession.runCommand("rm -f " + path);
-            if (!b64.result || b64.output == null || b64.output.isEmpty()) {
+            if (!b64.getResult() || b64.getOutput() == null || b64.getOutput().isEmpty()) {
                 dumpDiag += "base64 回读失败";
                 return null;
             }
-            byte[] buf = java.util.Base64.getMimeDecoder().decode(b64.output.replace("\n", ""));
+            byte[] buf = java.util.Base64.getMimeDecoder().decode(b64.getOutput().replace("\n", ""));
             dumpDiag = "";
             // BOM 判编码：uiautomator 可能写 UTF-16LE，cmd accessibility 一般 UTF-8
             if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
