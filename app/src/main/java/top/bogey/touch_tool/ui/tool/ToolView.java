@@ -197,6 +197,17 @@ public class ToolView extends Fragment {
                 sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
                 sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB（明细差值≈系统侧 GraphicBuffer/解码器）\n");
                 sb.append("CPU：").append(cpu < 0 ? "采样中…" : cpu + "%").append("（自上次刷新，本进程全部线程）\n");
+                // GC 统计（art 官方运行时指标，API 23+）：阻塞 GC 会停所有线程，是「内存还够却卡」的头号嫌疑
+                if (android.os.Build.VERSION.SDK_INT >= 23) {
+                    String gcCount = android.os.Debug.getRuntimeStat("art.gc.gc-count");
+                    String gcTime = android.os.Debug.getRuntimeStat("art.gc.gc-time-ms");
+                    String blockCount = android.os.Debug.getRuntimeStat("art.gc.blocking-gc-count");
+                    String blockTime = android.os.Debug.getRuntimeStat("art.gc.blocking-gc-time-ms");
+                    if (gcCount != null) {
+                        sb.append("GC：总 ").append(gcCount).append(" 次 / ").append(gcTime == null ? "?" : gcTime).append("ms");
+                        sb.append("，其中阻塞 ").append(blockCount == null ? "?" : blockCount).append(" 次 / ").append(blockTime == null ? "?" : blockTime).append("ms\n");
+                    }
+                }
                 sb.append("线程数：").append(Thread.getAllStackTraces().size()).append("\n");
                 sb.append("\n── 帧内存（估算） ──\n");
                 sb.append("主屏镜像帧：").append(df.format(mirrorBytes / 1048576.0)).append(" MB（最新帧+副本池 ").append(mirrorSpares).append(" 张+心跳复用）\n");

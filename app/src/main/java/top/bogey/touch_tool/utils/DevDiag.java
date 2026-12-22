@@ -58,13 +58,16 @@ public final class DevDiag {
 
     public static void init(Context context) {
         debuggable = (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (!enabled() || started) return;
+        if (started) return;
         started = true;
-        outFile = openOutputFile(context);
+        // 文件日志仅 debug 包；看门狗全构建启用（_59）：release 卡顿走 AppLog，正式用户也能报「刚才卡了 N 秒」
+        if (debuggable) outFile = openOutputFile(context);
         mainHandler = new Handler(Looper.getMainLooper());
-        log("app", "start pkg=" + context.getPackageName()
-                + " sdk=" + Build.VERSION.SDK_INT
-                + " device=" + Build.MANUFACTURER + " " + Build.MODEL);
+        if (debuggable) {
+            log("app", "start pkg=" + context.getPackageName()
+                    + " sdk=" + Build.VERSION.SDK_INT
+                    + " device=" + Build.MANUFACTURER + " " + Build.MODEL);
+        }
         lastBeatMs = SystemClock.uptimeMillis();
         startHeartbeat();
         startWatchdog();
@@ -140,6 +143,9 @@ public final class DevDiag {
             sb.append("    at ").append(element).append('\n');
         }
         log("stall", sb.toString());
+        // release 包也有数：进 AppLog 缓冲（200 条），诊断卡「日志缓冲」与日志页可见
+        top.bogey.touch_tool.utils.AppLog.add("诊断", "主线程卡顿",
+                String.format(java.util.Locale.US, "%.1f 秒（最近标记：%s）", delta / 1000.0, lastMark));
     }
 
     /** 标记当前进行到哪一步，卡死时能从 lastMark 看出卡在哪。 */
