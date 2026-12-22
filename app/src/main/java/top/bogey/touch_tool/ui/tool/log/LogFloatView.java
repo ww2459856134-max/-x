@@ -38,6 +38,7 @@ import top.bogey.touch_tool.utils.EAnchor;
 import top.bogey.touch_tool.utils.float_window_manager.FloatInterface;
 import top.bogey.touch_tool.utils.float_window_manager.FloatWindow;
 import top.bogey.touch_tool.utils.listener.TextChangedListener;
+import top.bogey.touch_tool.utils.tree.TreeNode;
 
 import androidx.core.content.ContextCompat;
 
@@ -199,50 +200,58 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
     }
 
     /**
-     * 构建时间线数据：按 DFS 顺序展开日志树（即执行顺序），
-     * 每条日志耗时 = 下一条日志时间 - 本条时间，最后一条固定补 800ms。
+     * 构建时间线数据：按日志树 DFS 顺序遍历（即执行顺序），携带层级深度；
+     * 每条日志耗时优先用真实记录的起止时间（_66e/_66f），旧日志退回「下一条日志时间」推导。
      */
     private List<LogTimelineView.Entry> buildTimelineEntries() {
-        List<LogInfo> logs = adapter.getLogs();
         List<LogTimelineView.Entry> entries = new ArrayList<>();
-        for (int i = 0; i < logs.size(); i++) {
-            LogInfo logInfo = logs.get(i);
-            if (logInfo == null) continue;
-            Log log = logInfo.getLogObject();
-            if (log instanceof DateTimeLog) continue;
+        collectTimelineEntries(adapter.getRootNodes(), 0, entries);
 
-            // 优先用真实记录的结束时间（_66e），旧日志没有则退回「下一条日志时间」推导
-            long end = logInfo.getEndTime();
-            if (end <= 0) {
-                end = logInfo.getTime() + 800;
-                for (int j = i + 1; j < logs.size(); j++) {
-                    if (logs.get(j) != null) {
-                        end = logs.get(j).getTime();
-                        break;
-                    }
+        // 无结束时间的条目（旧日志/普通日志）：退回用下一条日志的开始时间兜底
+        for (int i = 0; i < entries.size(); i++) {
+            LogTimelineView.Entry entry = entries.get(i);
+            if (entry.end > entry.start) continue;
+            long end = entry.start + 800;
+            for (int j = i + 1; j < entries.size(); j++) {
+                if (entries.get(j).start >= entry.start) {
+                    end = entries.get(j).start;
+                    break;
                 }
-                if (end <= logInfo.getTime()) end = logInfo.getTime() + 100;
             }
-
-            LogTimelineView.Entry entry = new LogTimelineView.Entry();
-            entry.start = logInfo.getTime();
+            if (end <= entry.start) end = entry.start + 100;
             entry.end = end;
-            entry.source = logInfo;
-
-            if (log instanceof ActionLog actionLog) {
-                entry.name = actionLog.getLog();
-                entry.color = classifyColor(actionLog);
-            } else {
-                entry.name = log.getLog();
-                entry.fail = entry.name.contains("失败") || entry.name.contains("异常")
-                        || entry.name.contains("Exception") || entry.name.contains("错误");
-                entry.color = entry.fail
-                        ? ContextCompat.getColor(getContext(), R.color.timeline_fail)
-                        : ContextCompat.getColor(getContext(), R.color.timeline_flow);
-            }
-            entries.add(entry);
         }
         return entries;
+    }
+
+    private void collectTimelineEntries(List<TreeNode> nodes, int depth, List<LogTimelineView.Entry> entries) {
+        for (TreeNode treeNode : nodes) {
+            LogInfo logInfo = (LogInfo) treeNode.getData();
+            if (logInfo != null) {
+                Log log = logInfo.getLogObject();
+                if (!(log instanceof DateTimeLog)) {
+                    LogTimelineView.Entry entry = new LogTimelineView.Entry();
+                    entry.start = logInfo.getTime();
+                    entry.end = logInfo.getEndTime();
+                    entry.depth = depth;
+                    entry.source = logInfo;
+
+                    if (log instanceof ActionLog actionLog) {
+                        entry.name = actionLog.getLog();
+                        entry.color = classifyColor(actionLog);
+                    } else {
+                        entry.name = log.getLog();
+                        entry.fail = entry.name.contains("失败") || entry.name.contains("异常")
+                                || entry.name.contains("Exception") || entry.name.contains("错误");
+                        entry.color = entry.fail
+                                ? ContextCompat.getColor(getContext(), R.color.timeline_fail)
+                                : ContextCompat.getColor(getContext(), R.color.timeline_flow);
+                    }
+                    entries.add(entry);
+                }
+            }
+            collectTimelineEntries(treeNode.getChildren(), depth + 1, entries);
+        }
     }
 
     /** 按动作类型分类着色：识图（青）/触摸（橙）/应用（蓝）/流程等待（灰）/其他（主题色） */

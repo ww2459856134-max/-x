@@ -33,6 +33,7 @@ public class LogTimelineView extends View {
         public long start, end;
         public int color;
         public boolean fail;
+        public int depth;
         public LogInfo source;
     }
 
@@ -45,6 +46,7 @@ public class LogTimelineView extends View {
     private final int rowHeight = (int) DisplayUtil.dp2px(getContext(), 36);
     private final int rulerHeight = (int) DisplayUtil.dp2px(getContext(), 22);
     private final int nameWidth = (int) DisplayUtil.dp2px(getContext(), 156);
+    private final int depthIndent = (int) DisplayUtil.dp2px(getContext(), 12);
     private final int barHeight = (int) DisplayUtil.dp2px(getContext(), 20);
     private final int hPadding = (int) DisplayUtil.dp2px(getContext(), 8);
     private final int minBarWidth = (int) DisplayUtil.dp2px(getContext(), 3);
@@ -160,15 +162,16 @@ public class LogTimelineView extends View {
                 canvas.drawRect(rect, selectPaint);
             }
 
-            // 两行：动作名 + 开始~结束 · 耗时
-            CharSequence name = TextUtils.ellipsize(entry.name, namePaint, nameWidth - hPadding * 2f, TextUtils.TruncateAt.END);
+            // 两行：动作名（按层级缩进，体现嵌套关系）+ 开始~结束 · 耗时
+            int indent = hPadding + entry.depth * depthIndent;
+            CharSequence name = TextUtils.ellipsize(entry.name, namePaint, nameWidth - indent - hPadding, TextUtils.TruncateAt.END);
             float line1Y = y + rowHeight / 2f - (namePaint.descent() + namePaint.ascent()) / 2 - DisplayUtil.dp2px(getContext(), 5);
-            canvas.drawText(name, 0, name.length(), hPadding, line1Y, namePaint);
+            canvas.drawText(name, 0, name.length(), indent, line1Y, namePaint);
 
             String timeText = relTime(entry.start - t0) + "~" + relTime(entry.end - t0) + " · " + relTime(entry.end - entry.start);
-            CharSequence timeCs = TextUtils.ellipsize(timeText, timePaint, nameWidth - hPadding * 2f, TextUtils.TruncateAt.END);
+            CharSequence timeCs = TextUtils.ellipsize(timeText, timePaint, nameWidth - indent - hPadding, TextUtils.TruncateAt.END);
             float line2Y = y + rowHeight / 2f - (timePaint.descent() + timePaint.ascent()) / 2 + DisplayUtil.dp2px(getContext(), 6);
-            canvas.drawText(timeCs, 0, timeCs.length(), hPadding, line2Y, timePaint);
+            canvas.drawText(timeCs, 0, timeCs.length(), indent, line2Y, timePaint);
 
             float left = nameWidth + (entry.start - t0) * scale;
             float right = nameWidth + (entry.end - t0) * scale;
