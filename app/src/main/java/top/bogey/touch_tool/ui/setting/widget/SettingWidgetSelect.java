@@ -66,13 +66,13 @@ public class SettingWidgetSelect extends FrameLayout {
 
     /** 分段按钮文字/图标显式着色：选中=底色上的反色（按亮度选黑白），未选中=前景色；全部非透明兜底 */
     private void applySafeTextColor(com.google.android.material.button.MaterialButton btn) {
-        int primary = com.google.android.material.color.MaterialColors.getColor(btn, com.google.android.material.R.attr.colorPrimary, android.graphics.Color.BLACK);
-        int surface = com.google.android.material.color.MaterialColors.getColor(btn, com.google.android.material.R.attr.colorSurface, android.graphics.Color.WHITE);
+        int primary = com.google.android.material.color.MaterialColors.getColor(btn, androidx.appcompat.R.attr.colorPrimary, android.graphics.Color.BLACK);
         int onSurface = com.google.android.material.color.MaterialColors.getColor(btn, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK);
         // 选中态底色是 colorPrimary：文字取反色（亮度对比大者），永不与底色同色
         int checkedText = isDark(primary) ? android.graphics.Color.WHITE : android.graphics.Color.BLACK;
-        int uncheckedText = isDark(surface) ? android.graphics.Color.WHITE : onSurface;
-        if (android.graphics.Color.alpha(uncheckedText) == 0) uncheckedText = isDark(surface) ? android.graphics.Color.WHITE : android.graphics.Color.BLACK;
+        int uncheckedText = android.graphics.Color.alpha(onSurface) == 0
+                ? (isDark(android.graphics.Color.WHITE) ? android.graphics.Color.WHITE : android.graphics.Color.BLACK)
+                : onSurface;
         android.content.res.ColorStateList csl = new android.content.res.ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, {}},
                 new int[]{checkedText, uncheckedText});
