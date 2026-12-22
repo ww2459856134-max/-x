@@ -86,7 +86,10 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             if (playFloatView == null) {
                 if (!actions.isEmpty()) new PlayFloatView(keepView.getThemeContext(), actions).show();
             } else {
-                ((PlayFloatView) playFloatView).setActions(actions);
+                PlayFloatView existView = (PlayFloatView) playFloatView;
+                existView.setActions(actions);
+                // 悬浮窗修复（_65n）：更新路径不会重放位置，历史坏坐标（如负数）会让窗口滞留屏外——强制重新贴边归位
+                existView.postDelayed(existView::reDockToSide, 100);
             }
         });
     }
@@ -248,9 +251,9 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
 
         needRemove.forEach(PlayFloatItemView::tryRemoveFromParent);
 
-        // 悬浮窗诊断（_65m）：更新完成后输出按钮数量与展开态
-        if (!actions.isEmpty()) {
-            LogSaver.getInstance().addLog(actions.get(0).task().getId(),
+        // 悬浮窗诊断（_65m/_65n）：更新完成后输出按钮数量与展开态，写入所有匹配任务的日志
+        for (TaskInfoSummary.ManualExecuteInfo info : actions) {
+            LogSaver.getInstance().addLog(info.task().getId(),
                     new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 → 按钮数=" + binding.buttonBox.getChildCount()
                             + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
                             + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
@@ -340,6 +343,12 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     private void toDockSide() {
         FloatWindowHelper helper = FloatWindow.getHelper(PlayFloatView.class.getName());
         if (helper != null) helper.viewParent.toDockSide();
+    }
+
+    /** 悬浮窗修复（_65n）：供更新路径强制重新贴边，把滞留屏外的窗口钳回屏幕内 */
+    public void reDockToSide() {
+        if (binding.buttonBox.getChildCount() == 0) return;
+        toDockSide();
     }
 
     private void refreshPlayButton() {
