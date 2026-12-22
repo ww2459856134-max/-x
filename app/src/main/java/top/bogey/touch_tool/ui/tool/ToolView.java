@@ -172,6 +172,9 @@ public class ToolView extends Fragment {
                     + " @" + (display != null ? String.valueOf(display.getRefreshRate()) : "?") + "Hz";
         }
         Runnable[] sampler = new Runnable[1];
+        // 分配速率状态：优先 art 累计分配字节数（不受 GC 干扰），退化用堆占用差分，EMA 平滑
+        final long[] allocPrev = {0};
+        final double[] allocAvg = {-1};
         Runnable sample = new Runnable() {
             @Override
             public void run() {
@@ -189,12 +192,22 @@ public class ToolView extends Fragment {
                 long[] shotCache = svc != null ? svc.screenshotCacheStats() : new long[]{0, 0, 0};
                 int vdSessions = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.sessionCount();
                 int[] logStat = top.bogey.touch_tool.utils.AppLog.logStats();
+                // 分配速率（_60）：art 累计分配字节差分不受 GC 干扰；退化时用堆占用正差分 + EMA 平滑
+                try {
+                    String ba = android.os.Build.VERSION.SDK_INT >= 23 ? android.os.Debug.getRuntimeStat("art.gc.bytes-allocated") : null;
+                    long allocNow = ba != null ? Long.parseLong(ba) : javaUsed;
+                    double dAlloc = allocPrev[0] == 0 ? 0 : Math.max(0, (double) (allocNow - allocPrev[0]));
+                    allocPrev[0] = allocNow;
+                    allocAvg[0] = allocAvg[0] < 0 ? dAlloc : allocAvg[0] * 0.8 + dAlloc * 0.2;
+                } catch (Throwable ignored) {
+                    allocAvg[0] = -1;
+                }
 
                 StringBuilder sb = new StringBuilder();
                 sb.append("── 进程内存 ──\n");
-                int cpu = top.bogey.touch_tool.utils.ShotPerf.cpuPercent();
-                sb.append("总 PSS：").append(df.format(pss / 1024.0)).append(" MB\n");
+                int cpu = top.bogey.touch_tool.utils.ShotPerf.cpuPercent();                sb.append("总 PSS：").append(df.format(pss / 1024.0)).append(" MB\n");
                 sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
+                sb.append("Java 分配：").append(allocAvg[0] <= 0 ? "—（采样中…）" : df.format(allocAvg[0] / 1048576.0) + " MB/s（滑动平均，高值→GC 频繁→卡顿）\n");
                 sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB（明细差值≈系统侧 GraphicBuffer/解码器）\n");
                 sb.append("CPU：").append(cpu < 0 ? "采样中…" : cpu + "%").append("（自上次刷新，本进程全部线程）\n");
                 // GC 统计（art 官方运行时指标，API 23+）：阻塞 GC 会停所有线程，是「内存还够却卡」的头号嫌疑
@@ -265,7 +278,18 @@ public class ToolView extends Fragment {
                 } catch (Throwable ignored) {
                 }
                 sb.append("Shizuku：").append(shizuku ? "✅ 活跃" : "❌ 未运行").append("，通道：").append(top.bogey.touch_tool.service.super_user.SuperUser.getInstance().getClass().getSimpleName()).append("\n");
-                sb.append("H.264 帧流：").append(top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot());
+                sb.append("H.264 帧流：").append(top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot()).append("\n");
+
+                sb.append("\n── 最近事件（最新 5 条） ──\n");
+                java.util.List<top.bogey.touch_tool.utils.AppLog.Entry> recent = top.bogey.touch_tool.utils.AppLog.getLogs();
+                for (int i = 0; i < recent.size() && i < 5; i++) {
+                    top.bogey.touch_tool.utils.AppLog.Entry e = recent.get(i);
+                    String msg = e.message();
+                    if (msg != null && msg.length() > 120) msg = msg.substring(0, 120) + "…";
+                    if (msg != null) msg = msg.replace("\n", " ↵ ");
+                    sb.append(e.time()).append(" [").append(e.category()).append("/").append(e.tag()).append("] ").append(msg).append("\n");
+                }
+                if (recent.isEmpty()) sb.append("（暂无）\n");
                 body.setText(sb.toString());
             }
         };
