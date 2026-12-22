@@ -158,7 +158,7 @@ public class ToolView extends Fragment {
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(tip);
 
-        java.text.DecimalFormat df = new java.text.DecimalFormat("#.0");
+        java.text.DecimalFormat df = new java.text.DecimalFormat("0.0");
         // 磁盘占用：目录遍历较重，打开对话框时算一次，不做每秒轮询
         final String diskStat = top.bogey.touch_tool.utils.DevDiag.diskUsage(context);
         Runnable[] sampler = new Runnable[1];
@@ -187,7 +187,7 @@ public class ToolView extends Fragment {
                 sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
                 sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB（明细差值≈系统侧 GraphicBuffer/解码器）\n");
                 sb.append("CPU：").append(cpu < 0 ? "采样中…" : cpu + "%").append("（自上次刷新，本进程全部线程）\n");
-                sb.append("线程数：").append(Thread.activeCount()).append("\n");
+                sb.append("线程数：").append(Thread.getAllStackTraces().size()).append("\n");
                 sb.append("\n── 帧内存（估算） ──\n");
                 sb.append("主屏镜像帧：").append(df.format(mirrorBytes / 1048576.0)).append(" MB（最新帧+副本池 ").append(mirrorSpares).append(" 张+心跳复用）\n");
                 sb.append("H.264 帧流帧：").append(df.format(streamBytes / 1048576.0)).append(" MB（解码缓存+备用帧）\n");

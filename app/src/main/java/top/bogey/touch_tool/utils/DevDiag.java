@@ -237,7 +237,7 @@ public final class DevDiag {
 
     /** 应用磁盘占用：files（含模型子目录单列）/ cache / 外部存储，单位 MB。目录遍历较重，调用方应缓存结果。 */
     public static String diskUsage(Context context) {
-        java.text.DecimalFormat df = new java.text.DecimalFormat("#.1");
+        java.text.DecimalFormat df = new java.text.DecimalFormat("0.0");
         File files = context.getFilesDir();
         File model = new File(files, "model");
         File cache = context.getCacheDir();
