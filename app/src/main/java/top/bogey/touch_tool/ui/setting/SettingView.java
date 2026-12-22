@@ -243,6 +243,10 @@ public class SettingView extends Fragment {
             }
         });
         binding.pyramidKSelect.checkIndex(SettingSaver.IMAGE_PYRAMID_K.get());
+
+        // 模板预生成缓存开关：模板派生物（灰度/蒙版/ORB）预生成复用，关闭用于 A/B 对比
+        binding.tplCacheSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_TPL_CACHE.set(binding.tplCacheSwitch.isChecked()));
+        binding.tplCacheSwitch.setChecked(SettingSaver.IMAGE_TPL_CACHE.get());
         binding.autoBackupSelect.setOnClickListener(v -> {
             ExportTaskDialog.autoBackup(activity);
             Toast.makeText(activity, R.string.app_setting_auto_backup_tips, Toast.LENGTH_SHORT).show();

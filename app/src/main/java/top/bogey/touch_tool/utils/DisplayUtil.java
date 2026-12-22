@@ -443,6 +443,8 @@ public class DisplayUtil {
     // 未命中缓存时后台生成，匹配线程若赶在前面会同步兜底
     public static void prepareTemplateAsync(Bitmap template) {
         if (template == null) return;
+        // 预生成缓存关闭：不预热（匹配时同步重建，A/B 对比用）
+        if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_TPL_CACHE.get()) return;
         synchronized (tplCache) {
             if (tplCache.containsKey(template)) return;
         }
@@ -455,6 +457,8 @@ public class DisplayUtil {
     }
 
     public static synchronized long prepareTemplate(Bitmap template) {
+        // 预生成缓存关闭：返回 0（native 侧 entry=null，每次匹配现场重建派生物）
+        if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_TPL_CACHE.get()) return 0;
         Long h = tplCache.get(template);
         if (h == null || h == 0) {
             h = nativePrepareTemplate(template);

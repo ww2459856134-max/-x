@@ -129,6 +129,14 @@
                         app:title="@string/setting_pyramid_k" />
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/tplCacheSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/setting_tpl_cache_desc"
+                        app:icon="@drawable/icon_visibility"
+                        app:title="@string/setting_tpl_cache" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
