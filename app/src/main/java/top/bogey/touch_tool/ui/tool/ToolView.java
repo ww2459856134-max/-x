@@ -159,6 +159,8 @@ public class ToolView extends Fragment {
         root.addView(tip);
 
         java.text.DecimalFormat df = new java.text.DecimalFormat("#.0");
+        // 磁盘占用：目录遍历较重，打开对话框时算一次，不做每秒轮询
+        final String diskStat = top.bogey.touch_tool.utils.DevDiag.diskUsage(context);
         Runnable[] sampler = new Runnable[1];
         Runnable sample = new Runnable() {
             @Override
@@ -179,8 +181,8 @@ public class ToolView extends Fragment {
                 int[] logStat = top.bogey.touch_tool.utils.AppLog.logStats();
 
                 StringBuilder sb = new StringBuilder();
-                int cpu = top.bogey.touch_tool.utils.ShotPerf.cpuPercent();
                 sb.append("── 进程内存 ──\n");
+                int cpu = top.bogey.touch_tool.utils.ShotPerf.cpuPercent();
                 sb.append("总 PSS：").append(df.format(pss / 1024.0)).append(" MB\n");
                 sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
                 sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB（明细差值≈系统侧 GraphicBuffer/解码器）\n");
@@ -204,9 +206,15 @@ public class ToolView extends Fragment {
                 sb.append("\n── 运行环境 ──\n");
                 sb.append("虚拟副屏会话：").append(vdSessions).append(" 个\n");
                 sb.append("日志缓冲：").append(logStat[0]).append(" / 200 条，").append(df.format(logStat[1] / 1024.0)).append(" KB\n");
-                sb.append("帧副本池：").append(mirrorSpares).append(" / 8 张全帧");
                 String mirror = top.bogey.touch_tool.service.display.MainScreenMirror.diagState();
-                sb.append("（").append(mirror).append("）\n");
+                sb.append("帧副本池：").append(mirrorSpares).append(" / 8 张全帧（").append(mirror).append("）\n");
+                sb.append("\n── 任务引擎 ──\n");
+                sb.append("运行中任务：").append(svc != null ? svc.getRunningTask().size() : 0).append(" 个\n");
+                sb.append("线程池（活跃/待办/峰值）：").append(top.bogey.touch_tool.utils.ThreadUtil.poolStats()).append("\n");
+                sb.append("\n── 线程明细（按名聚合，Top 6） ──\n");
+                sb.append(top.bogey.touch_tool.utils.DevDiag.threadGroups(6)).append("\n");
+                sb.append("\n── 磁盘占用 ──\n");
+                sb.append(diskStat);
                 body.setText(sb.toString());
             }
         };

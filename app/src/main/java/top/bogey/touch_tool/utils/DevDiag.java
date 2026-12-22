@@ -204,4 +204,60 @@ public final class DevDiag {
             }
         }, 1500);
     }
+
+    // —— 内存诊断通用统计（两个构建都可用） ——
+
+    /** 按线程名聚合并按数量降序输出 Top N：「名字 ×N」。 */
+    public static String threadGroups(int topN) {
+        java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            String name = t.getName();
+            int dot = name.indexOf(' ');
+            if (dot > 0) name = name.substring(0, dot); // 去掉池线程的序号后缀
+            counts.merge(name, 1, Integer::sum);
+        }
+        java.util.List<java.util.Map.Entry<String, Integer>> list = new java.util.ArrayList<>(counts.entrySet());
+        list.sort((a, b) -> b.getValue() - a.getValue());
+        StringBuilder sb = new StringBuilder();
+        int total = 0;
+        for (int i = 0; i < list.size() && i < topN; i++) {
+            java.util.Map.Entry<String, Integer> e = list.get(i);
+            total += e.getValue();
+            sb.append(i > 0 ? "  " : "");
+            sb.append(e.getKey()).append(" ×").append(e.getValue());
+        }
+        int others = 0;
+        for (int i = topN; i < list.size(); i++) others += list.get(i).getValue();
+        if (others > 0) sb.append("  其他 ×").append(others);
+        int sum = 0;
+        for (java.util.Map.Entry<String, Integer> e : list) sum += e.getValue();
+        sb.append("（合计 ").append(sum).append("）");
+        return sb.toString();
+    }
+
+    /** 应用磁盘占用：files（含模型子目录单列）/ cache / 外部存储，单位 MB。目录遍历较重，调用方应缓存结果。 */
+    public static String diskUsage(Context context) {
+        java.text.DecimalFormat df = new java.text.DecimalFormat("#.1");
+        File files = context.getFilesDir();
+        File model = new File(files, "model");
+        File cache = context.getCacheDir();
+        File ext = context.getExternalCacheDir();
+        long filesB = dirSize(files), modelB = dirSize(model), cacheB = dirSize(cache), extB = dirSize(ext);
+        return "files： " + df.format((filesB - modelB) / 1048576.0) + " MB（模型 " + df.format(modelB / 1048576.0)
+                + " MB）\n"
+                + "cache： " + df.format(cacheB / 1048576.0) + " MB"
+                + (extB > 0 ? "\n外部缓存： " + df.format(extB / 1048576.0) + " MB" : "");
+    }
+
+    private static long dirSize(File dir) {
+        if (dir == null || !dir.exists()) return 0;
+        File[] children = dir.listFiles();
+        if (children == null) return 0;
+        long size = 0;
+        for (File f : children) {
+            if (f.isDirectory()) size += dirSize(f);
+            else size += f.length();
+        }
+        return size;
+    }
 }

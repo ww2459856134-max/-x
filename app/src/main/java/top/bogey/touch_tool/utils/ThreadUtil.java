@@ -46,4 +46,20 @@ public class ThreadUtil {
             return null;
         }
     }
+
+    /** 内存诊断：三个业务线程池的「活跃/待办/峰值」一行汇总。 */
+    public static String poolStats() {
+        StringBuilder sb = new StringBuilder();
+        java.util.concurrent.ThreadPoolExecutor[] pools = {
+                (java.util.concurrent.ThreadPoolExecutor) executorService,
+                (java.util.concurrent.ThreadPoolExecutor) taskService,
+                (java.util.concurrent.ThreadPoolExecutor) branchService};
+        String[] names = {"辅助池", "任务池", "分支池"};
+        for (int i = 0; i < pools.length; i++) {
+            java.util.concurrent.ThreadPoolExecutor p = pools[i];
+            if (i > 0) sb.append("  ");
+            sb.append(names[i]).append(" ").append(p.getActiveCount()).append("/").append(p.getQueue().size()).append("/").append(p.getMaximumPoolSize());
+        }
+        return sb.toString();
+    }
 }
