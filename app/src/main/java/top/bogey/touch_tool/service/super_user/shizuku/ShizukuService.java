@@ -613,12 +613,15 @@ public class ShizukuService extends IShizukuService.Stub {
             CmdResult r2 = null;
             if (!fileReady(path)) {
                 bootLog("dump① 文件未生成 → uiautomator 合并链（dump 完成后立刻原地读取）");
-                String readChain = "if [ -s /sdcard/window_dump.xml ]; then gzip -c /sdcard/window_dump.xml | base64 -w 0; else echo TTX_NODUMP; fi";
-                r2 = commandShellSession.runCommand("setsid sh -c 'uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1'; " + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log");
+                // base64 用 tr -d '\n' 兼容（-w 0 部分设备不支持）；不用 setsid（部分设备缺失会整链失效）
+                String readChain = "if [ -s /sdcard/window_dump.xml ]; then gzip -c /sdcard/window_dump.xml | base64 | tr -d '\\n'; else echo TTX_NODUMP; fi";
+                String chain = "uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1; "
+                        + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log";
+                r2 = commandShellSession.runCommand(chain);
                 bootLog("dump② 合并链输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
                 if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
                     Thread.sleep(800L);
-                    r2 = commandShellSession.runCommand("setsid sh -c 'uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1'; " + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log");
+                    r2 = commandShellSession.runCommand(chain);
                     bootLog("dump② 重试输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
                 }
             }

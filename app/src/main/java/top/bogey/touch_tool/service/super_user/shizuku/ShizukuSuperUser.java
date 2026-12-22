@@ -98,7 +98,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      */
-    public static final int USER_SERVICE_VERSION = 15;
+    public static final int USER_SERVICE_VERSION = 16;
 
     @Keep
     public ShizukuSuperUser() {
@@ -481,18 +481,19 @@ public class ShizukuSuperUser implements ISuperUser {
     private String recoverDumpViaServer() {
         try {
             String ageOut = serverCmd(new String[]{"sh", "-c", "echo $(( $(date +%s) - $(stat -c %Y /sdcard/window_dump.xml 2>/dev/null || echo 0) ))"});
-            int age = Integer.MAX_VALUE;
+            int age = -1;
             if (ageOut != null) {
                 try {
                     age = Integer.parseInt(ageOut.trim().split("\n")[0].trim());
                 } catch (NumberFormatException ignored) {
                 }
             }
+            // stat 不可用时（age=-1）不放弃，直接尝试读——uiautomator 刚 dump 成功的概率很高
             if (age > 60) return null;
-            // 读产物：gzip|base64 单行输出，与用户服务侧相同的解码链
+            // 读产物：gzip|base64 输出（tr 去换行，兼容无 -w 参数的 base64 实现）
             java.lang.reflect.Method m = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
             m.setAccessible(true);
-            Process p = (Process) m.invoke(null, new String[]{"sh", "-c", "gzip -c /sdcard/window_dump.xml | base64 -w 0"}, null, null);
+            Process p = (Process) m.invoke(null, new String[]{"sh", "-c", "gzip -c /sdcard/window_dump.xml | base64 | tr -d '\\n'"}, null, null);
             String b64 = new String(p.getInputStream().readAllBytes()).trim();
             p.destroy();
             StringBuilder sb = new StringBuilder(b64.length());
