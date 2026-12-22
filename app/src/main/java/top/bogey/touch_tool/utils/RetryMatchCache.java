@@ -38,10 +38,6 @@ public class RetryMatchCache {
     private static final int CELL_COUNT_LIMIT = 20;
     private static final int MAX_REUSE = 100;
     private static final long MAX_REUSE_MS = 10_000;
-    /// 复用自检间隔：连续复用每 N 次强制失效一轮（真扫校验缓存认知）。
-    /// 主要为帧统计预筛服务——预筛否决轮写缓存后，画面不变时后续轮全走缓存，
-    /// 若无此自检，预筛万一是确定性误判（目标在场被否决）会被缓存锁死到 10s 超时
-    private static final int REUSE_VERIFY_EVERY = 8;
 
     /** 探测结果：hit=false 时 result 为 null（复用上轮未中） */
     public static class Outcome {
@@ -64,8 +60,6 @@ public class RetryMatchCache {
     private String cacheKey;
     private int cacheSim = -1, cacheStrategy = -1;
     private boolean miss = true;
-    /// 该未中结论来自预筛否决（结论可靠性低于真扫，需复用自检）
-    private boolean vetoConclusion;
     private int[] hitRect;
     private double hitValue;
     private boolean reusable;
@@ -74,26 +68,21 @@ public class RetryMatchCache {
 
     /**
      * 探测：双指纹与上轮一致且结论有资格时返回可复用结论；null 表示需正常识别。
-     * frameGrid 为调用方采样好的全帧灰度网格（与帧统计预筛共用一次采样），null 则不复用。
      */
-    public Outcome probe(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi) {
-        if (frame == null || frameGrid == null || !reusable) return null;
+    public Outcome probe(Bitmap frame, String learnKey, int sim, int strategy, Rect hotRoi) {
+        if (frame == null || frame.getConfig() == null || !reusable) return null;
         if (reuseCount >= MAX_REUSE) { reusable = false; return null; }
         if (firstReuseMs > 0 && System.currentTimeMillis() - firstReuseMs > MAX_REUSE_MS) {
             reusable = false;
             return null;
         }
-        // 复用自检：仅预筛否决的结论需要——每连续复用 N 次强制失效一轮走真扫，
-        // 校验否决是否成立；正常识别的结论画面指纹已足够，不做无谓真扫
-        if (vetoConclusion && reuseCount > 0 && reuseCount % REUSE_VERIFY_EVERY == 0) {
-            reusable = false;
-            return null;
-        }
+
         if (frame.getWidth() != frameW || frame.getHeight() != frameH
                 || sim != cacheSim || strategy != cacheStrategy
                 || !equalsStr(learnKey, cacheKey)) return null;
 
-        if (!similar(frameGrid, fullGrid)) return null;
+        byte[] g = sampleGrid(frame, null, FULL_GRID, FULL_GRID);
+        if (g == null || !similar(g, fullGrid)) return null;
 
         // ROI 双指纹：本轮热点区与上轮不一致（学习器热度变化）或区域内容变了都判失效
         if (hotRoi != null && !hotRoi.isEmpty()) {
@@ -116,20 +105,15 @@ public class RetryMatchCache {
      * 提交：一轮完整执行结束后写入本轮结论（hit=false 即上轮未中）。
      * 调用方须保证本轮真的跑完了：被中断、被保险丝限流打断的轮次不要提交；
      * 0 分「命中」（引擎失败返回的全屏占位）在内部拦截，同样不写。
-     * frameGrid 为调用方采样好的全帧灰度网格，null 则不写缓存。
      */
-    public void commit(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
+    public void commit(Bitmap frame, String learnKey, int sim, int strategy, Rect hotRoi,
                        boolean hit, MatchResult result) {
-        commit(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, false);
-    }
-
-    /** fromVeto=true 表示未中结论来自预筛否决（启用复用自检） */
-    public void commit(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
-                       boolean hit, MatchResult result, boolean fromVeto) {
         reusable = false;
-        if (frame == null || frameGrid == null) return;
+        if (frame == null || frame.getConfig() == null) return;
         if (hit && (result == null || result.value <= 0 || result.area == null || result.area.isEmpty())) return;
 
+        byte[] g = sampleGrid(frame, null, FULL_GRID, FULL_GRID);
+        if (g == null) return;
         byte[] rg = null;
         int rl = 0, rt = 0, rr = 0, rb = 0;
         if (hotRoi != null && !hotRoi.isEmpty()) {
@@ -139,7 +123,7 @@ public class RetryMatchCache {
             }
         }
 
-        fullGrid = frameGrid;
+        fullGrid = g;
         roiGrid = rg;
         roiLeft = rl; roiTop = rt; roiRight = rr; roiBottom = rb;
         frameW = frame.getWidth();
@@ -148,7 +132,6 @@ public class RetryMatchCache {
         cacheSim = sim;
         cacheStrategy = strategy;
         miss = !hit;
-        vetoConclusion = !hit && fromVeto;
         hitRect = hit ? new int[]{result.area.left, result.area.top, result.area.right, result.area.bottom} : null;
         hitValue = hit ? result.value : 0;
         reuseCount = 0;
@@ -158,9 +141,8 @@ public class RetryMatchCache {
 
     /**
      * 灰度网格采样：Canvas 把源区域降采样到 gw x gh，逐像素转灰度。
-     * 用最近邻采样（不做双线性平滑）：保留原始像素极值——小目标（图标）在
-     * 降采样网格上仍保有真实亮度，帧统计预筛的粗尺度 NCC 才有信号；
-     * 对指纹 MAD 而言点采样只会更敏感（画面变化更不容易漏判），方向安全。
+     * 用最近邻采样（不做双线性平滑）：对指纹 MAD 而言点采样比双线性更敏感
+     * （画面变化更不容易漏判），方向安全。
      * 失败返回 null（按「变了」处理）。
      */
     public static byte[] sampleGrid(Bitmap frame, Rect roi, int gw, int gh) {

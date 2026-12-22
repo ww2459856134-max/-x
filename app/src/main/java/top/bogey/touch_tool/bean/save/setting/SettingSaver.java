@@ -109,11 +109,6 @@ public class SettingSaver {
     /// 等待重试场景识别段 ~0ms。只有完整执行完的轮次才写缓存（限流/中断/0分异常命中不写），
     /// learnKey/相似度/策略/帧尺寸变化即失效，连续复用≤100次且≤10s。关掉用于 A/B 对比缓存贡献
     public final static SettingSave<Boolean> IMAGE_RETRY_CACHE = new SettingSave<>("IMAGE_RETRY_CACHE", true);
-    /// 帧统计预筛：261222 实测对 100~150px 模板判别力为零——目标在场粗相关仅 0.40~0.47，
-    /// 与无目标噪声上限分不开，把在场目标误杀 7 轮（命中延迟 1.4s，净伤害）→ 默认关闭。
-    /// 代码保留待标定（疑点：模板透明边/缩放差异稀释粗相关）。开启后否决轮写缓存、
-    /// 缓存复用每 8 次强制真扫自检，误杀代价被限制为命中延迟而非重复识别开销
-    public final static SettingSave<Boolean> IMAGE_FRAME_PREFILTER = new SettingSave<>("IMAGE_FRAME_PREFILTER", false);
 
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);

@@ -22,7 +22,6 @@ import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleSelect;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskRunnable;import top.bogey.touch_tool.utils.DisplayUtil;
-import top.bogey.touch_tool.utils.FramePrefilter;
 import top.bogey.touch_tool.utils.MatchResult;
 import top.bogey.touch_tool.utils.RecognitionLearner;
 import top.bogey.touch_tool.utils.RetryMatchCache;
@@ -134,15 +133,9 @@ public class FindImage1Action extends FindExecuteAction {
         Rect hotRoi = (strategy != 2 && learnKey != null)
                 ? learner.hotRoi(learnKey, bitmap.getWidth(), bitmap.getHeight()) : null;
 
-        // 全帧灰度网格（点采样）：重试缓存指纹与帧统计预筛共用一次采样，两个开关都关时不花这笔钱
-        byte[] frameGrid = null;
-        if (SettingSaver.IMAGE_RETRY_CACHE.get() || SettingSaver.IMAGE_FRAME_PREFILTER.get()) {
-            frameGrid = RetryMatchCache.sampleGrid(bitmap, null, RetryMatchCache.FULL_GRID, RetryMatchCache.FULL_GRID);
-        }
-
         // 重试轮匹配缓存：全帧 + 热点 ROI 双灰度指纹与上轮一致时，直接复用上轮结论（识别段 ~0ms）
         if (SettingSaver.IMAGE_RETRY_CACHE.get()) {
-            RetryMatchCache.Outcome reused = retryCache.probe(bitmap, frameGrid, learnKey, sim, strategy, hotRoi);
+            RetryMatchCache.Outcome reused = retryCache.probe(bitmap, learnKey, sim, strategy, hotRoi);
             if (reused != null) {
                 if (reused.hit) {
                     appendDiagAttempt(roundPath, "缓存复用命中(复用" + reused.reuseCount + "次," + (int) (reused.result.value * 100) + "分)");
@@ -159,26 +152,6 @@ public class FindImage1Action extends FindExecuteAction {
             }
         }
 
-        // 帧统计预筛：64x64 网格上粗尺度 NCC 全局快扫（~0.6ms），全屏找不到「粗看有点像」
-        // 的区域时直接判未中，跳过热度/动态 ROI 与全图扫描（省 10~200ms）。
-        // 模板 <3 网格宽(≈50px)不参与（小图标信号与噪声分不开）；每 8 轮强制真扫自检；
-        // 仅模板类策略（0/1）参与，特征点策略不适用
-        if (strategy != 2 && SettingSaver.IMAGE_FRAME_PREFILTER.get() && frameGrid != null) {
-            prefilterRounds++;
-            long pt = System.nanoTime();
-            FramePrefilter.Result pf = FramePrefilter.judge(learnKey, template.getImage(), frameGrid,
-                    bitmap.getWidth(), prefilterRounds % FramePrefilter.VERIFY_EVERY == 0);
-            long pcost = Math.max(1, (System.nanoTime() - pt) / 1_000_000);
-            if (pf.veto) {
-                appendDiagAttempt(roundPath, "帧统计预筛未中(" + pcost + "ms,粗相关" + String.format(java.util.Locale.US, "%.2f", pf.maxNcc) + ")");
-                diagRoundTexts.add(roundPath);
-                // 否决结论写缓存（261222 修正：原先不写导致后续每轮重复采样+预筛）。
-                // 误杀防护交给缓存复用自检：否决结论每复用 8 次强制真扫一轮
-                commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, false, null, false, true);
-                return false;
-            }
-        }
-
         // 热度 ROI：历史命中集中的区域先扫（灰度单尺度，快；特征点策略不支持 ROI 快扫）
         if (strategy != 2 && hotRoi != null && !hotRoi.isEmpty()) {
             long t = System.nanoTime();
@@ -187,7 +160,7 @@ public class FindImage1Action extends FindExecuteAction {
             if (quick != null) {
                 appendDiagAttempt(roundPath, "热度ROI命中(" + cost + "ms," + (int) (quick.value * 100) + "分)");
                 applyResult(quick, learnKey, learner, bitmap);
-                commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, true, quick);
+                commitRetryCache(bitmap, learnKey, sim, strategy, hotRoi, true, quick);
                 diagRoundTexts.add(roundPath);
                 return true;
             }
@@ -203,7 +176,7 @@ public class FindImage1Action extends FindExecuteAction {
             if (quick != null) {
                 appendDiagAttempt(roundPath, "动态ROI命中(" + cost + "ms," + (int) (quick.value * 100) + "分)");
                 applyResult(quick, learnKey, learner, bitmap);
-                commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, true, quick);
+                commitRetryCache(bitmap, learnKey, sim, strategy, hotRoi, true, quick);
                 diagRoundTexts.add(roundPath);
                 return true;
             }
@@ -221,7 +194,7 @@ public class FindImage1Action extends FindExecuteAction {
             appendDiagAttempt(roundPath, strategyLabel + (engineDetail != null ? "[" + engineDetail + "]" : "")
                     + "命中(" + cost + "ms," + (int) (matchResult.value * 100) + "分)");
             applyResult(matchResult, learnKey, learner, bitmap);
-            commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, true, matchResult);
+            commitRetryCache(bitmap, learnKey, sim, strategy, hotRoi, true, matchResult);
             diagRoundTexts.add(roundPath);
             return true;
         }
@@ -241,20 +214,20 @@ public class FindImage1Action extends FindExecuteAction {
         // 未中提交有资格门：被保险丝限流打断或线程被中断的轮次 = 没跑完，不写缓存，
         // 否则「假未中」会被锁死，后续每轮都复用导致永远等不到目标
         boolean polluted = (engineDetail != null && engineDetail.contains("限流排队")) || runnable.isCurrentInterrupt();
-        commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, false, null, polluted, false);
+        commitRetryCache(bitmap, learnKey, sim, strategy, hotRoi, false, null, polluted);
         return false;
     }
 
     /** 提交重试轮缓存（总开关在内）；polluted=true 表示本轮未完整执行，拒绝写入 */
-    private void commitRetryCache(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
+    private void commitRetryCache(Bitmap frame, String learnKey, int sim, int strategy, Rect hotRoi,
                                   boolean hit, MatchResult result) {
-        commitRetryCache(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, false, false);
+        commitRetryCache(frame, learnKey, sim, strategy, hotRoi, hit, result, false);
     }
 
-    private void commitRetryCache(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
-                                  boolean hit, MatchResult result, boolean polluted, boolean fromVeto) {
+    private void commitRetryCache(Bitmap frame, String learnKey, int sim, int strategy, Rect hotRoi,
+                                  boolean hit, MatchResult result, boolean polluted) {
         if (!SettingSaver.IMAGE_RETRY_CACHE.get() || polluted) return;
-        retryCache.commit(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, fromVeto);
+        retryCache.commit(frame, learnKey, sim, strategy, hotRoi, hit, result);
     }
 
     /** 诊断路径拼接：段与段之间补箭头 */

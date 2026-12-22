@@ -200,9 +200,6 @@ public class SettingView extends Fragment {
         binding.retryCacheSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_RETRY_CACHE.set(binding.retryCacheSwitch.isChecked()));
         binding.retryCacheSwitch.setChecked(SettingSaver.IMAGE_RETRY_CACHE.get());
 
-        // 帧统计预筛开关：粗尺度快扫不似即跳过全图，关闭用于 A/B 对比预筛贡献
-        binding.framePrefilterSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_FRAME_PREFILTER.set(binding.framePrefilterSwitch.isChecked()));
-        binding.framePrefilterSwitch.setChecked(SettingSaver.IMAGE_FRAME_PREFILTER.get());
 
         // 忽略电量限制
         binding.ignoreBatterySwitch.setOnSwitchClickListener(v -> {

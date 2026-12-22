@@ -118,13 +118,6 @@
                         app:icon="@drawable/icon_refresh"
                         app:title="@string/setting_retry_cache" />
 
-                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
-                        android:id="@+id/framePrefilterSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:description="@string/setting_frame_prefilter_desc"
-                        app:icon="@drawable/icon_search"
-                        app:title="@string/setting_frame_prefilter" />
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
