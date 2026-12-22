@@ -283,7 +283,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         blueprintScene.setOnTileDirtyRect(new BlueprintCanvasView$$ExternalSyntheticLambda5(this));
         blueprintScene.getCommandStack().setOnStackChanged(new BlueprintCanvasView$$ExternalSyntheticLambda6(this));
         pinActionDispatcher.setOnStartInlineEdit(new BlueprintCanvasView$$ExternalSyntheticLambda7(this));
-        pinActionDispatcher.setOnOpenNetAssign(new BlueprintCanvasView$$ExternalSyntheticLambda8(this));
         blueprintGestureMachine.setCallbacks(new AnonymousClass12());
     }
 
@@ -715,18 +714,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         return Unit.INSTANCE;
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final Unit _init_$lambda$18(BlueprintCanvasView blueprintCanvasView, CardNode card, Pin pin, Function0 afterAssign) {
-        Intrinsics.checkNotNullParameter(card, "card");
-        Intrinsics.checkNotNullParameter(pin, "pin");
-        Intrinsics.checkNotNullParameter(afterAssign, "afterAssign");
-        PinNode pinNode = card.pinNodeMap.get(pin.getId());
-        if (pinNode != null) {
-            NetLabelDialog.INSTANCE.showAssignDialog(blueprintCanvasView, blueprintCanvasView.scene, card, pinNode, new BlueprintCanvasView$$ExternalSyntheticLambda26(blueprintCanvasView, afterAssign));
-        }
-        return Unit.INSTANCE;
-    }
-
     static final Unit lambda$18$lambda$17(BlueprintCanvasView blueprintCanvasView, Function0 function0) {
         blueprintCanvasView.invalidate();
         function0.invoke();
@@ -846,39 +833,12 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         public void onPinNetFlagClick(CardNode card, PinNode pinNode) {
             Intrinsics.checkNotNullParameter(card, "card");
             Intrinsics.checkNotNullParameter(pinNode, "pinNode");
-            NetLabelDialog netLabelDialog = NetLabelDialog.INSTANCE;
-            BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
-            netLabelDialog.showNetInspectorSheet(blueprintCanvasView, blueprintCanvasView.getScene(), card, pinNode, BlueprintCanvasView.this.editable, new BlueprintCanvasView$12$$ExternalSyntheticLambda0(BlueprintCanvasView.this), new BlueprintCanvasView$12$$ExternalSyntheticLambda1(BlueprintCanvasView.this));
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public static final Unit onPinNetFlagClick$lambda$2(BlueprintCanvasView blueprintCanvasView, String targetActionId) {
-            Intrinsics.checkNotNullParameter(targetActionId, "targetActionId");
-            blueprintCanvasView.focusCard(targetActionId);
-            return Unit.INSTANCE;
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public static final Unit onPinNetFlagClick$lambda$3(BlueprintCanvasView blueprintCanvasView) {
-            blueprintCanvasView.invalidate();
-            return Unit.INSTANCE;
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
         public void onPinNetAssignRequest(CardNode card, PinNode pinNode) {
             Intrinsics.checkNotNullParameter(card, "card");
             Intrinsics.checkNotNullParameter(pinNode, "pinNode");
-            if (BlueprintCanvasView.this.editable) {
-                NetLabelDialog netLabelDialog = NetLabelDialog.INSTANCE;
-                BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
-                netLabelDialog.showAssignDialog(blueprintCanvasView, blueprintCanvasView.getScene(), card, pinNode, new BlueprintCanvasView$12$$ExternalSyntheticLambda2(BlueprintCanvasView.this));
-            }
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public static final Unit onPinNetAssignRequest$lambda$4(BlueprintCanvasView blueprintCanvasView) {
-            blueprintCanvasView.invalidate();
-            return Unit.INSTANCE;
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
@@ -889,33 +849,16 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             if (currentTask == null) {
                 return;
             }
-            if (!pin.hasDirectLinks() && pin.hasNetName()) {
-                BlueprintCanvasView.this.getScene().activeNetName = pin.getNetName();
-                BlueprintCanvasView.this.invalidate();
-                List<Pin> netPeerPins = currentTask.getNetPeerPins(pin);
-                if (netPeerPins.size() == 1) {
-                    BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
-                    String ownerId = netPeerPins.get(0).getOwnerId();
-                    Intrinsics.checkNotNullExpressionValue(ownerId, "getOwnerId(...)");
-                    blueprintCanvasView.focusCard(ownerId);
+            if (!pin.hasDirectLinks()) {
+                Pin linkedPin = pin.getLinkedPin(currentTask);
+                if (linkedPin == null) {
                     return;
                 }
-                CardNode cardNode = BlueprintCanvasView.this.getScene().nodeMap.get(pin.getOwnerId());
-                PinNode pinNode = (cardNode == null || (map = cardNode.pinNodeMap) == null) ? null : map.get(pin.getId());
-                if (cardNode == null || pinNode == null) {
-                    return;
-                }
-                onPinNetFlagClick(cardNode, pinNode);
-                return;
+                BlueprintCanvasView blueprintCanvasView2 = BlueprintCanvasView.this;
+                String ownerId2 = linkedPin.getOwnerId();
+                Intrinsics.checkNotNullExpressionValue(ownerId2, "getOwnerId(...)");
+                blueprintCanvasView2.focusCard(ownerId2);
             }
-            Pin linkedPin = pin.getLinkedPin(currentTask);
-            if (linkedPin == null) {
-                return;
-            }
-            BlueprintCanvasView blueprintCanvasView2 = BlueprintCanvasView.this;
-            String ownerId2 = linkedPin.getOwnerId();
-            Intrinsics.checkNotNullExpressionValue(ownerId2, "getOwnerId(...)");
-            blueprintCanvasView2.focusCard(ownerId2);
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
@@ -1971,15 +1914,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         }
         CardNode cardNode = blueprintCanvasView.scene.nodeMap.get(pin.getOwnerId());
         PinNode pinNode3 = (cardNode == null || (map2 = cardNode.pinNodeMap) == null || (pinNode2 = map2.get(pin.getId())) == null) ? pinNode : pinNode2;
-        if (cardNode != null) {
-            NetLabelDialog.INSTANCE.showAssignDialog(blueprintCanvasView, blueprintCanvasView.scene, cardNode, pinNode3, new BlueprintCanvasView$$ExternalSyntheticLambda1(blueprintCanvasView));
-        }
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final Unit showActionSelectorForDroppedPin$lambda$34$lambda$33(BlueprintCanvasView blueprintCanvasView) {
-        blueprintCanvasView.invalidate();
-        return Unit.INSTANCE;
     }
 
     /* JADX INFO: Access modifiers changed from: private */

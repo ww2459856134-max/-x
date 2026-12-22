@@ -1538,10 +1538,7 @@ public final class CardLayoutEngine {
             pinNode2.netFlagWorldRect.setEmpty();
             pinNode2.netFlagEllipsized = "";
         }
-        updateNetFlagsForVisibleList(task, node, node.topPins, gridSize);
-        updateNetFlagsForVisibleList(task, node, node.bottomPins, gridSize);
-        updateNetFlagsForVisibleList(task, node, node.leftPins, gridSize);
-        updateNetFlagsForVisibleList(task, node, node.rightPins, gridSize);
+        // 无线连接功能已移除（_65s）：不再计算/显示任何网络旗帜
     }
 
     /* JADX WARN: Code duplicated, block: B:65:0x0108  */
