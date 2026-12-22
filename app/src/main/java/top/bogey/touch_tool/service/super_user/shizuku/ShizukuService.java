@@ -514,6 +514,56 @@ public class ShizukuService extends IShizukuService.Stub {
         procPumps.remove(key);
     }
 
+    /**
+     * 页面控件树（_64）：uiautomator dump 到 /data/local/tmp 再回读。
+     * 注意：uiautomator 不向 stdout 输出 XML（只回一句提示），必须落盘再读；
+     * 动画播放时会报 idle state 失败（文件不生成），等 800ms 重试一次；
+     * Android 12+ 支持隐藏参数 --display（副屏），失败自动退回主屏。
+     */
+    @Override
+    public String dumpWindowHierarchy(int displayId) {
+        String path = "/data/local/tmp/ttx_dump_" + System.currentTimeMillis() + ".xml";
+        String base = "uiautomator dump --compressed";
+        java.util.List<String> cmds = new java.util.ArrayList<>();
+        if (displayId > 0) {
+            cmds.add(base + " --display " + displayId + " " + path);
+            cmds.add(base + " " + path); // ROM 不支持 --display 时退主屏
+        } else {
+            cmds.add(base + " " + path);
+        }
+        try {
+            for (String cmd : cmds) {
+                for (int retry = 0; retry < 2; retry++) {
+                    Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
+                    p.getInputStream().read(); // 排空输出防阻塞
+                    p.waitFor();
+                    java.io.File f = new java.io.File(path);
+                    if (f.exists() && f.length() > 0) {
+                        byte[] buf = new byte[(int) f.length()];
+                        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                            int off = 0;
+                            while (off < buf.length) {
+                                int n = in.read(buf, off, buf.length - off);
+                                if (n < 0) break;
+                                off += n;
+                            }
+                        }
+                        f.delete();
+                        // uiautomator 的 XML 可能是 UTF-8 或 UTF-16LE，按 BOM 判断
+                        if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
+                            return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
+                        }
+                        return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                    if (retry == 0) Thread.sleep(800L); // 等动画落定（idle state 错误）
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "dumpWindowHierarchy: " + t);
+        }
+        return null;
+    }
+
     /** DisplayControl 类缓存。Android 14+ 该类在 services.jar 里（不在启动类路径），须专用 ClassLoader 加载（scrcpy 同款）。 */
     private static volatile Class<?> displayControlClass;
     /** DisplayControl 上实际可用的建屏方法名（createDisplay / createVirtualDisplay）。 */

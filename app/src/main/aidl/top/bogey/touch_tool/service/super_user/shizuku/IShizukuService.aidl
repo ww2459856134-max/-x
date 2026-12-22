@@ -33,4 +33,6 @@ interface IShizukuService {
     // 按键名隔离的子进程流：screenrecord（帧流）与 screencap（截屏）互不顶杀
     android.os.ParcelFileDescriptor startProcessStream2(in String[] cmd, String key) = 24;
     void stopProcessStream2(String key) = 25;
+    // 页面控件树（uiautomator dump，_64）：返回 XML 文本，displayId<=0 用主屏；失败返回 null
+    String dumpWindowHierarchy(int displayId) = 26;
 }

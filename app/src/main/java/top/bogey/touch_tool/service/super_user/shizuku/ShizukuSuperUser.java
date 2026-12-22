@@ -48,7 +48,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      */
-    public static final int USER_SERVICE_VERSION = 7;
+    public static final int USER_SERVICE_VERSION = 8;
 
     @Keep
     public ShizukuSuperUser() {
@@ -247,7 +247,18 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
-    @Override
+    /** 页面控件树（_64）：uiautomator dump XML 文本，displayId<=0 主屏；失败/未连接返回 null。 */
+    public String dumpWindowHierarchy(int displayId) {
+        IShizukuService svc = shizukuService;
+        if (svc == null) return null;
+        try {
+            return svc.dumpWindowHierarchy(displayId);
+        } catch (Throwable t) {
+            top.bogey.touch_tool.utils.AppLog.e(t);
+            return null;
+        }
+    }
+
     public CmdResult runCommand(String cmd) {
         IShizukuService svc = shizukuService;
         if (svc != null) {

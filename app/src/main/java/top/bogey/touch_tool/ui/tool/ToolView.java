@@ -38,6 +38,7 @@ public class ToolView extends Fragment {
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
     public static final String TOOL_IMAGE_RECOGNITION = "image_recognition";
     public static final String TOOL_MEMORY_DIAG = "memory_diag";
+    public static final String TOOL_UI_DUMP = "ui_dump";
 
     @Nullable
     @Override
@@ -55,6 +56,7 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
         items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
         items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
+        items.add(new ToolItem(TOOL_UI_DUMP, R.drawable.icon_widgets, R.string.ui_dump_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
@@ -92,6 +94,7 @@ public class ToolView extends Fragment {
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
             case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
             case TOOL_MEMORY_DIAG -> showMemoryDiagDialog(context);
+            case TOOL_UI_DUMP -> showUiDumpDialog(context);
         }
     }
 
@@ -138,6 +141,52 @@ public class ToolView extends Fragment {
                 .setView(scroll)
                 .setPositiveButton("完成", null)
                 .show();
+    }
+
+    /** 页面控件树（_64）：Shizuku uiautomator dump 当前页面控件列表，点条目复制坐标。 */
+    private static void showUiDumpDialog(android.content.Context context) {
+        android.widget.Toast.makeText(context, "正在读取页面控件…", android.widget.Toast.LENGTH_SHORT).show();
+        top.bogey.touch_tool.utils.ThreadUtil.execute(() -> {
+            top.bogey.touch_tool.service.super_user.ISuperUser su = top.bogey.touch_tool.service.super_user.SuperUser.getInstance();
+            String xml = null;
+            if (su instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser shizuku) {
+                xml = shizuku.dumpWindowHierarchy(0);
+            }
+            String xmlFinal = xml;
+            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+            handler.post(() -> {
+                java.util.List<top.bogey.touch_tool.utils.UiHierarchy.Node> nodes = top.bogey.touch_tool.utils.UiHierarchy.parse(xmlFinal);
+                StringBuilder sb = new StringBuilder();
+                if (nodes.isEmpty()) {
+                    sb.append("❌ 读取失败：Shizuku 未连接，或当前页面动画未落定/被系统限制。\n（可稍后重试，或先把目标页面切到前台）");
+                } else {
+                    sb.append("共 ").append(nodes.size()).append(" 个控件（点条目复制，可粘贴进识图/点击卡）：\n\n");
+                    for (top.bogey.touch_tool.utils.UiHierarchy.Node n : nodes) {
+                        sb.append(n.summary()).append('\n');
+                    }
+                }
+                String content = sb.toString();
+
+                android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+                android.widget.TextView body = new android.widget.TextView(context);
+                body.setTextSize(13);
+                body.setTypeface(android.graphics.Typeface.MONOSPACE);
+                body.setText(content);
+                body.setTextIsSelectable(true);
+                scroll.addView(body);
+
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                        .setTitle("页面控件树")
+                        .setView(scroll)
+                        .setPositiveButton("复制全部", (d, w) -> {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) context.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("控件树", content));
+                            android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("完成", null)
+                        .show();
+            });
+        });
     }
 
     /** 内存诊断：实时展示进程内存与各识别缓存占用，定位「跑多了变卡」是 CPU 满载还是内存高 */
