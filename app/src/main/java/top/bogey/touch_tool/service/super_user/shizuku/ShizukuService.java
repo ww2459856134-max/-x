@@ -594,7 +594,11 @@ public class ShizukuService extends IShizukuService.Stub {
      */
     @Override
     public String dumpWindowHierarchy(int displayId) {
-        if (commandShellSession == null) {
+        // 局部快照（_64v）：dump 执行中途 commandShellSession 可能被并发置空（force unbind
+        // 触发销毁），裸读字段会 NPE。捕获局部引用后全程用它——即使字段被清、流被关，
+        // runCommand 也只会返回安全失败值，不会再抛 NPE
+        top.bogey.touch_tool.service.super_user.shell.CommandShellSession session = commandShellSession;
+        if (session == null) {
             dumpDiag = "shell 会话未建立";
             return null;
         }
@@ -603,30 +607,29 @@ public class ShizukuService extends IShizukuService.Stub {
         try {
             String dispArg = displayId > 0 ? " --display " + displayId : "";
             // 方案①：cmd accessibility（binder 通道，服务进程安全）
-            commandShellSession.runCommand("rm -f " + path + " /sdcard/window_dump.xml");
-            CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1");
+            session.runCommand("rm -f " + path + " /sdcard/window_dump.xml");
+            CmdResult r1 = session.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1");
             bootLog("dump① cmd accessibility(退出码" + r1.getResult() + "): " + truncate(r1.getOutput(), 400));
             // 方案②：uiautomator（实测会忽略传入路径固定写 /sdcard/window_dump.xml）。
             // _64q：uiautomator 退出时会连带杀死服务进程——把「dump+读取」合并进同一条
-            // sh 命令链（setsid 脱离进程组 + uiautomator 退出后立即 gzip|base64 读文件），
-            // 抢在进程被杀之前把数据送回 stdout
+            // sh 命令链，抢在进程被杀之前把数据送回 stdout
             CmdResult r2 = null;
-            if (!fileReady(path)) {
+            if (!fileReady(session, path)) {
                 bootLog("dump① 文件未生成 → uiautomator 合并链（dump 完成后立刻原地读取）");
                 // base64 用 tr -d '\n' 兼容（-w 0 部分设备不支持）；不用 setsid（部分设备缺失会整链失效）
                 String readChain = "if [ -s /sdcard/window_dump.xml ]; then gzip -c /sdcard/window_dump.xml | base64 | tr -d '\\n'; else echo TTX_NODUMP; fi";
                 String chain = "uiautomator dump --compressed" + dispArg + " > /data/local/tmp/uia.log 2>&1; "
                         + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log";
-                r2 = commandShellSession.runCommand(chain);
+                r2 = session.runCommand(chain);
                 bootLog("dump② 合并链输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
                 if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
                     Thread.sleep(800L);
-                    r2 = commandShellSession.runCommand(chain);
+                    r2 = session.runCommand(chain);
                     bootLog("dump② 重试输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50));
                 }
             }
             // 本次会话内原子定位：候选路径按优先级探测，避免跨命令状态漂移
-            String found = locateFile(path);
+            String found = locateFile(session, path);
             bootLog("dump 定位产物: " + found);
             if (found == null) {
                 dumpDiag = "dump 后未找到产物文件。\ncmd accessibility 输出: " + (r1.getOutput() == null ? "" : r1.getOutput().trim())
@@ -634,8 +637,8 @@ public class ShizukuService extends IShizukuService.Stub {
                 return null;
             }
             // 原子读取：文件存在性与读取在同一条命令内完成，杜绝状态漂移
-            CmdResult b64 = commandShellSession.runCommand("if [ -s " + found + " ]; then gzip -c " + found + " | base64; else echo TTX_NOFILE; fi");
-            commandShellSession.runCommand("rm -f " + found);
+            CmdResult b64 = session.runCommand("if [ -s " + found + " ]; then gzip -c " + found + " | base64; else echo TTX_NOFILE; fi");
+            session.runCommand("rm -f " + found);
             if (b64.getOutput() == null || b64.getOutput().isEmpty() || b64.getOutput().contains("TTX_NOFILE")) {
                 dumpDiag = "读取瞬间文件已消失: " + found + "\n" + (b64.getOutput() == null ? "" : b64.getOutput().trim());
                 return null;
@@ -699,8 +702,8 @@ public class ShizukuService extends IShizukuService.Stub {
     }
 
     /** dump 产物探测：优先指定路径，其次 uiautomator 的默认落点 /sdcard/window_dump.xml。 */
-    private String locateFile(String path) {
-        CmdResult ls = commandShellSession.runCommand(
+    private String locateFile(top.bogey.touch_tool.service.super_user.shell.CommandShellSession session, String path) {
+        CmdResult ls = session.runCommand(
                 "for f in " + path + " /sdcard/window_dump.xml; do [ -s \"$f\" ] && echo \"$f\"; done");
         if (ls.getOutput() == null) return null;
         for (String line : ls.getOutput().split("\n")) {
@@ -710,8 +713,8 @@ public class ShizukuService extends IShizukuService.Stub {
         return null;
     }
 
-    private boolean fileReady(String path) {
-        CmdResult c = commandShellSession.runCommand("[ -s " + path + " ] && echo Y");
+    private boolean fileReady(top.bogey.touch_tool.service.super_user.shell.CommandShellSession session, String path) {
+        CmdResult c = session.runCommand("[ -s " + path + " ] && echo Y");
         return c.getResult() && c.getOutput() != null && c.getOutput().contains("Y");
     }
 
