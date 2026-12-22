@@ -654,8 +654,13 @@ public class ShizukuService extends IShizukuService.Stub {
             String found = locateFile(session, path);
             bootLog("dump 定位产物: " + found);
             if (found == null) {
-                dumpDiag = "dump 后未找到产物文件。\ncmd accessibility 输出: " + (r1.getOutput() == null ? "" : r1.getOutput().trim())
-                        + (r2 != null ? "\nuiautomator 输出: " + r2.getOutput().trim() : "");
+                // 诊断：二次探测失败的现场——直接 ls 两个候选路径 + /sdcard 可见性 + 会话探活
+                CmdResult diag1 = session.runCommand("ls -la " + path + " /sdcard/window_dump.xml 2>&1; echo ---; ls /sdcard 2>&1 | head -5; echo ---; id; echo ---; echo PROBE_OK");
+                bootLog("dump 定位失败诊断: " + truncate(diag1.getOutput(), 300) + " | 探活: " + diag1.getResult());
+                dumpDiag = "dump 后未找到产物文件。\n[诊断] 二次探测输出:\n" + (diag1.getOutput() == null ? "(空)" : diag1.getOutput().trim())
+                        + "\n[诊断] 会话探活: " + diag1.getResult()
+                        + "\ncmd accessibility 输出: " + (r1.getOutput() == null ? "" : r1.getOutput().trim())
+                        + (r2 != null ? "\nuiautomator 输出: " + truncate(r2.getOutput(), 200) : "");
                 return null;
             }
             // 原子读取：文件存在性与读取在同一条命令内完成，杜绝状态漂移
