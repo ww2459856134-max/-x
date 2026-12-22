@@ -211,14 +211,18 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
             Log log = logInfo.getLogObject();
             if (log instanceof DateTimeLog) continue;
 
-            long end = logInfo.getTime() + 800;
-            for (int j = i + 1; j < logs.size(); j++) {
-                if (logs.get(j) != null) {
-                    end = logs.get(j).getTime();
-                    break;
+            // 优先用真实记录的结束时间（_66e），旧日志没有则退回「下一条日志时间」推导
+            long end = logInfo.getEndTime();
+            if (end <= 0) {
+                end = logInfo.getTime() + 800;
+                for (int j = i + 1; j < logs.size(); j++) {
+                    if (logs.get(j) != null) {
+                        end = logs.get(j).getTime();
+                        break;
+                    }
                 }
+                if (end <= logInfo.getTime()) end = logInfo.getTime() + 100;
             }
-            if (end <= logInfo.getTime()) end = logInfo.getTime() + 100;
 
             LogTimelineView.Entry entry = new LogTimelineView.Entry();
             entry.start = logInfo.getTime();

@@ -428,6 +428,8 @@ public class TaskRunnable implements Runnable {
                     }
                     LogInfo info = logStack.pop();
                     info.syncLog(logInfo.getLogObject());
+                    // 动作结束时补记结束时间（_66e），时间线视图用真实起止画色块
+                    info.setEndTime(System.currentTimeMillis());
                     addLogLocked(info);
                 }
                 case 0 -> addLogLocked(logInfo);
@@ -471,9 +473,26 @@ public class TaskRunnable implements Runnable {
         cacheLogList.add(logInfo);
     }
 
+    /** 计算型动作日志的起始时间：getPinValue 在 calculate 前设置，addDebugLog(0) 时使用（_66e） */
+    private long calcDebugStartTime = 0;
+
+    public void markCalcDebugStart(long time) {
+        calcDebugStartTime = time;
+    }
+
     public void addDebugLog(Action action, int stackOption) {
         if (action instanceof InnerStartAction) return;
-        if (debug) addLog(new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0)), stackOption);
+        if (debug) {
+            LogInfo logInfo = new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0));
+            // 计算型动作（stackOption=0）：日志原在算完后才创建，开始时间取 calculate 前记录的值，
+            // 结束时间取当前时间——否则识别耗时会被错误地算到上一条日志头上
+            if (stackOption == 0 && calcDebugStartTime > 0) {
+                logInfo.setTime(calcDebugStartTime);
+                logInfo.setEndTime(System.currentTimeMillis());
+                calcDebugStartTime = 0;
+            }
+            addLog(logInfo, stackOption);
+        }
     }
 
     /** 返回快照：调用方（并行分支汇总）会遍历，直接给内部 list 会触发并发修改异常 */

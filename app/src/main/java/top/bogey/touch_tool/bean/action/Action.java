@@ -413,6 +413,8 @@ public abstract class Action extends Identity implements PinListener {
             // 先打运行中标记（角标实时蓝点），算完记成功/失败+耗时（叶子语义 own=总耗时）
             String taskId = runnable.getStartTask().getId();
             long calcStartTime = System.currentTimeMillis();
+            // 计算型动作日志（_66e）：把真实开始时间传给日志系统，避免耗时张冠李戴
+            runnable.markCalcDebugStart(calcStartTime);
             RunResultSaver.getInstance().markRunning(this, taskId);
             try {
                 calculate(runnable, pin);

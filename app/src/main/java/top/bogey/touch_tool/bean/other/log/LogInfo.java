@@ -25,7 +25,10 @@ public class LogInfo implements ILazyTreeNodeData {
     @SerializedName("uid")
     private String uid;
     @SerializedName("time")
-    private final long time;
+    private long time;
+    // 结束时间（_66e）：执行型动作在弹出日志栈时记录，计算型动作在记录时补齐；0 表示未知
+    @SerializedName("endTime")
+    private long endTime;
     @SerializedName("log")
     private final Log log;
     @SerializedName("children")
@@ -41,6 +44,7 @@ public class LogInfo implements ILazyTreeNodeData {
     public LogInfo(JsonObject jsonObject) {
         uid = GsonUtil.getAsString(jsonObject, "uid", "");
         time = GsonUtil.getAsLong(jsonObject, "time", 0);
+        endTime = GsonUtil.getAsLong(jsonObject, "endTime", 0);
         log = GsonUtil.getAsObject(jsonObject, "log", Log.class, new NormalLog(""));
         children.addAll(GsonUtil.getAsObject(jsonObject, "children", TypeToken.getParameterized(ArrayList.class, String.class).getType(), new ArrayList<>()));
     }
@@ -61,6 +65,18 @@ public class LogInfo implements ILazyTreeNodeData {
 
     public long getTime() {
         return time;
+    }
+
+    public void setTime(long time) {
+        this.time = time;
+    }
+
+    public long getEndTime() {
+        return endTime;
+    }
+
+    public void setEndTime(long endTime) {
+        if (endTime > this.time) this.endTime = endTime;
     }
 
     public String getTime(Context context) {
