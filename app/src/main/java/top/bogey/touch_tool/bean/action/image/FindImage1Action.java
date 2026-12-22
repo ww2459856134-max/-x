@@ -172,8 +172,9 @@ public class FindImage1Action extends FindExecuteAction {
             if (pf.veto) {
                 appendDiagAttempt(roundPath, "帧统计预筛未中(" + pcost + "ms,粗相关" + String.format(java.util.Locale.US, "%.2f", pf.maxNcc) + ")");
                 diagRoundTexts.add(roundPath);
-                // 预筛否决的未中不写重试缓存：否则画面不变时后续轮全被缓存接管，
-                // 8 轮自检永远到不了，预筛万一是确定性误判会被缓存锁死
+                // 否决结论写缓存（261222 修正：原先不写导致后续每轮重复采样+预筛）。
+                // 误杀防护交给缓存复用自检：否决结论每复用 8 次强制真扫一轮
+                commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, false, null, false, true);
                 return false;
             }
         }
@@ -240,20 +241,20 @@ public class FindImage1Action extends FindExecuteAction {
         // 未中提交有资格门：被保险丝限流打断或线程被中断的轮次 = 没跑完，不写缓存，
         // 否则「假未中」会被锁死，后续每轮都复用导致永远等不到目标
         boolean polluted = (engineDetail != null && engineDetail.contains("限流排队")) || runnable.isCurrentInterrupt();
-        commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, false, null, polluted);
+        commitRetryCache(bitmap, frameGrid, learnKey, sim, strategy, hotRoi, false, null, polluted, false);
         return false;
     }
 
     /** 提交重试轮缓存（总开关在内）；polluted=true 表示本轮未完整执行，拒绝写入 */
     private void commitRetryCache(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
                                   boolean hit, MatchResult result) {
-        commitRetryCache(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, false);
+        commitRetryCache(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, false, false);
     }
 
     private void commitRetryCache(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
-                                  boolean hit, MatchResult result, boolean polluted) {
+                                  boolean hit, MatchResult result, boolean polluted, boolean fromVeto) {
         if (!SettingSaver.IMAGE_RETRY_CACHE.get() || polluted) return;
-        retryCache.commit(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result);
+        retryCache.commit(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, fromVeto);
     }
 
     /** 诊断路径拼接：段与段之间补箭头 */

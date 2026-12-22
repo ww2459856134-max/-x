@@ -38,6 +38,10 @@ public class RetryMatchCache {
     private static final int CELL_COUNT_LIMIT = 20;
     private static final int MAX_REUSE = 100;
     private static final long MAX_REUSE_MS = 10_000;
+    /// 复用自检间隔：连续复用每 N 次强制失效一轮（真扫校验缓存认知）。
+    /// 主要为帧统计预筛服务——预筛否决轮写缓存后，画面不变时后续轮全走缓存，
+    /// 若无此自检，预筛万一是确定性误判（目标在场被否决）会被缓存锁死到 10s 超时
+    private static final int REUSE_VERIFY_EVERY = 8;
 
     /** 探测结果：hit=false 时 result 为 null（复用上轮未中） */
     public static class Outcome {
@@ -60,6 +64,8 @@ public class RetryMatchCache {
     private String cacheKey;
     private int cacheSim = -1, cacheStrategy = -1;
     private boolean miss = true;
+    /// 该未中结论来自预筛否决（结论可靠性低于真扫，需复用自检）
+    private boolean vetoConclusion;
     private int[] hitRect;
     private double hitValue;
     private boolean reusable;
@@ -74,6 +80,12 @@ public class RetryMatchCache {
         if (frame == null || frameGrid == null || !reusable) return null;
         if (reuseCount >= MAX_REUSE) { reusable = false; return null; }
         if (firstReuseMs > 0 && System.currentTimeMillis() - firstReuseMs > MAX_REUSE_MS) {
+            reusable = false;
+            return null;
+        }
+        // 复用自检：仅预筛否决的结论需要——每连续复用 N 次强制失效一轮走真扫，
+        // 校验否决是否成立；正常识别的结论画面指纹已足够，不做无谓真扫
+        if (vetoConclusion && reuseCount > 0 && reuseCount % REUSE_VERIFY_EVERY == 0) {
             reusable = false;
             return null;
         }
@@ -108,6 +120,12 @@ public class RetryMatchCache {
      */
     public void commit(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
                        boolean hit, MatchResult result) {
+        commit(frame, frameGrid, learnKey, sim, strategy, hotRoi, hit, result, false);
+    }
+
+    /** fromVeto=true 表示未中结论来自预筛否决（启用复用自检） */
+    public void commit(Bitmap frame, byte[] frameGrid, String learnKey, int sim, int strategy, Rect hotRoi,
+                       boolean hit, MatchResult result, boolean fromVeto) {
         reusable = false;
         if (frame == null || frameGrid == null) return;
         if (hit && (result == null || result.value <= 0 || result.area == null || result.area.isEmpty())) return;
@@ -130,6 +148,7 @@ public class RetryMatchCache {
         cacheSim = sim;
         cacheStrategy = strategy;
         miss = !hit;
+        vetoConclusion = !hit && fromVeto;
         hitRect = hit ? new int[]{result.area.left, result.area.top, result.area.right, result.area.bottom} : null;
         hitValue = hit ? result.value : 0;
         reuseCount = 0;
