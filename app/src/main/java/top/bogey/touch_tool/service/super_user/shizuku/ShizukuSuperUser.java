@@ -250,22 +250,43 @@ public class ShizukuSuperUser implements ISuperUser {
     /** 最近一次 dump 失败的诊断串（未连接/服务端 shell 输出/异常）。 */
     public String lastDumpDiag = "";
 
-    /** 页面控件树（_64）：uiautomator dump XML 文本，displayId<=0 主屏；失败/未连接返回 null。 */
+    /** 页面控件树（_64）：uiautomator dump XML 文本，displayId<=0 主屏；失败/未连接返回 null。
+     *  升级重装后旧服务进程被强杀/新连接握手未完时首调常报 DeadObjectException：
+     *  自动重连重试最多 3 次（0.6s/1.5s/3s 退避），期间 pingBinder 区分 Shizuku 本体失活。 */
     public String dumpWindowHierarchy(int displayId) {
-        IShizukuService svc = shizukuService;
-        if (svc == null) {
-            lastDumpDiag = "Shizuku 用户服务未连接（检查 Shizuku 是否活跃/已授权）";
-            return null;
+        long[] waits = {600L, 1500L, 3000L};
+        for (int attempt = 0; attempt <= waits.length; attempt++) {
+            IShizukuService svc = shizukuService;
+            if (svc == null) {
+                lastDumpDiag = "Shizuku 用户服务未连接，正在重连…（第 " + (attempt + 1) + " 次）";
+                bindShizukuService();
+            } else {
+                try {
+                    String xml = svc.dumpWindowHierarchy(displayId);
+                    lastDumpDiag = xml != null ? "" : svc.getDumpDiag();
+                    return xml;
+                } catch (android.os.DeadObjectException e) {
+                    lastDumpDiag = "Shizuku 用户服务进程失活（DeadObject），正在重连…（第 " + (attempt + 1) + " 次）";
+                    bindShizukuService();
+                } catch (Throwable t) {
+                    lastDumpDiag = "binder 调用异常: " + t;
+                    top.bogey.touch_tool.utils.AppLog.e(t);
+                    return null;
+                }
+            }
+            if (attempt < waits.length) {
+                try {
+                    Thread.sleep(waits[attempt]);
+                } catch (InterruptedException ignored) {
+                    return null;
+                }
+                if (!rikka.shizuku.Shizuku.pingBinder()) {
+                    lastDumpDiag = "Shizuku 本体未运行（pingBinder 失败）：请打开 Shizuku App 确认服务状态";
+                    return null;
+                }
+            }
         }
-        try {
-            String xml = svc.dumpWindowHierarchy(displayId);
-            lastDumpDiag = xml != null ? "" : svc.getDumpDiag();
-            return xml;
-        } catch (Throwable t) {
-            lastDumpDiag = "binder 调用异常: " + t;
-            top.bogey.touch_tool.utils.AppLog.e(t);
-            return null;
-        }
+        return null;
     }
 
     public CmdResult runCommand(String cmd) {
