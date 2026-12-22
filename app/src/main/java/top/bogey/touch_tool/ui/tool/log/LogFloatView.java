@@ -15,6 +15,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.ListPopupWindow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -200,61 +201,76 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
     }
 
     /**
-     * 构建时间线数据：链式推进（_66h）——从 0ms 开始，每个动作接在上一个动作结束的位置，
-     * 形成连续的执行序列（0ms→1ms→2ms→…），耗时用真实值（最小 1ms）。
-     * 父流程动作（如顺序执行）只占 1ms 启动开销，长条延伸到最后一个子动作结束。
+     * 构建时间线数据：链式推进（_66i）——从 0ms 开始，每个动作接在上一个结束的位置，
+     * 形成连续的执行序列。耗时三级解析：真实 endTime → 下一条日志墙钟差值 → 最小 1ms，
+     * 保证任何一步都不会显示 0 耗时。父流程动作长条延伸到最后一个子动作结束。
      */
     private List<LogTimelineView.Entry> buildTimelineEntries() {
+        List<Object[]> flat = new ArrayList<>(); // [LogInfo, depth]
+        flattenLogs(adapter.getRootNodes(), 0, flat);
+
         List<LogTimelineView.Entry> entries = new ArrayList<>();
-        collectTimelineEntries(adapter.getRootNodes(), 0, 0L, entries);
+        ArrayDeque<LogTimelineView.Entry> parents = new ArrayDeque<>();
+        long cursor = 0;
+        for (int i = 0; i < flat.size(); i++) {
+            LogInfo logInfo = (LogInfo) flat.get(i)[0];
+            int depth = (Integer) flat.get(i)[1];
+            Log log = logInfo.getLogObject();
+
+            // 当前节点回到本层或更上层：说明栈里更深的父动作子树已结束，回填其结束时刻
+            while (!parents.isEmpty() && parents.peek().depth >= depth) {
+                LogTimelineView.Entry p = parents.pop();
+                if (cursor > p.end) p.end = cursor;
+            }
+
+            LogTimelineView.Entry entry = new LogTimelineView.Entry();
+            entry.start = cursor;
+            entry.depth = depth;
+            entry.end = cursor + Math.max(resolveDuration(logInfo, i, flat), 1);
+            cursor = entry.end;
+
+            if (log instanceof ActionLog actionLog) {
+                entry.name = actionLog.getLog();
+                entry.color = classifyColor(actionLog);
+            } else {
+                entry.name = log.getLog();
+                entry.fail = entry.name.contains("失败") || entry.name.contains("异常")
+                        || entry.name.contains("Exception") || entry.name.contains("错误");
+                entry.color = entry.fail
+                        ? ContextCompat.getColor(getContext(), R.color.timeline_fail)
+                        : ContextCompat.getColor(getContext(), R.color.timeline_flow);
+            }
+            entries.add(entry);
+            parents.push(entry);
+        }
+        // 回填剩余顶层父动作的结束时刻
+        while (!parents.isEmpty()) {
+            LogTimelineView.Entry p = parents.pop();
+            if (cursor > p.end) p.end = cursor;
+        }
         return entries;
     }
 
-    /** @return 该层节点全部执行完后的时间（ms，链式游标） */
-    private long collectTimelineEntries(List<TreeNode> nodes, int depth, long cursor, List<LogTimelineView.Entry> entries) {
+    /** 按执行顺序（DFS）展开日志树，跳过无数据和时间戳类型 */
+    private void flattenLogs(List<TreeNode> nodes, int depth, List<Object[]> out) {
         for (TreeNode treeNode : nodes) {
             LogInfo logInfo = (LogInfo) treeNode.getData();
-            boolean hasChildren = !treeNode.getChildren().isEmpty();
-            LogTimelineView.Entry entry = null;
-            long entryCursor = cursor;
-            if (logInfo != null) {
-                Log log = logInfo.getLogObject();
-                if (!(log instanceof DateTimeLog)) {
-                    entry = new LogTimelineView.Entry();
-                    entry.start = cursor;
-                    entry.depth = depth;
-                    entry.source = logInfo;
-
-                    long self = logInfo.getEndTime() - logInfo.getTime();
-                    if (hasChildren) {
-                        // 父流程动作的真实耗时包含全部子动作，只计 1ms 启动开销，end 由子树回填
-                        self = 1;
-                    } else {
-                        // 叶子动作：用真实耗时，无效或过小则至少 1ms，保证可见
-                        if (self <= 0) self = 1;
-                    }
-                    entry.end = cursor + self;
-
-                    if (log instanceof ActionLog actionLog) {
-                        entry.name = actionLog.getLog();
-                        entry.color = classifyColor(actionLog);
-                    } else {
-                        entry.name = log.getLog();
-                        entry.fail = entry.name.contains("失败") || entry.name.contains("异常")
-                                || entry.name.contains("Exception") || entry.name.contains("错误");
-                        entry.color = entry.fail
-                                ? ContextCompat.getColor(getContext(), R.color.timeline_fail)
-                                : ContextCompat.getColor(getContext(), R.color.timeline_flow);
-                    }
-                    entries.add(entry);
-                    entryCursor = entry.end;
-                }
+            if (logInfo != null && !(logInfo.getLogObject() instanceof DateTimeLog)) {
+                out.add(new Object[]{logInfo, depth});
             }
-            long childEnd = collectTimelineEntries(treeNode.getChildren(), depth + 1, entryCursor, entries);
-            if (entry != null && childEnd > entry.end) entry.end = childEnd;
-            cursor = Math.max(childEnd, entryCursor);
+            flattenLogs(treeNode.getChildren(), depth + 1, out);
         }
-        return cursor;
+    }
+
+    /** 耗时三级解析：真实 endTime → 下一条日志墙钟差值 → 1ms 兜底 */
+    private long resolveDuration(LogInfo logInfo, int index, List<Object[]> flat) {
+        long endTime = logInfo.getEndTime();
+        if (endTime > logInfo.getTime()) return endTime - logInfo.getTime();
+        for (int j = index + 1; j < flat.size(); j++) {
+            LogInfo next = (LogInfo) flat.get(j)[0];
+            if (next.getTime() > logInfo.getTime()) return next.getTime() - logInfo.getTime();
+        }
+        return 1;
     }
 
     /** 按动作类型分类着色：识图（青）/触摸（橙）/应用（蓝）/流程等待（灰）/其他（主题色） */
