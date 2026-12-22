@@ -22,6 +22,9 @@ import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.start.ManualStartAction;
 import top.bogey.touch_tool.bean.action.start.StartAction;
+import top.bogey.touch_tool.bean.other.log.LogInfo;
+import top.bogey.touch_tool.bean.other.log.NormalLog;
+import top.bogey.touch_tool.bean.save.log.LogSaver;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.databinding.FloatPlayBinding;
@@ -58,13 +61,22 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
 
     public static void showActions(List<TaskInfoSummary.ManualExecuteInfo> actions) {
         TaskInfoSummary.PackageActivity packageActivity = TaskInfoSummary.getInstance().getPackageActivity();
-        if (packageActivity != null && packageActivity.packageName().equals(HIDE_PACKAGE)) return;
-        if (System.currentTimeMillis() < HIDE_TIME) return;
+        if (packageActivity != null && packageActivity.packageName().equals(HIDE_PACKAGE)) {
+            diagLog(actions, "被「在该应用中隐藏」拦截（长按隐藏过）");
+            return;
+        }
+        if (System.currentTimeMillis() < HIDE_TIME) {
+            diagLog(actions, "被「隐藏5分钟」计时拦截");
+            return;
+        }
         HIDE_PACKAGE = null;
         HIDE_TIME = 0;
 
         KeepAliveFloatView keepView = (KeepAliveFloatView) FloatWindow.getView(KeepAliveFloatView.class.getName());
-        if (keepView == null) return;
+        if (keepView == null) {
+            diagLog(actions, "KeepAliveFloatView 不存在，无法挂载悬浮窗");
+            return;
+        }
         new Handler(Looper.getMainLooper()).post(() -> {
             View playFloatView = FloatWindow.getView(PlayFloatView.class.getName());
             if (playFloatView == null) {
@@ -73,6 +85,13 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 ((PlayFloatView) playFloatView).setActions(actions);
             }
         });
+    }
+
+    /** 悬浮窗诊断（_65l）：把拦截原因写进相关任务的日志 */
+    private static void diagLog(List<TaskInfoSummary.ManualExecuteInfo> actions, String reason) {
+        for (TaskInfoSummary.ManualExecuteInfo info : actions) {
+            LogSaver.getInstance().addLog(info.task().getId(), new LogInfo(new NormalLog("[悬浮窗诊断] " + reason)), true);
+        }
     }
 
     public static void addRunningAction(TaskRunnable runnable) {

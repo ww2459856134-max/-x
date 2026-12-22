@@ -41,6 +41,9 @@ import top.bogey.touch_tool.bean.action.start.ScreenStartAction;
 import top.bogey.touch_tool.bean.action.start.StartAction;
 import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
+import top.bogey.touch_tool.bean.other.log.LogInfo;
+import top.bogey.touch_tool.bean.other.log.NormalLog;
+import top.bogey.touch_tool.bean.save.log.LogSaver;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.save.task.TaskSaver;
 import top.bogey.touch_tool.bean.task.Task;
@@ -367,7 +370,15 @@ public class TaskInfoSummary {
             for (Task task : TaskSaver.getInstance().getOrderTasks(ManualStartAction.class)) {
                 for (Action action : task.getActions(ManualStartAction.class)) {
                     ManualStartAction startAction = (ManualStartAction) action;
-                    if (startAction.isEnable() && startAction.ready()) {
+                    boolean enable = startAction.isEnable();
+                    boolean ready = startAction.ready();
+                    // 悬浮窗过滤诊断（_65l）：每次切换应用时把过滤结果写进任务日志
+                    LogSaver.getInstance().addLog(task.getId(), new LogInfo(new NormalLog(
+                            "[悬浮窗诊断] 当前应用=" + (packageActivity == null ? "无" : packageActivity.packageName())
+                                    + "，任务[" + task.getTitle() + "]配置=" + startAction.getConfiguredAppPackages()
+                                    + "，启用=" + enable + "，匹配=" + ready
+                                    + (enable && ready ? " → 按钮应显示" : " → 按钮不显示"))), true);
+                    if (enable && ready) {
                         if (startAction.isSingleShow()) {
                             singleShowList.add(new ManualExecuteInfo(task, startAction));
                         } else {
