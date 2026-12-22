@@ -98,7 +98,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      */
-    public static final int USER_SERVICE_VERSION = 13;
+    public static final int USER_SERVICE_VERSION = 14;
 
     @Keep
     public ShizukuSuperUser() {
@@ -472,9 +472,10 @@ public class ShizukuSuperUser implements ISuperUser {
     private String collectDeathEvidence() {
         if (!rikka.shizuku.Shizuku.pingBinder()) return null;
         StringBuilder sb = new StringBuilder();
-        String crash = serverCmd(new String[]{"sh", "-c", "logcat -b crash -d -t 100 2>/dev/null | tail -n 50"});
+        // 取最后一段完整崩溃（含异常头，tail 50 行会把异常头截掉只剩栈尾）
+        String crash = serverCmd(new String[]{"sh", "-c", "logcat -b crash -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL' | tail -n 100"});
         sb.append("crash 缓冲区: ").append(crash == null || crash.isEmpty() ? "（空，无崩溃记录）" : crash);
-        String ps = serverCmd(new String[]{"sh", "-c", "ps -A 2>/dev/null | grep -iE 'UserService|shizuku|touch_tool' | head -n 10"});
+        String ps = serverCmd(new String[]{"sh", "-c", "ps -A 2>/dev/null | grep -iE 'UserService|uiautomator|shizuku|touch_tool' | head -n 15"});
         sb.append("\n相关进程: ").append(ps == null || ps.isEmpty() ? "（无）" : ps);
         return sb.toString();
     }
@@ -490,7 +491,7 @@ public class ShizukuSuperUser implements ISuperUser {
             StringBuilder sb = new StringBuilder();
             String line;
             int n = 0;
-            while ((line = reader.readLine()) != null && n < 50) {
+            while ((line = reader.readLine()) != null && n < 110) {
                 sb.append(line).append("\n");
                 n++;
             }

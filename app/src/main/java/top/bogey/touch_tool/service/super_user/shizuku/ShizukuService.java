@@ -101,6 +101,12 @@ public class ShizukuService extends IShizukuService.Stub {
         }
     }
 
+    private static String truncate(String s, int max) {
+        if (s == null) return "(null)";
+        String t = s.trim();
+        return t.length() <= max ? t : t.substring(0, max) + "…(共" + t.length() + "字符)";
+    }
+
     @Keep
     public ShizukuService(Context context) {
         this();
@@ -599,17 +605,22 @@ public class ShizukuService extends IShizukuService.Stub {
             // 方案①：cmd accessibility（binder 通道，服务进程安全）
             commandShellSession.runCommand("rm -f " + path + " /sdcard/window_dump.xml");
             CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1");
+            bootLog("dump① cmd accessibility: " + truncate(r1.getOutput(), 400));
             // 方案②：uiautomator（注意：实测它会忽略传入路径，固定写 /sdcard/window_dump.xml）
             CmdResult r2 = null;
             if (!fileReady(path)) {
+                bootLog("dump① 文件未生成 → uiautomator 回退（注意：此路径实测会杀死服务进程）");
                 r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " 2>&1");
+                bootLog("dump② uiautomator 输出: " + truncate(r2.getOutput(), 300));
                 if (r2.getOutput() != null && r2.getOutput().contains("could not get idle")) {
                     Thread.sleep(800L);
                     r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " 2>&1");
+                    bootLog("dump② 重试输出: " + truncate(r2.getOutput(), 300));
                 }
             }
             // 本次会话内原子定位：候选路径按优先级探测，避免跨命令状态漂移
             String found = locateFile(path);
+            bootLog("dump 定位产物: " + found);
             if (found == null) {
                 dumpDiag = "dump 后未找到产物文件。\ncmd accessibility 输出: " + (r1.getOutput() == null ? "" : r1.getOutput().trim())
                         + (r2 != null ? "\nuiautomator 输出: " + r2.getOutput().trim() : "");
