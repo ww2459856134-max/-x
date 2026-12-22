@@ -372,14 +372,6 @@ public class TaskInfoSummary {
                     ManualStartAction startAction = (ManualStartAction) action;
                     boolean enable = startAction.isEnable();
                     boolean ready = startAction.ready();
-                    // 悬浮窗过滤诊断（_65l/_65q）：跟随「详细日志」开关
-                    if (SettingSaver.TASK_DETAIL_LOG.get()) {
-                        LogSaver.getInstance().addLog(task.getId(), new LogInfo(new NormalLog(
-                                "[悬浮窗诊断] 当前应用=" + (packageActivity == null ? "无" : packageActivity.packageName())
-                                        + "，任务[" + task.getTitle() + "]配置=" + startAction.getConfiguredAppPackages()
-                                        + "，启用=" + enable + "，匹配=" + ready
-                                        + (enable && ready ? " → 按钮应显示" : " → 按钮不显示"))), true);
-                    }
                     if (enable && ready) {
                         if (startAction.isSingleShow()) {
                             singleShowList.add(new ManualExecuteInfo(task, startAction));

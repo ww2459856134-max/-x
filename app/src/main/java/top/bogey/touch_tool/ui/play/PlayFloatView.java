@@ -62,11 +62,9 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     public static void showActions(List<TaskInfoSummary.ManualExecuteInfo> actions) {
         TaskInfoSummary.PackageActivity packageActivity = TaskInfoSummary.getInstance().getPackageActivity();
         if (packageActivity != null && packageActivity.packageName().equals(HIDE_PACKAGE)) {
-            diagLog(actions, "被「在该应用中隐藏」拦截（长按隐藏过）");
             return;
         }
         if (System.currentTimeMillis() < HIDE_TIME) {
-            diagLog(actions, "被「隐藏5分钟」计时拦截");
             return;
         }
         HIDE_PACKAGE = null;
@@ -74,14 +72,8 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
 
         KeepAliveFloatView keepView = (KeepAliveFloatView) FloatWindow.getView(KeepAliveFloatView.class.getName());
         if (keepView == null) {
-            diagLog(actions, "KeepAliveFloatView 不存在，无法挂载悬浮窗");
             return;
         }
-        // 悬浮窗诊断（_65m）：放行路径也记录，定位「匹配成功但按钮不出现」
-        Point pos = SettingSaver.MANUAL_PLAY_VIEW_POS.get();
-        diagLog(actions, "过滤放行 → 任务数=" + actions.size() + "，清单=" + taskNames(actions)
-                + "，记录位置=(" + pos.x + "," + pos.y + ")，悬浮窗"
-                + (FloatWindow.getView(PlayFloatView.class.getName()) == null ? "不存在将新建" : "已存在将更新"));
         new Handler(Looper.getMainLooper()).post(() -> {
             View playFloatView = FloatWindow.getView(PlayFloatView.class.getName());
             if (playFloatView == null) {
@@ -93,14 +85,6 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 existView.postDelayed(existView::reDockToSide, 100);
             }
         });
-    }
-
-    /** 悬浮窗诊断（_65l）：把拦截原因写进相关任务的日志（_65q 起跟随「详细日志」开关） */
-    private static void diagLog(List<TaskInfoSummary.ManualExecuteInfo> actions, String reason) {
-        if (!SettingSaver.TASK_DETAIL_LOG.get()) return;
-        for (TaskInfoSummary.ManualExecuteInfo info : actions) {
-            LogSaver.getInstance().addLog(info.task().getId(), new LogInfo(new NormalLog("[悬浮窗诊断] " + reason)), true);
-        }
     }
 
     /** 悬浮窗诊断（_65o）：匹配任务清单 */
@@ -228,7 +212,6 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         // 「已存在」而跳过（单任务正常、多任务少按钮）——改用 任务ID+动作ID 复合键判重
         Set<String> already = new HashSet<>();
         Set<PlayFloatItemView> needRemove = new HashSet<>();
-        StringBuilder diag = new StringBuilder();
 
         int childCount = binding.buttonBox.getChildCount();
         for (int index = childCount - 1; index >= 0; index--) {
@@ -242,13 +225,11 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                     already.add(dedupKey(task, action));
                     itemView.setNeedRemove(false);
                     flag = false;
-                    diag.append(" [保留]").append(task.getTitle());
                     break;
                 }
             }
             if (flag) {
                 needRemove.add(itemView);
-                diag.append(" [移除旧按钮]").append(itemView.getTask().getTitle());
             }
         }
 
@@ -258,7 +239,6 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             ManualStartAction action = info.action();
             if (action.isExpand()) expand = true;
             if (already.contains(dedupKey(task, action))) {
-                diag.append(" [跳过-已存在]").append(task.getTitle());
                 continue;
             }
             PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
@@ -266,21 +246,10 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             itemView.setVisibility(isHideNotRunningPlayItem() ? View.GONE : View.VISIBLE);
             binding.buttonBox.addView(itemView);
             already.add(dedupKey(task, action));
-            diag.append(" [新增]").append(task.getTitle());
         }
         if (expand) refreshExpand(true);
 
         needRemove.forEach(PlayFloatItemView::tryRemoveFromParent);
-
-        // 悬浮窗诊断（_65m/_65n/_65o）：更新完成后输出每个按钮的处置与最终数量，写入所有匹配任务的日志（跟随「详细日志」开关）
-        if (SettingSaver.TASK_DETAIL_LOG.get()) {
-            for (TaskInfoSummary.ManualExecuteInfo info : actions) {
-                LogSaver.getInstance().addLog(info.task().getId(),
-                        new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 →" + diag + "，最终按钮数=" + binding.buttonBox.getChildCount()
-                                + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
-                                + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
-            }
-        }
     }
 
     private static String dedupKey(Task task, ManualStartAction action) {
@@ -428,16 +397,6 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 .setSpecial(true)
                 .setHideByScreenshot(SettingSaver.MANUAL_PLAY_VIEW_HIDE_WHEN_SCREENSHOT.get())
                 .show();
-        // 悬浮窗诊断（_65m）：确认 show() 是否真正挂载（写入第一个按钮对应任务的日志，跟随「详细日志」开关）
-        if (!SettingSaver.TASK_DETAIL_LOG.get()) return;
-        postDelayed(() -> {
-            if (binding.buttonBox.getChildCount() == 0) return;
-            PlayFloatItemView item = (PlayFloatItemView) binding.buttonBox.getChildAt(0);
-            LogSaver.getInstance().addLog(item.getTask().getId(),
-                    new LogInfo(new NormalLog("[悬浮窗诊断] show() 执行 → 位置=(" + pos.x + "," + pos.y
-                            + ")，窗口" + (FloatWindow.getView(PlayFloatView.class.getName()) != null ? "已挂载" : "未挂载！")
-                            + "，可见性=" + (getParent() == null ? "无父容器" : Integer.toString(getVisibility())))), true);
-        }, 300);
     }
 
     @Override
