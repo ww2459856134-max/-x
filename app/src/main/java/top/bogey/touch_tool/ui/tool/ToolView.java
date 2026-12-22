@@ -153,7 +153,7 @@ public class ToolView extends Fragment {
         android.widget.TextView tip = new android.widget.TextView(context);
         tip.setTextSize(12);
         tip.setAlpha(0.65f);
-        tip.setText("\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽、副本池 8。");
+        tip.setText("\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。CPU% 为两次刷新差分（含全部线程，可超 100%）；取图/识图耗时为各通道最近 50 个样本的 P50/P95/最大值。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽、副本池 8。");
         tip.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(tip);
@@ -179,10 +179,12 @@ public class ToolView extends Fragment {
                 int[] logStat = top.bogey.touch_tool.utils.AppLog.logStats();
 
                 StringBuilder sb = new StringBuilder();
+                int cpu = top.bogey.touch_tool.utils.ShotPerf.cpuPercent();
                 sb.append("── 进程内存 ──\n");
                 sb.append("总 PSS：").append(df.format(pss / 1024.0)).append(" MB\n");
                 sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
                 sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB（明细差值≈系统侧 GraphicBuffer/解码器）\n");
+                sb.append("CPU：").append(cpu < 0 ? "采样中…" : cpu + "%").append("（自上次刷新，本进程全部线程）\n");
                 sb.append("线程数：").append(Thread.activeCount()).append("\n");
                 sb.append("\n── 帧内存（估算） ──\n");
                 sb.append("主屏镜像帧：").append(df.format(mirrorBytes / 1048576.0)).append(" MB（最新帧+副本池 ").append(mirrorSpares).append(" 张+心跳复用）\n");
@@ -197,6 +199,8 @@ public class ToolView extends Fragment {
                 sb.append("帧缩图环形缓存：").append((int) fsmall[0]).append(" / 8 槽，Native ").append(df.format(fsmall[1] / 1048576.0)).append(" MB\n");
                 sb.append("多尺度缩放缓存：").append(scaled[0]).append(" 个模板 / ").append(scaled[1]).append(" 张缩图\n");
                 sb.append("墓碑待释放句柄：").append((int) tpl[3]).append(" 个（逐出后 30s 延迟释放）\n");
+                sb.append("\n── 取图/识图耗时（最近 50 次） ──\n");
+                sb.append(top.bogey.touch_tool.utils.ShotPerf.snapshot()).append("\n");
                 sb.append("\n── 运行环境 ──\n");
                 sb.append("虚拟副屏会话：").append(vdSessions).append(" 个\n");
                 sb.append("日志缓冲：").append(logStat[0]).append(" / 200 条，").append(df.format(logStat[1] / 1024.0)).append(" KB\n");

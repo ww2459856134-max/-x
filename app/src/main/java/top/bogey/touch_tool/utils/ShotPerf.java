@@ -1,0 +1,92 @@
+package top.bogey.touch_tool.utils;
+
+import android.os.SystemClock;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 性能诊断（_54）：按通道记录耗时样本与失败次数，环形保留最近 50 个，
+ * 输出 P50/P95/最大值，供工具页诊断卡展示。取图各通道与识图 native 匹配共用。
+ */
+public class ShotPerf {
+    private static final int CAP = 50;
+
+    private static class Ring {
+        final ArrayDeque<Long> samples = new ArrayDeque<>();
+        long fail = 0;
+    }
+
+    private static final LinkedHashMap<String, Ring> rings = new LinkedHashMap<>();
+
+    public static void ok(String channel, long ms) {
+        synchronized (rings) {
+            Ring r = rings.computeIfAbsent(channel, k -> new Ring());
+            r.samples.addLast(ms);
+            while (r.samples.size() > CAP) r.samples.pollFirst();
+        }
+    }
+
+    public static void fail(String channel) {
+        synchronized (rings) {
+            rings.computeIfAbsent(channel, k -> new Ring()).fail++;
+        }
+    }
+
+    /** 每通道一行："n=样本数，p50=xms，p95=yms，max=zms，失败=f" */
+    public static String snapshot() {
+        synchronized (rings) {
+            if (rings.isEmpty()) return "（暂无样本）";
+            StringBuilder sb = new StringBuilder();
+            boolean first = true;
+            for (Map.Entry<String, Ring> e : rings.entrySet()) {
+                if (!first) sb.append('\n');
+                first = false;
+                long[] sorted = new long[e.getValue().samples.size()];
+                int i = 0;
+                for (Long v : e.getValue().samples) sorted[i++] = v;
+                java.util.Arrays.sort(sorted);
+                int n = sorted.length;
+                sb.append(e.getKey()).append("：n=").append(n)
+                        .append("，p50=").append(n > 0 ? sorted[n / 2] : 0)
+                        .append("ms，p95=").append(n > 0 ? sorted[Math.min(n - 1, (int) Math.ceil(n * 0.95) - 1)] : 0)
+                        .append("ms，max=").append(n > 0 ? sorted[n - 1] : 0)
+                        .append("ms");
+                if (e.getValue().fail > 0) sb.append("，失败 ").append(e.getValue().fail);
+            }
+            return sb.toString();
+        }
+    }
+
+    // —— 进程 CPU%（_54）：/proc/self/stat 的 utime+stime 差分，两次调用间隔即采样窗 ——
+
+    private static long lastCpuTicks = -1;
+    private static long lastCpuAt = 0;
+
+    /** 返回自上次调用以来的进程 CPU 百分比（0~100+，多线程满载可超 100 取整截断）；首次调用返回 -1。 */
+    public static int cpuPercent() {
+        long ticks;
+        try (BufferedReader r = new BufferedReader(new FileReader("/proc/self/stat"))) {
+            String line = r.readLine();
+            if (line == null) return -1;
+            // 字段 14/15 = utime/stime（1 索引），数组 13/14；聚合了本进程全部线程
+            String[] f = line.split(" ");
+            ticks = Long.parseLong(f[13]) + Long.parseLong(f[14]);
+        } catch (Throwable t) {
+            return -1;
+        }
+        long now = SystemClock.elapsedRealtime();
+        long dt = now - lastCpuAt;
+        long dTicks = ticks - lastCpuTicks;
+        boolean first = lastCpuTicks < 0;
+        lastCpuTicks = ticks;
+        lastCpuAt = now;
+        if (first || dt <= 0 || dTicks < 0) return -1;
+        // Android USER_HZ 恒为 100：pct = (dTicks/100s) / (dt/1000s) * 100
+        long pct = dTicks * 1000L / (100L * dt);
+        return (int) Math.min(pct, 999);
+    }
+}

@@ -818,9 +818,11 @@ public class DisplayUtil {
                 return null;
             }
             MatchResult matchResult;
+            long t0 = android.os.SystemClock.elapsedRealtime();
             try {
                 matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             } finally {
+                ShotPerf.ok("识图·特征匹配", android.os.SystemClock.elapsedRealtime() - t0);
                 releaseHeavyGate();
             }
             if (tmp != null) tmp.recycle();
@@ -850,9 +852,11 @@ public class DisplayUtil {
             return null;
         }
         MatchResult matchResult;
+        long t0 = android.os.SystemClock.elapsedRealtime();
         try {
             matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, pyramidK(), frameToken(bitmap), prepareTemplate(template));
         } finally {
+            ShotPerf.ok(fullScan ? "识图·模板全扫" : "识图·模板ROI", android.os.SystemClock.elapsedRealtime() - t0);
             if (fullScan) releaseHeavyGate();
         }
         if (tmp != null) tmp.recycle();
@@ -1028,7 +1032,9 @@ public class DisplayUtil {
 
         int[] rgb = {Color.red(color), Color.green(color), Color.blue(color)};
 
+        long t0 = android.os.SystemClock.elapsedRealtime();
         List<MatchResult> matchResults = nativeMatchColor(bitmap, rgb, similarity);
+        ShotPerf.ok("识图·找色", android.os.SystemClock.elapsedRealtime() - t0);
         if (tmp != null) tmp.recycle();
 
         if (matchResults == null || matchResults.isEmpty()) return null;
