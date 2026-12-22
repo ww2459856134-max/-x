@@ -1582,9 +1582,10 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 隐藏 API 直取可用性缓存（null=未试过；诊断会重置）。 */
     public static volatile Boolean hiddenCaptureOk = null;
 
-    /** 主屏截图：按 VD_MAIN_SHOT_MODE 三种模式取图。 */
+    /** 主屏截图：按 VD_MAIN_SHOT_MODE 取图（_49 起单选通道不含 shell 截屏，旧存量 5 归位智能）。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
+        if (mode == 5) mode = 0;
         // 模式 3~7 单选通道：只用指定来源，失败不回退（与模式 2 一致，便于对比测试各通道）
         if (mode >= 3) {
             switch (mode) {
@@ -1617,11 +1618,6 @@ public class MainAccessibilityService extends AccessibilityService {
                         lastShotFallback = "帧流单选启动失败（" + h264Err + "）";
                     }
                     return null;
-                }
-                case 5: { // 仅 shell screencap（跳过隐藏 API 直取）
-                    Bitmap shot = getScreenShotByShellCapRaw();
-                    if (shot != null) lastShotSource = "shell 截屏";
-                    return shot;
                 }
                 case 6: { // 仅隐藏 API 直取（SurfaceControl.screenshot）
                     if (SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
@@ -1753,7 +1749,7 @@ public class MainAccessibilityService extends AccessibilityService {
         return getScreenShotByShellCapPng();
     }
 
-    /** 仅 screencap（raw 直读 + PNG 兜底），供「仅 shell 截屏」单选模式使用，跳过隐藏 API 直取。 */
+    /** 仅 screencap（raw 直读 + PNG 兜底），供智能模式回退链使用，跳过隐藏 API 直取。 */
     public Bitmap getScreenShotByShellCapRaw() {
         try {
             Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();

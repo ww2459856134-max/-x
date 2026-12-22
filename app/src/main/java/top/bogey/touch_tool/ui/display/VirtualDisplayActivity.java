@@ -715,8 +715,16 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         }
         toast("正在逐项实测截图来源…");
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
-        String[] modeNames = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "shell 截屏", "隐藏API直取", "无障碍1"};
-        String modeName = modeNames[Math.max(0, Math.min(modeNames.length - 1, mode))];
+        if (mode == 5) mode = 0;
+        String modeName = switch (mode) {
+            case 1 -> "录屏";
+            case 2 -> "无障碍截屏";
+            case 3 -> "主屏镜像";
+            case 4 -> "H.264帧流";
+            case 6 -> "隐藏API直取";
+            case 7 -> "无障碍1";
+            default -> "智能";
+        };
         new Thread(() -> {
             StringBuilder sb = new StringBuilder();
             sb.append("—— 截图诊断（当前模式：").append(modeName)
