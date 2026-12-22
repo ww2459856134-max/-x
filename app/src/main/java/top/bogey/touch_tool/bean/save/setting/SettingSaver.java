@@ -109,6 +109,11 @@ public class SettingSaver {
     /// 等待重试场景识别段 ~0ms。只有完整执行完的轮次才写缓存（限流/中断/0分异常命中不写），
     /// learnKey/相似度/策略/帧尺寸变化即失效，连续复用≤100次且≤10s。关掉用于 A/B 对比缓存贡献
     public final static SettingSave<Boolean> IMAGE_RETRY_CACHE = new SettingSave<>("IMAGE_RETRY_CACHE", true);
+    /// 帧统计预筛（默认开）：与重试缓存共用 64x64 灰度网格，粗尺度(≤8x8)NCC 全局快扫 ~0.6ms，
+    /// 全屏找不到「粗看有点像」的区域时跳过整个全图扫描（省 10~200ms/未中轮）。
+    /// 模板 min(宽,高) <3 网格宽(≈屏宽4.7%,50px 级)不参与——小图标粗相关信号与噪声分不开。
+    /// 门槛宁低勿高(0.5)+每8轮强制真扫自检，模板太小或对比度不足不参与。关掉用于 A/B 对比预筛贡献
+    public final static SettingSave<Boolean> IMAGE_FRAME_PREFILTER = new SettingSave<>("IMAGE_FRAME_PREFILTER", true);
 
     /// 虚拟屏设置
     public final static SettingSave<Integer> TARGET_DISPLAY_ID = new SettingSave<>("TARGET_DISPLAY_ID", 0);
