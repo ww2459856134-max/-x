@@ -597,36 +597,14 @@ public class SettingView extends Fragment {
             SettingSaver.DYNAMIC_COLOR.set(requireActivity(), binding.dynamicColorSwitch.isChecked());
         });
         binding.dynamicColorSwitch.setChecked(SettingSaver.DYNAMIC_COLOR.get());
-        binding.dynamicColorSwitch.setOnClickListener(v -> pickDynamicColor());
-    }
-
-    /** 自选主色调：预置色板 + 自定义（纯黑=回壁纸主色调），选完立即生效并重建界面 */
-    private void pickDynamicColor() {
-        int current = SettingSaver.DYNAMIC_COLOR_OPTIONS.get();
-        int[] colors = new int[]{
-                android.graphics.Color.BLACK,
-                android.graphics.Color.rgb(0xE8, 0x5D, 0x5A),
-                android.graphics.Color.rgb(0xF2, 0x9C, 0x27),
-                android.graphics.Color.rgb(0x8B, 0xC3, 0x4A),
-                android.graphics.Color.rgb(0x03, 0xA9, 0xF4),
-                android.graphics.Color.rgb(0x67, 0x3A, 0xB7),
-                android.graphics.Color.rgb(0xE9, 0x1E, 0x63),
-                android.graphics.Color.rgb(0x00, 0x89, 0x7B),
-        };
-        String[] names = new String[]{"壁纸主色调（纯黑）", "红", "橙", "绿", "蓝", "紫", "粉红", "青"};
-        CharSequence[] labels = new String[colors.length];
-        for (int i = 0; i < colors.length; i++) {
-            labels[i] = (colors[i] == current ? "● " : "○ ") + names[i];
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("自选颜色")
-                .setItems(labels, (dialog, which) -> {
-                    SettingSaver.DYNAMIC_COLOR_OPTIONS.set(colors[which]);
-                    Toast.makeText(requireContext(), "颜色已应用", Toast.LENGTH_SHORT).show();
-                    requireActivity().recreate();
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+        // 与上游原版一致：整行点击打开取色悬浮窗（可选屏幕任意颜色/自定义），纯黑=壁纸主色调
+        binding.dynamicColorSwitch.setOnClickListener(v ->
+                top.bogey.touch_tool.ui.blueprint.picker.ColorPickerPreview.showPicker(
+                        result -> {
+                            SettingSaver.DYNAMIC_COLOR_OPTIONS.set(requireActivity(), result.getColor());
+                            Toast.makeText(requireContext(), "颜色已应用", Toast.LENGTH_SHORT).show();
+                        },
+                        SettingSaver.DYNAMIC_COLOR_OPTIONS.get()));
     }
 
     /** 安全的主线程调度：页面已退出（Fragment 未挂载）时静默丢弃，不再抛 IllegalStateException */
