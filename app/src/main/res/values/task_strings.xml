@@ -66,7 +66,7 @@
     <string name="notification_start_action">收到新通知时执行</string>
     <string name="notification_start_action_desc">收到新通知或Toast时执行</string>
     <string name="notification_start_action_match">匹配文本</string>
-    <string name="notification_start_action_match_scope">匹配范围</string>
+    <string name="notification_start_action_match_title">匹配标题</string>
     <string name="notification_start_action_type">通知类型</string>
     <string name="notification_start_action_notify_app">通知应用</string>
     <string name="notification_start_action_notify_title">通知标题</string>

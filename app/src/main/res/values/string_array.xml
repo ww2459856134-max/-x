@@ -250,11 +250,6 @@
         <item>长</item>
     </string-array>
 
-    <string-array name="notification_match_scope">
-        <item>标题+正文</item>
-        <item>仅标题</item>
-        <item>仅正文</item>
-    </string-array>
     <string-array name="notification_type">
         <item>通知</item>
         <item>提示</item>

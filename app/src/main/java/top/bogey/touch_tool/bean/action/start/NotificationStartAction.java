@@ -24,11 +24,10 @@ import top.bogey.touch_tool.service.TaskRunnable;
 public class NotificationStartAction extends StartAction {
     private final transient Pin appsPin = new NotLinkAblePin(new PinApplications(PinSubType.MULTI_APP, MainApplication.getInstance().getString(R.string.common_package)), R.string.pin_app);
     private final transient Pin typePin = new NotLinkAblePin(new PinSingleSelect(R.array.notification_type), R.string.notification_start_action_type);
-    // 内容过滤（_46）：留空=不过滤；填了则按正则匹配标题+正文，命中才触发。
-    // 正则天然支持多关键词（如 验证码|转账|提现）；写非法正则时退化为纯包含匹配
-    private final transient Pin keywordPin = new NotLinkAblePin(new PinString(), R.string.notification_start_action_match);
-    // 匹配范围（_47）：0=标题+正文（默认）/ 1=仅标题 / 2=仅正文
-    private final transient Pin matchScopePin = new NotLinkAblePin(new PinSingleSelect(R.array.notification_match_scope), R.string.notification_start_action_match_scope);
+    // 内容过滤（_48）：标题、正文各一个针脚，留空=该项不过滤，填了则按正则命中才触发。
+    // 都填时两个条件同时满足；非法正则退化为纯包含匹配
+    private final transient Pin titleKeywordPin = new NotLinkAblePin(new PinString(), R.string.notification_start_action_match_title);
+    private final transient Pin textKeywordPin = new NotLinkAblePin(new PinString(), R.string.notification_start_action_match);
     private final transient Pin notifyAppPin = new Pin(new PinApplication(PinSubType.SINGLE_APP), R.string.notification_start_action_notify_app, true);
     private final transient Pin notifyTitlePin = new Pin(new PinString(), R.string.notification_start_action_notify_title, true);
     private final transient Pin notifyTextPin = new Pin(new PinString(), R.string.notification_start_action_notify_text, true);
@@ -36,12 +35,12 @@ public class NotificationStartAction extends StartAction {
 
     public NotificationStartAction() {
         super(ActionType.NOTIFICATION_START);
-        addPins(appsPin, typePin, keywordPin, matchScopePin, notifyAppPin, notifyTitlePin, notifyTextPin, notifyValuePin);
+        addPins(appsPin, typePin, titleKeywordPin, textKeywordPin, notifyAppPin, notifyTitlePin, notifyTextPin, notifyValuePin);
     }
 
     public NotificationStartAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(appsPin, typePin, keywordPin, matchScopePin, notifyAppPin, notifyTitlePin, notifyTextPin, notifyValuePin);
+        reAddPins(appsPin, typePin, titleKeywordPin, textKeywordPin, notifyAppPin, notifyTitlePin, notifyTextPin, notifyValuePin);
     }
 
     @Override
@@ -69,22 +68,23 @@ public class NotificationStartAction extends StartAction {
         if (index != notification.type().ordinal()) return false;
         PinApplication application = new PinApplication(notification.packageName());
         if (!appsPin.getValue(PinApplications.class).contains(application)) return false;
-        // 内容过滤（_46/47）：按匹配范围选标题/正文拼接，空关键词直接放行
-        String keyword = keywordPin.getValue(PinString.class).getValue();
-        if (keyword == null || keyword.trim().isEmpty()) return true;
+        // 内容过滤（_48）：标题/正文各自匹配，留空跳过，填了必须命中
         String title = String.valueOf(notification.content().get(Notification.EXTRA_TITLE));
         String text = String.valueOf(notification.content().get(Notification.EXTRA_TEXT));
-        int scope = matchScopePin.getValue(PinSingleSelect.class).getIndex();
-        String full = switch (scope) {
-            case 1 -> title;
-            case 2 -> text;
-            default -> title + "\n" + text;
-        };
-        if (full.isEmpty()) return false;
+        String titleKeyword = titleKeywordPin.getValue(PinString.class).getValue();
+        if (titleKeyword != null && !titleKeyword.trim().isEmpty() && !matchKeyword(titleKeyword, title)) return false;
+        String textKeyword = textKeywordPin.getValue(PinString.class).getValue();
+        if (textKeyword != null && !textKeyword.trim().isEmpty() && !matchKeyword(textKeyword, text)) return false;
+        return true;
+    }
+
+    /** 正则匹配（find 语义，支持 验证码|转账 多关键词）；正则非法退化为包含匹配 */
+    private static boolean matchKeyword(String keyword, String target) {
+        if (target == null || target.isEmpty()) return false;
         try {
-            return java.util.regex.Pattern.compile(keyword).matcher(full).find();
+            return java.util.regex.Pattern.compile(keyword).matcher(target).find();
         } catch (java.util.regex.PatternSyntaxException e) {
-            return full.contains(keyword);
+            return target.contains(keyword);
         }
     }
 }
