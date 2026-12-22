@@ -39,6 +39,11 @@ public class SettingWidgetSelect extends FrameLayout {
                 WidgetSettingSelectButtonHorizontalBinding buttonBinding = WidgetSettingSelectButtonHorizontalBinding.inflate(LayoutInflater.from(context), binding.group, true);
                 buttonBinding.getRoot().setText(option);
                 buttonBinding.getRoot().setId(generateViewId());
+                // MIUI 实测：动态取色触发 recreate 后按钮文字会渲染成空白（文字被主题
+                // 切换时序吞掉）——首次布局完成后重断言一次，文字在则无副作用
+                String text = option;
+                com.google.android.material.button.MaterialButton btn = buttonBinding.getRoot();
+                btn.post(() -> btn.setText(text));
             }
             binding.group.check(binding.group.getChildAt(0).getId());
         }
