@@ -440,201 +440,9 @@ public class ShizukuService extends IShizukuService.Stub {
         }
     }
 
-    /**
-     * 隐藏 API 直取主屏：shell uid 持有 READ_FRAME_BUFFER，SurfaceFlinger 合成端
-     * 直接出 HardwareBuffer（screencap 同款内核路径），但免去 fork 进程与 13MB
-     * stdout 管道传输，单次预期 100~300ms。按系统版本依次尝试三种签名：
-     * Android 12+ ScreenCapture.captureDisplay / SurfaceControl.screenshot(Rect,int,int,int)
-     * / 旧版 (Rect,int,int,int,int,boolean,int)。
-     */
-    private String captureDiag = "";
-
-    private static String deep(Throwable t) {
-        StringBuilder sb = new StringBuilder();
-        int depth = 0;
-        while (t != null && depth < 4) {
-            if (depth > 0) sb.append(" <- ");
-            sb.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
-            t = t.getCause();
-            depth++;
-        }
-        return sb.toString();
-    }
-
-    // —— captureScreenHidden 句柄缓存：反射探测与 token 获取只在首次做，热路径零探测。
-    // 旧实现每次取图都全扫类/构造器 + getInternalDisplayToken（binder）+ 拼诊断串，白耗 10-20ms
-    private static volatile Object cachedDisplayToken;
-    private static volatile java.lang.reflect.Constructor<?> cachedTokenCtor;
-    private static volatile java.lang.reflect.Method cachedBuild;
-    private static volatile java.lang.reflect.Method cachedCaptureDisplay;
-    private static volatile java.lang.reflect.Method cachedAsBitmap;
-    private static volatile java.lang.reflect.Method cachedSetCaptureMode;
-    private static volatile Integer cachedDpuMode; // Android 16+ DPU 回读模式值（不可用为 null）
-    /** 负缓存：ScreenCapture 链路已判定不可用，不再每次取图重探（老设备热路径保护）。 */
-    private static volatile boolean captureResolveFailed = false;
-    /** 连续失败计数：缓存句柄可能 stale（ROM 状态变化），连续失败 3 次清缓存自愈。 */
-    private static volatile int captureFailStreak = 0;
-
-    /** 一次性解析 ScreenCapture 链路全部句柄（失败字段保持 null，走旧签名回退）。 */
-    private synchronized void resolveCaptureHandles() {
-        try {
-            Class<?> sc = Class.forName("android.window.ScreenCapture");
-            Class<?> argsClass = null;
-            for (Class<?> c : sc.getDeclaredClasses()) {
-                if (c.getSimpleName().equals("DisplayCaptureArgs")) argsClass = c;
-            }
-            if (argsClass == null) {
-                captureDiag = "未找到 DisplayCaptureArgs 类";
-                return;
-            }
-            Class<?> builderClass = null;
-            for (Class<?> c : argsClass.getDeclaredClasses()) {
-                if (c.getSimpleName().equals("Builder")) builderClass = c;
-            }
-            if (builderClass == null) {
-                captureDiag = "未找到 DisplayCaptureArgs.Builder";
-                return;
-            }
-            StringBuilder ctorInfo = new StringBuilder("Builder 构造器: ");
-            for (java.lang.reflect.Constructor<?> c : builderClass.getDeclaredConstructors()) {
-                ctorInfo.append(c.getName().substring(c.getName().lastIndexOf('$') + 1)).append("(");
-                Class<?>[] pts = c.getParameterTypes();
-                for (int i = 0; i < pts.length; i++) {
-                    if (i > 0) ctorInfo.append(",");
-                    ctorInfo.append(pts[i].getSimpleName());
-                }
-                ctorInfo.append(") ");
-                // 全量豁免已设（ensureHiddenApiExemptions），按签名直接选：
-                // 优先 Builder(IBinder displayToken)（systemui 同款），无参构造兜底
-                if (cachedTokenCtor == null && pts.length == 1 && pts[0] == android.os.IBinder.class) {
-                    cachedTokenCtor = c;
-                }
-                if (cachedTokenCtor == null && pts.length == 0) cachedTokenCtor = c;
-            }
-            if (cachedTokenCtor == null) {
-                captureDiag = ctorInfo + "｜无法实例化 Builder";
-                return;
-            }
-            cachedBuild = builderClass.getDeclaredMethod("build");
-            cachedCaptureDisplay = sc.getDeclaredMethod("captureDisplay",
-                    Class.forName("android.window.ScreenCapture$DisplayCaptureArgs"));
-            cachedAsBitmap = null;
-            // asBitmap 在 ScreenshotHardwareBuffer 上，captureDisplay 返回值类型即它
-            Class<?> ret = cachedCaptureDisplay.getReturnType();
-            for (java.lang.reflect.Method m : ret.getMethods()) {
-                if (m.getName().equals("asBitmap")) cachedAsBitmap = m;
-            }
-            cachedDisplayToken = getInternalDisplayToken();
-            if (cachedDisplayToken == null) {
-                captureDiag = "getInternalDisplayToken 为 null";
-                return;
-            }
-            // Android 16 QPR2+ DPU 回读：CAPTURE_MODE_REQUIRE_OPTIMIZED 让截图走显示
-            // 处理器硬件读回（GPU 读回 ~70ms 的官方解法）。存在就缓存，OTA 后自动提速
-            try {
-                java.lang.reflect.Field f = argsClass.getDeclaredField("CAPTURE_MODE_REQUIRE_OPTIMIZED");
-                Integer mode = (Integer) f.get(null);
-                java.lang.reflect.Method setMode = null;
-                for (java.lang.reflect.Method m : builderClass.getDeclaredMethods()) {
-                    if ("setCaptureMode".equals(m.getName())) { setMode = m; break; }
-                }
-                if (setMode != null) {
-                    cachedDpuMode = mode;
-                    cachedSetCaptureMode = setMode;
-                }
-            } catch (Throwable ignored) {
-            }
-            captureDiag = "句柄已缓存" + (cachedDpuMode != null ? "｜DPU回读可用" : "");
-        } catch (Throwable t) {
-            captureDiag = "(12+) " + deep(t);
-        }
-    }
-
-    @Override
-    public android.graphics.Bitmap captureScreenHidden() {
-        ensureHiddenApiExemptions();
-        // 1) Android 12+：ScreenCapture.captureDisplay(DisplayCaptureArgs)——句柄全缓存，
-        // 热路径只剩 newInstance→build→captureDisplay→asBitmap→copy 五次调用
-        try {
-            if (cachedCaptureDisplay == null || cachedDisplayToken == null) {
-                // 负缓存生效：已判定 ScreenCapture 不可用就不再重探（老设备每次取图白扫一遍），直接走旧签名回退
-                if (!captureResolveFailed) {
-                    resolveCaptureHandles();
-                    if (cachedCaptureDisplay == null) captureResolveFailed = true;
-                }
-            }
-            if (cachedTokenCtor != null && cachedBuild != null && cachedCaptureDisplay != null
-                    && cachedAsBitmap != null && cachedDisplayToken != null) {
-                Object builder = cachedTokenCtor.getParameterCount() == 1
-                        ? cachedTokenCtor.newInstance(cachedDisplayToken)
-                        : cachedTokenCtor.newInstance();
-                if (cachedSetCaptureMode != null && cachedDpuMode != null) {
-                    try {
-                        cachedSetCaptureMode.invoke(builder, cachedDpuMode);
-                    } catch (Throwable ignored) {
-                    }
-                }
-                Object args = cachedBuild.invoke(builder);
-                Object buffer = cachedCaptureDisplay.invoke(null, args);
-                if (buffer != null) {
-                    android.graphics.Bitmap b = (android.graphics.Bitmap) cachedAsBitmap.invoke(buffer);
-                    if (b != null) {
-                        // hardware bitmap 跨 binder 兼容性不确定，统一拷成软件位图
-                        android.graphics.Bitmap soft = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
-                        if (!b.isRecycled()) b.recycle();
-                        if (soft != null) {
-                            captureFailStreak = 0;
-                            return soft;
-                        }
-                    }
-                }
-                captureDiag = "captureDisplay 返回 " + buffer;
-            }
-        } catch (Throwable t) {
-            captureDiag = captureDiag + " | (12+) " + deep(t);
-            Log.w(TAG, "ScreenCapture.captureDisplay 不可用", t);
-        }
-        // 缓存句柄连续失败 3 次：可能 stale（ROM 状态变化），清缓存让下次取图重新解析自愈
-        captureFailStreak++;
-        if (cachedCaptureDisplay != null && captureFailStreak >= 3) {
-            cachedDisplayToken = null;
-            cachedTokenCtor = null;
-            cachedBuild = null;
-            cachedCaptureDisplay = null;
-            cachedAsBitmap = null;
-            cachedSetCaptureMode = null;
-            captureResolveFailed = false;
-            captureFailStreak = 0;
-            captureDiag += "｜连续失败，句柄已清缓存待重解析";
-        }
-        // 2) Android 10/11：SurfaceControl.screenshot(Rect, int, int, int rotation)
-        try {
-            android.graphics.Bitmap b = (android.graphics.Bitmap) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    android.view.SurfaceControl.class, null, "screenshot",
-                    new Class[]{android.graphics.Rect.class, int.class, int.class, int.class},
-                    new android.graphics.Rect(), 0, 0, android.view.Surface.ROTATION_0);
-            if (b != null) return b;
-        } catch (Throwable t) {
-            captureDiag = captureDiag + " | (10/11) " + t;
-        }
-        // 3) Android 9/10 旧签名
-        try {
-            android.graphics.Bitmap b = (android.graphics.Bitmap) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    android.view.SurfaceControl.class, null, "screenshot",
-                    new Class[]{android.graphics.Rect.class, int.class, int.class,
-                            int.class, int.class, boolean.class, int.class},
-                    new android.graphics.Rect(), 0, 0, 0, 0, true, android.view.Surface.ROTATION_0);
-            if (b != null) return b;
-        } catch (Throwable t) {
-            captureDiag = captureDiag + " | (旧) " + t;
-        }
-        return null;
-    }
-
     /** 按键名隔离的子进程槽：screenrecord（帧流）与 screencap（截屏）各自独立，互不顶杀。 */
     private final java.util.Map<String, java.lang.Process> procProcesses = new HashMap<>();
     private final java.util.Map<String, Thread> procPumps = new HashMap<>();
-    private String procDiag = "";
 
     @Override
     public android.os.ParcelFileDescriptor startProcessStream(String[] cmd) {
@@ -676,11 +484,9 @@ public class ShizukuService extends IShizukuService.Stub {
             errDrain.start();
             procProcesses.put(key, proc);
             procPumps.put(key, pump);
-            procDiag = "";
             Log.i(TAG, "startProcessStream2[" + key + "]: " + String.join(" ", cmd));
             return pipe[0];
         } catch (Throwable t) {
-            procDiag = String.valueOf(t);
             Log.w(TAG, "startProcessStream2[" + key + "] 失败", t);
             stopProcessStream2(key);
             return null;
@@ -708,19 +514,6 @@ public class ShizukuService extends IShizukuService.Stub {
         procPumps.remove(key);
     }
 
-    @Override
-    public String getCaptureDiag() {
-        if (procDiag != null && !procDiag.isEmpty()) {
-            String d = procDiag;
-            procDiag = "";
-            return d;
-        }
-        String d = captureDiag;
-        captureDiag = "";
-        return d;
-    }
-
-    /** 取内置主屏的 SurfaceControl token（多版本签名兼容，scrcpy 同款优先走 DisplayControl）。 */
     /** DisplayControl 类缓存。Android 14+ 该类在 services.jar 里（不在启动类路径），须专用 ClassLoader 加载（scrcpy 同款）。 */
     private static volatile Class<?> displayControlClass;
     /** DisplayControl 上实际可用的建屏方法名（createDisplay / createVirtualDisplay）。 */
@@ -762,92 +555,6 @@ public class ShizukuService extends IShizukuService.Stub {
             Log.w(TAG, "DisplayControl 加载失败: " + last);
             return null;
         }
-    }
-
-    private Object getInternalDisplayToken() {
-        StringBuilder err = new StringBuilder();
-        // 1) scrcpy 同款：DisplayControl（Android 14+ 在 services.jar，须专用 ClassLoader）
-        try {
-            Class<?> dc = loadDisplayControl();
-            if (dc == null) {
-                err.append("DisplayControl: 未找到; ");
-            } else {
-                long[] ids = (long[]) invokeHidden(dc, null, "getPhysicalDisplayIds", new Class<?>[]{});
-                if (ids != null && ids.length > 0) {
-                    Object t = invokeHidden(dc, null, "getPhysicalDisplayToken", new Class<?>[]{long.class}, ids[0]);
-                    if (t != null) return t;
-                    err.append("DisplayControl token=null; ");
-                } else {
-                    err.append("DisplayControl ids=").append(ids == null ? "null" : ids.length).append("; ");
-                }
-            }
-        } catch (Throwable t) {
-            err.append("DisplayControl: ").append(t.getClass().getSimpleName()).append("; ");
-        }
-        // 2) SurfaceControl.getInternalDisplayToken
-        try {
-            Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    android.view.SurfaceControl.class, null, "getInternalDisplayToken");
-            if (t != null) return t;
-            err.append("InternalDisplayToken=null; ");
-        } catch (Throwable t) {
-            err.append("InternalDisplayToken: ").append(t.getClass().getSimpleName()).append("; ");
-        }
-        // 3) SurfaceControl.getPhysicalDisplayIds / getPhysicalDisplayToken
-        try {
-            long[] ids = (long[]) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    android.view.SurfaceControl.class, null, "getPhysicalDisplayIds");
-            if (ids != null && ids.length > 0) {
-                Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                        android.view.SurfaceControl.class, null, "getPhysicalDisplayToken", ids[0]);
-                if (t != null) return t;
-            }
-            err.append("SC ids=").append(ids == null ? "null" : ids.length).append("; ");
-        } catch (Throwable t) {
-            err.append("SC: ").append(t.getClass().getSimpleName()).append("; ");
-        }
-        // 3.5) Display 隐藏方法 getPhysicalDisplayId（Display 是公开类，MIUI 裁不到）
-        // → SurfaceControl.getPhysicalDisplayToken(long)
-        try {
-            Context ctx = serviceContext;
-            android.hardware.display.DisplayManager dm = ctx != null
-                    ? (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE) : null;
-            android.view.Display d = dm != null ? dm.getDisplay(android.view.Display.DEFAULT_DISPLAY) : null;
-            if (d != null) {
-                long pid = -1L;
-                try {
-                    pid = (Long) org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                            android.view.Display.class, d, "getPhysicalDisplayId");
-                } catch (Throwable t) {
-                    err.append("Display.getPhysicalDisplayId: ").append(t.getClass().getSimpleName()).append("; ");
-                }
-                if (pid >= 0) {
-                    try {
-                        Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                                android.view.SurfaceControl.class, null, "getPhysicalDisplayToken", pid);
-                        if (t != null) return t;
-                        err.append("token(id=").append(pid).append(")=null; ");
-                    } catch (Throwable t) {
-                        err.append("getPhysicalDisplayToken: ").append(t.getClass().getSimpleName()).append("; ");
-                    }
-                }
-            } else {
-                err.append("主屏 Display=null; ");
-            }
-        } catch (Throwable t) {
-            err.append("Display: ").append(t.getClass().getSimpleName()).append("; ");
-        }
-        // 4) SurfaceControl.getBuiltInDisplay(BUILT_IN_DISPLAY_ID_MAIN)
-        try {
-            Object t = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                    android.view.SurfaceControl.class, null, "getBuiltInDisplay", 0);
-            if (t != null) return t;
-            err.append("BuiltInDisplay=null");
-        } catch (Throwable t) {
-            err.append("BuiltInDisplay: ").append(t.getClass().getSimpleName());
-        }
-        captureDiag = (captureDiag == null ? "" : captureDiag) + " | token 获取: " + err;
-        return null;
     }
 
     @Override

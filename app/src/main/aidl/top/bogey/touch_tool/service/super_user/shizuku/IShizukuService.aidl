@@ -25,10 +25,6 @@ interface IShizukuService {
     // 主屏镜像（DisplayManager.createVirtualDisplay AUTO_MIRROR，shell uid 通道）
     int createMainMirror(int width, int height, in Surface surface) = 17;
     void releaseMainMirror() = 18;
-    // 隐藏 API 直取屏幕：SurfaceControl.screenshot / ScreenCapture.captureDisplay，
-    // shell uid 持有 READ_FRAME_BUFFER，免进程启动免管道传输，screencap 同款内核路径
-    android.graphics.Bitmap captureScreenHidden() = 19;
-    String getCaptureDiag() = 20;
     // 在 shell uid 服务进程内拉起命令，stdout 经管道以 ParcelFileDescriptor 跨 binder 返回
     android.os.ParcelFileDescriptor startProcessStream(in String[] cmd) = 21;
     void stopProcessStream() = 22;

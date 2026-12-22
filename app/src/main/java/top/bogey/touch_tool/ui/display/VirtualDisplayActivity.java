@@ -715,13 +715,12 @@ public class VirtualDisplayActivity extends AppCompatActivity {
         }
         toast("正在逐项实测截图来源…");
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
-        if (mode == 5) mode = 0;
+        if (mode == 5 || mode == 6) mode = 0;
         String modeName = switch (mode) {
             case 1 -> "录屏";
             case 2 -> "无障碍截屏";
             case 3 -> "主屏镜像";
             case 4 -> "H.264帧流";
-            case 6 -> "隐藏API直取";
             case 7 -> "无障碍1";
             default -> "智能";
         };
@@ -782,23 +781,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             // ⓪b 不在此处 stop：保持运行，让 ④ 端到端实测走真实的「流已预热」路径，
             // 与任务运行时一致（常驻流取最新帧）；诊断结束后随会话由服务管理生命周期
 
-            // 1) 隐藏 API 直取 + shell 截屏（screencap）：诊断重置缓存强制实测
-            top.bogey.touch_tool.service.MainAccessibilityService.hiddenCaptureOk = null;
-            long t0 = android.os.SystemClock.elapsedRealtime();
-            android.graphics.Bitmap hid = null;
-            if (top.bogey.touch_tool.service.super_user.SuperUser.getInstance()
-                    instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
-                hid = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) top.bogey.touch_tool.service.super_user.SuperUser.getInstance()).captureScreenHidden();
-            }
-            long costH = android.os.SystemClock.elapsedRealtime() - t0;
-            if (hid != null && !hid.isRecycled()) {
-                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：✅ 正常，全程 ").append(costH).append("ms，")
-                        .append(hid.getWidth()).append("x").append(hid.getHeight()).append("\n");
-            } else {
-                String diag = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) top.bogey.touch_tool.service.super_user.SuperUser.getInstance()).getCaptureDiag();
-                sb.append("① 隐藏 API 直取（SurfaceControl.screenshot）：❌ 不可用（").append(costH).append("ms）")
-                        .append(diag == null || diag.isEmpty() ? "" : "\n    失败原因：" + diag).append("\n");
-            }
+            // 1) shell 截屏（screencap）实测
             long tCap = android.os.SystemClock.elapsedRealtime();
             android.graphics.Bitmap cap = svc.getScreenShotByShellCap();
             long cost0 = android.os.SystemClock.elapsedRealtime() - tCap;

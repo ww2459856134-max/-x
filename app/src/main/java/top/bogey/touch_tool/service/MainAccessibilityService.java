@@ -1579,13 +1579,10 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 帧流未命中时的原因快照（诊断用），成功命中则清空。 */
     public static volatile String lastShotFallback = "";
 
-    /** 隐藏 API 直取可用性缓存（null=未试过；诊断会重置）。 */
-    public static volatile Boolean hiddenCaptureOk = null;
-
-    /** 主屏截图：按 VD_MAIN_SHOT_MODE 取图（_49 起单选通道不含 shell 截屏，旧存量 5 归位智能）。 */
+    /** 主屏截图：按 VD_MAIN_SHOT_MODE 取图（_50 起单选通道不含隐藏 API 直取，旧存量 5/6 归位智能）。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
-        if (mode == 5) mode = 0;
+        if (mode == 5 || mode == 6) mode = 0;
         // 模式 3~7 单选通道：只用指定来源，失败不回退（与模式 2 一致，便于对比测试各通道）
         if (mode >= 3) {
             switch (mode) {
@@ -1617,21 +1614,6 @@ public class MainAccessibilityService extends AccessibilityService {
                     } else {
                         lastShotFallback = "帧流单选启动失败（" + h264Err + "）";
                     }
-                    return null;
-                }
-                case 6: { // 仅隐藏 API 直取（SurfaceControl.screenshot）
-                    if (SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
-                        try {
-                            Bitmap hidden = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) SuperUser.getInstance()).captureScreenHidden();
-                            if (hidden != null && !hidden.isRecycled()) {
-                                replaceScreenShot(hidden);
-                                lastShotSource = "隐藏API直取";
-                                return hidden;
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    lastShotFallback = "隐藏API单选未命中（需 Shizuku 激活）";
                     return null;
                 }
                 case 7: { // 仅无障碍1（预截巡逻版）：后台每秒预截，取图命中新鲜缓存 ~0ms
@@ -1722,18 +1704,6 @@ public class MainAccessibilityService extends AccessibilityService {
     public static boolean lastShellCapWasRaw = false;
 
     public Bitmap getScreenShotByShellCap() {
-        // 最快通道：Shizuku 服务进程内隐藏 API SurfaceControl.screenshot /
-        // ScreenCapture.captureDisplay（READ_FRAME_BUFFER），免 fork 免管道
-        if (SuperUser.getInstance() instanceof top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) {
-            try {
-                Bitmap hidden = ((top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser) SuperUser.getInstance()).captureScreenHidden();
-                if (hidden != null && !hidden.isRecycled()) {
-                    replaceScreenShot(hidden);
-                    return hidden;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
         // 快路径：raw 帧直读
         try {
             Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();
@@ -1746,21 +1716,6 @@ public class MainAccessibilityService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
         // 慢路径：PNG + base64 分块
-        return getScreenShotByShellCapPng();
-    }
-
-    /** 仅 screencap（raw 直读 + PNG 兜底），供智能模式回退链使用，跳过隐藏 API 直取。 */
-    public Bitmap getScreenShotByShellCapRaw() {
-        try {
-            Bitmap raw = top.bogey.touch_tool.utils.ShellScreencap.capture();
-            if (raw != null && !raw.isRecycled()) {
-                lastShellCapWasRaw = true;
-                replaceScreenShot(raw);
-                return raw;
-            }
-            lastShellCapWasRaw = false;
-        } catch (Throwable ignored) {
-        }
         return getScreenShotByShellCapPng();
     }
 

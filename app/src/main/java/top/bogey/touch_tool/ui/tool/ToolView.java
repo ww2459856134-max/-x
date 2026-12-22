@@ -277,13 +277,13 @@ public class ToolView extends Fragment {
         return row;
     }
 
-    /** 主屏截图模式七选一（_49 移除「仅 shell 截屏」后为七项）：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。
-     *  存储值与旧版兼容：6/7 保持原义，旧存量 5（已取消的 shell 模式）归位智能档。 */
-    private static final int[] SHOT_MODE_VALUES = {0, 1, 2, 3, 4, 6, 7};
+    /** 主屏截图模式六选一（_50 移除「隐藏 API 直取」后为六项）：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。
+     *  存储值与旧版兼容：7 保持原义，旧存量 5/6（已取消的 shell 模式/隐藏 API 直取）归位智能档。 */
+    private static final int[] SHOT_MODE_VALUES = {0, 1, 2, 3, 4, 7};
 
     private static void showMainShotModeDialog(android.content.Context context) {
         int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
-        if (current == 5) current = 0; // 已取消模式归位智能
+        if (current == 5 || current == 6) current = 0; // 已取消模式归位智能
         int currentPos = 0;
         for (int i = 0; i < SHOT_MODE_VALUES.length; i++) {
             if (SHOT_MODE_VALUES[i] == current) {
@@ -296,9 +296,8 @@ public class ToolView extends Fragment {
                 "仅无障碍截屏（约 1 秒频控，原始实现）",
                 "仅主屏镜像（Shizuku，毫秒级）",
                 "仅 H.264 帧流（screenrecord 软/硬解）",
-                "仅隐藏 API 直取（SurfaceControl.screenshot，~70ms）",
                 "仅无障碍1（预截巡逻，命中缓存 ~0ms，后台 1 秒一拍）"};
-        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "隐藏API直取", "无障碍1"};
+        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "无障碍1"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                 .setTitle("主屏截图模式（当前：" + labels[currentPos] + "）")
                 .setSingleChoiceItems(modes, currentPos, (d, which) -> {

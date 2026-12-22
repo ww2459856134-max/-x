@@ -46,8 +46,9 @@ public class ShizukuSuperUser implements ISuperUser {
      * Shizuku UserService 显式版本号：服务端代码变更时必须 +1（Shizuku 按 version 决定
      * 是否复用旧服务进程；用 APK versionCode 会导致装新包后旧服务一直被复用，改动不生效）。
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
+     * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      */
-    public static final int USER_SERVICE_VERSION = 6;
+    public static final int USER_SERVICE_VERSION = 7;
 
     @Keep
     public ShizukuSuperUser() {
@@ -290,21 +291,6 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
-    /**
-     * 隐藏 API 直取主屏（shell uid READ_FRAME_BUFFER）：SurfaceFlinger 合成端直接出图，
-     * 免 fork 免管道，预期比 screencap 命令快。失败返回 null（调用方回退 screencap）。
-     */
-    public android.graphics.Bitmap captureScreenHidden() {
-        if (shizukuService == null) return null;
-        try {
-            return shizukuService.captureScreenHidden();
-        } catch (Throwable throwable) {
-            top.bogey.touch_tool.utils.AppLog.e(throwable);
-            lastCaptureDiag = "binder 调用异常：" + throwable;
-            return null;
-        }
-    }
-
     public String lastProcError = "";
 
     /** 在 shell uid 服务进程内拉起命令，返回 stdout 管道（key 隔离：screenrecord/screencap 互不顶杀）。 */
@@ -332,23 +318,6 @@ public class ShizukuSuperUser implements ISuperUser {
         } catch (Throwable ignored) {
         }
     }
-
-    /** 最近一次隐藏 API 截取失败的诊断串（服务端逐签名记录）。 */
-    public String getCaptureDiag() {
-        String remote = "";
-        if (shizukuService != null) {
-            try {
-                remote = shizukuService.getCaptureDiag();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (remote != null && !remote.isEmpty()) {
-            lastCaptureDiag = remote;
-        }
-        return lastCaptureDiag;
-    }
-
-    private String lastCaptureDiag = "";
 
     private void bindShizukuService() {
         if (shizukuService == null) {
