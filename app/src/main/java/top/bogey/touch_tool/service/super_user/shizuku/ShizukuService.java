@@ -528,64 +528,58 @@ public class ShizukuService extends IShizukuService.Stub {
         return dumpDiag;
     }
 
+    /**
+     * 页面控件树（_64f）：经独立 shell 会话执行，不在用户服务进程内 spawn。
+     * 真机实锤：在服务进程内直接 spawn uiautomator 会连带杀死服务进程自身（App 侧 binder DeadObject 且无法重绑）。
+     * 优先 cmd accessibility dump-window-hierarchy（binder 通道，不 spawn 自动化进程），
+     * 失败回退 uiautomator dump（仍在 shell 会话里跑）。XML 用 base64 回读，绕开 UTF-16/转义问题。
+     */
     @Override
     public String dumpWindowHierarchy(int displayId) {
-        String path = "/data/local/tmp/ttx_dump_" + System.currentTimeMillis() + ".xml";
-        String base = "uiautomator dump --compressed";
-        java.util.List<String> cmds = new java.util.ArrayList<>();
-        if (displayId > 0) {
-            cmds.add(base + " --display " + displayId + " " + path);
-            cmds.add(base + " " + path); // ROM 不支持 --display 时退主屏
-        } else {
-            cmds.add(base + " " + path);
+        if (commandShellSession == null) {
+            dumpDiag = "shell 会话未建立";
+            return null;
         }
+        String path = "/data/local/tmp/ttx_dump.xml";
         dumpDiag = "";
         try {
-            for (String cmd : cmds) {
-                for (int retry = 0; retry < 2; retry++) {
-                    Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
-                    String out = readAll(p.getInputStream());
-                    p.waitFor();
-                    java.io.File f = new java.io.File(path);
-                    if (!(f.exists() && f.length() > 0)) {
-                        dumpDiag = "cmd: " + cmd + "\nshell 输出: " + (out == null || out.isEmpty() ? "（无）" : out.trim());
-                    }
-                    if (f.exists() && f.length() > 0) {
-                        byte[] buf = new byte[(int) f.length()];
-                        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-                            int off = 0;
-                            while (off < buf.length) {
-                                int n = in.read(buf, off, buf.length - off);
-                                if (n < 0) break;
-                                off += n;
-                            }
-                        }
-                        f.delete();
-                        dumpDiag = "";
-                        // uiautomator 的 XML 可能是 UTF-8 或 UTF-16LE，按 BOM 判断
-                        if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
-                            return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
-                        }
-                        return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
-                    }
-                    if (retry == 0) Thread.sleep(800L); // 等动画落定（idle state 错误）
+            String dispArg = displayId > 0 ? " --display " + displayId : "";
+            // 方案①：cmd accessibility（binder 通道，服务进程安全）
+            CmdResult r1 = commandShellSession.runCommand("cmd accessibility dump-window-hierarchy" + dispArg + " " + path + " 2>&1; echo EXIT:$?");
+            CmdResult chk = commandShellSession.runCommand("wc -c < " + path + " 2>/dev/null");
+            boolean ok1 = r1.result && chk.result && !chk.output.trim().isEmpty() && !"0".equals(chk.output.trim());
+            if (!ok1) {
+                dumpDiag = "cmd accessibility 失败: " + (r1.output == null ? "" : r1.output.trim()) + "\n";
+                // 方案②：uiautomator（shell 会话内跑）
+                CmdResult r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " " + path + " 2>&1");
+                if (r2.output != null && r2.output.contains("could not get idle")) {
+                    Thread.sleep(800L);
+                    r2 = commandShellSession.runCommand("uiautomator dump --compressed" + dispArg + " " + path + " 2>&1");
+                }
+                chk = commandShellSession.runCommand("wc -c < " + path + " 2>/dev/null");
+                boolean ok2 = r2.result && chk.result && !chk.output.trim().isEmpty() && !"0".equals(chk.output.trim());
+                if (!ok2) {
+                    dumpDiag += "uiautomator 输出: " + (r2.output == null ? "" : r2.output.trim());
+                    return null;
                 }
             }
+            CmdResult b64 = commandShellSession.runCommand("base64 " + path);
+            commandShellSession.runCommand("rm -f " + path);
+            if (!b64.result || b64.output == null || b64.output.isEmpty()) {
+                dumpDiag += "base64 回读失败";
+                return null;
+            }
+            byte[] buf = java.util.Base64.getMimeDecoder().decode(b64.output.replace("\n", ""));
+            dumpDiag = "";
+            // BOM 判编码：uiautomator 可能写 UTF-16LE，cmd accessibility 一般 UTF-8
+            if (buf.length >= 2 && buf[0] == (byte) 0xFF && buf[1] == (byte) 0xFE) {
+                return new String(buf, java.nio.charset.StandardCharsets.UTF_16LE);
+            }
+            return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
         } catch (Throwable t) {
             Log.w(TAG, "dumpWindowHierarchy: " + t);
-        }
-        return null;
-    }
-
-    private static String readAll(java.io.InputStream in) {
-        try {
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            return bos.toString("UTF-8");
-        } catch (Throwable t) {
-            return t.toString();
+            dumpDiag += "异常: " + t;
+            return null;
         }
     }
 
