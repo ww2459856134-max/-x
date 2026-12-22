@@ -628,12 +628,26 @@ public class ShizukuService extends IShizukuService.Stub {
                 String chain = guarded + "; " + readChain + "; echo; echo ---UIA---; cat /data/local/tmp/uia.log";
                 r2 = session.runCommand(chain);
                 bootLog("dump② 第" + rounds + "轮输出长度: " + truncate(String.valueOf(r2.getOutput() == null ? 0 : r2.getOutput().length()), 50)
-                        + " | UIA: " + truncate(r2.getOutput() == null ? "" : r2.getOutput().substring(r2.getOutput().indexOf("---UIA---")).replace("\n", " "), 80));
+                        + " | UIA: " + (r2.getOutput() != null && r2.getOutput().contains("---UIA---")
+                        ? truncate(r2.getOutput().substring(r2.getOutput().indexOf("---UIA---")).replace("\n", " "), 80) : "(无标记)"));
                 if (r2.getOutput() != null && !r2.getOutput().contains("TTX_NODUMP")) break;
                 try {
                     Thread.sleep(1200L);
                 } catch (InterruptedException ignored) {
                     break;
+                }
+            }
+            // _64y：合并链已经把 gzip+base64 数据送回 stdout 时直接使用——实测存在
+            // 「链内读到数据、链后 locateFile 二次探测却失败」的设备（数据到手却被丢弃），
+            // 先解码已到手的输出，成功即返回，不再依赖后续文件定位
+            if (r2 != null && r2.getOutput() != null && r2.getOutput().contains("---UIA---")) {
+                String b64Head = r2.getOutput().substring(0, r2.getOutput().indexOf("---UIA---"));
+                if (b64Head.length() > 100 && !b64Head.contains("TTX_NODUMP")) {
+                    String xml = decodeGzipB64(r2.getOutput());
+                    if (xml != null) {
+                        dumpDiag = "";
+                        return xml;
+                    }
                 }
             }
             // 本次会话内原子定位：候选路径按优先级探测，避免跨命令状态漂移
