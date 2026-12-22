@@ -95,8 +95,9 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         });
     }
 
-    /** 悬浮窗诊断（_65l）：把拦截原因写进相关任务的日志 */
+    /** 悬浮窗诊断（_65l）：把拦截原因写进相关任务的日志（_65q 起跟随「详细日志」开关） */
     private static void diagLog(List<TaskInfoSummary.ManualExecuteInfo> actions, String reason) {
+        if (!SettingSaver.TASK_DETAIL_LOG.get()) return;
         for (TaskInfoSummary.ManualExecuteInfo info : actions) {
             LogSaver.getInstance().addLog(info.task().getId(), new LogInfo(new NormalLog("[悬浮窗诊断] " + reason)), true);
         }
@@ -271,12 +272,14 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
 
         needRemove.forEach(PlayFloatItemView::tryRemoveFromParent);
 
-        // 悬浮窗诊断（_65m/_65n/_65o）：更新完成后输出每个按钮的处置与最终数量，写入所有匹配任务的日志
-        for (TaskInfoSummary.ManualExecuteInfo info : actions) {
-            LogSaver.getInstance().addLog(info.task().getId(),
-                    new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 →" + diag + "，最终按钮数=" + binding.buttonBox.getChildCount()
-                            + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
-                            + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
+        // 悬浮窗诊断（_65m/_65n/_65o）：更新完成后输出每个按钮的处置与最终数量，写入所有匹配任务的日志（跟随「详细日志」开关）
+        if (SettingSaver.TASK_DETAIL_LOG.get()) {
+            for (TaskInfoSummary.ManualExecuteInfo info : actions) {
+                LogSaver.getInstance().addLog(info.task().getId(),
+                        new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 →" + diag + "，最终按钮数=" + binding.buttonBox.getChildCount()
+                                + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
+                                + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
+            }
         }
     }
 
@@ -425,7 +428,8 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 .setSpecial(true)
                 .setHideByScreenshot(SettingSaver.MANUAL_PLAY_VIEW_HIDE_WHEN_SCREENSHOT.get())
                 .show();
-        // 悬浮窗诊断（_65m）：确认 show() 是否真正挂载（写入第一个按钮对应任务的日志）
+        // 悬浮窗诊断（_65m）：确认 show() 是否真正挂载（写入第一个按钮对应任务的日志，跟随「详细日志」开关）
+        if (!SettingSaver.TASK_DETAIL_LOG.get()) return;
         postDelayed(() -> {
             if (binding.buttonBox.getChildCount() == 0) return;
             PlayFloatItemView item = (PlayFloatItemView) binding.buttonBox.getChildAt(0);
