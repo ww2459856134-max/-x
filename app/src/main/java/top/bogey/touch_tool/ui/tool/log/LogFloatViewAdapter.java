@@ -266,7 +266,7 @@ public class LogFloatViewAdapter extends TreeAdapter {
             this.actionBinding = binding;
 
             // 动作日志行复制（_66a）：复制时间+动作名+输出值，方便分享排错
-            binding.actionCopyButton.setOnClickListener(v -> {
+            binding.copyButton.setOnClickListener(v -> {
                 LogInfo logInfo = (LogInfo) node.getData();
                 if (logInfo == null) return;
                 Log log = logInfo.getLogObject();
