@@ -77,6 +77,10 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             diagLog(actions, "KeepAliveFloatView 不存在，无法挂载悬浮窗");
             return;
         }
+        // 悬浮窗诊断（_65m）：放行路径也记录，定位「匹配成功但按钮不出现」
+        Point pos = SettingSaver.MANUAL_PLAY_VIEW_POS.get();
+        diagLog(actions, "过滤放行 → 任务数=" + actions.size() + "，记录位置=(" + pos.x + "," + pos.y + ")，悬浮窗"
+                + (FloatWindow.getView(PlayFloatView.class.getName()) == null ? "不存在将新建" : "已存在将更新"));
         new Handler(Looper.getMainLooper()).post(() -> {
             View playFloatView = FloatWindow.getView(PlayFloatView.class.getName());
             if (playFloatView == null) {
@@ -243,6 +247,14 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         if (expand) refreshExpand(true);
 
         needRemove.forEach(PlayFloatItemView::tryRemoveFromParent);
+
+        // 悬浮窗诊断（_65m）：更新完成后输出按钮数量与展开态
+        if (!actions.isEmpty()) {
+            LogSaver.getInstance().addLog(actions.get(0).task().getId(),
+                    new LogInfo(new NormalLog("[悬浮窗诊断] setActions 完成 → 按钮数=" + binding.buttonBox.getChildCount()
+                            + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
+                            + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
+        }
     }
 
     private void refreshExpand(boolean expand) {
@@ -380,6 +392,15 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 .setSpecial(true)
                 .setHideByScreenshot(SettingSaver.MANUAL_PLAY_VIEW_HIDE_WHEN_SCREENSHOT.get())
                 .show();
+        // 悬浮窗诊断（_65m）：确认 show() 是否真正挂载（写入第一个按钮对应任务的日志）
+        postDelayed(() -> {
+            if (binding.buttonBox.getChildCount() == 0) return;
+            PlayFloatItemView item = (PlayFloatItemView) binding.buttonBox.getChildAt(0);
+            LogSaver.getInstance().addLog(item.getTask().getId(),
+                    new LogInfo(new NormalLog("[悬浮窗诊断] show() 执行 → 位置=(" + pos.x + "," + pos.y
+                            + ")，窗口" + (FloatWindow.getView(PlayFloatView.class.getName()) != null ? "已挂载" : "未挂载！")
+                            + "，可见性=" + (getParent() == null ? "无父容器" : Integer.toString(getVisibility())))), true);
+        }, 300);
     }
 
     @Override
