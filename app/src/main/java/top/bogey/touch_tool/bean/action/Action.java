@@ -405,7 +405,26 @@ public abstract class Action extends Identity implements PinListener {
     public <T extends PinObject> T getPinValue(TaskRunnable runnable, Pin pin) {
         if (pin.isOut()) {
             resetReturnValue(runnable, pin);
-            calculate(runnable, pin);
+            // 数据卡角标（_45）：获取时间等无执行针脚的纯计算卡从不过 executeNext，
+            // 之前没有任何运行记录、编辑页角标永远空白。这里在取值时补记：
+            // 先打运行中标记（角标实时蓝点），算完记成功/失败+耗时（叶子语义 own=总耗时）
+            String taskId = runnable.getStartTask().getId();
+            long calcStartTime = System.currentTimeMillis();
+            RunResultSaver.getInstance().markRunning(this, taskId);
+            try {
+                calculate(runnable, pin);
+                RunResultSaver.getInstance().record(this,
+                        top.bogey.touch_tool.bean.other.run.ActionRunResult.STATUS_SUCCESS,
+                        System.currentTimeMillis() - calcStartTime, taskId, null, null,
+                        System.currentTimeMillis() - calcStartTime);
+            } catch (Exception e) {
+                RunResultSaver.getInstance().record(this,
+                        top.bogey.touch_tool.bean.other.run.ActionRunResult.STATUS_ERROR,
+                        System.currentTimeMillis() - calcStartTime, taskId, null,
+                        e.getClass().getSimpleName(),
+                        System.currentTimeMillis() - calcStartTime);
+                throw e;
+            }
             runnable.addDebugLog(this, 0);
             runnable.addCalculateProgress(this);
             pin.recordRunValue(pin.getValue());
