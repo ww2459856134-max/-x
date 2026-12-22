@@ -24,7 +24,7 @@ import top.bogey.touch_tool.utils.DisplayUtil;
 
 /**
  * 日志时间线视图（_66d）：甘特图式展示每个动作的发生时刻与耗时。
- * 每行一个动作，色块横向位置 = 发生时刻，长度 = 耗时（下一条日志时间 - 本条时间）。
+ * 每行一个动作，色块横向位置 = 发生时刻，长度 = 耗时；数据由外层链式推进构建（_66h）。
  * 点击色块回调选中，由外层展示详情。
  */
 public class LogTimelineView extends View {
@@ -41,7 +41,7 @@ public class LogTimelineView extends View {
         void onSelect(Entry entry);
     }
 
-    private static final long[] TICK_STEPS = {100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000};
+    private static final long[] TICK_STEPS = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000};
 
     private final int rowHeight = (int) DisplayUtil.dp2px(getContext(), 36);
     private final int rulerHeight = (int) DisplayUtil.dp2px(getContext(), 22);
@@ -204,8 +204,9 @@ public class LogTimelineView extends View {
         }
     }
 
-    /** 相对时间格式化：1 分钟内显示 0.12s，超出一分钟显示 1m05s */
+    /** 相对时间格式化：1 秒内显示 x ms，1 分钟内显示 0.12s，超出一分钟显示 1m05s */
     private String relTime(long ms) {
+        if (ms < 1000) return ms + "ms";
         if (ms < 60000) return String.format("%.2fs", ms / 1000f);
         return (ms / 60000) + "m" + String.format("%02d", (int) (ms % 60000 / 1000)) + "s";
     }

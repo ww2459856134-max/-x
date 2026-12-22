@@ -200,41 +200,40 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
     }
 
     /**
-     * 构建时间线数据：按日志树 DFS 顺序遍历（即执行顺序），携带层级深度；
-     * 每条日志耗时优先用真实记录的起止时间（_66e/_66f），旧日志退回「下一条日志时间」推导。
+     * 构建时间线数据：链式推进（_66h）——从 0ms 开始，每个动作接在上一个动作结束的位置，
+     * 形成连续的执行序列（0ms→1ms→2ms→…），耗时用真实值（最小 1ms）。
+     * 父流程动作（如顺序执行）只占 1ms 启动开销，长条延伸到最后一个子动作结束。
      */
     private List<LogTimelineView.Entry> buildTimelineEntries() {
         List<LogTimelineView.Entry> entries = new ArrayList<>();
-        collectTimelineEntries(adapter.getRootNodes(), 0, entries);
-
-        // 无结束时间的条目（旧日志/普通日志）：退回用下一条日志的开始时间兜底
-        for (int i = 0; i < entries.size(); i++) {
-            LogTimelineView.Entry entry = entries.get(i);
-            if (entry.end > entry.start) continue;
-            long end = entry.start + 800;
-            for (int j = i + 1; j < entries.size(); j++) {
-                if (entries.get(j).start >= entry.start) {
-                    end = entries.get(j).start;
-                    break;
-                }
-            }
-            if (end <= entry.start) end = entry.start + 100;
-            entry.end = end;
-        }
+        collectTimelineEntries(adapter.getRootNodes(), 0, 0L, entries);
         return entries;
     }
 
-    private void collectTimelineEntries(List<TreeNode> nodes, int depth, List<LogTimelineView.Entry> entries) {
+    /** @return 该层节点全部执行完后的时间（ms，链式游标） */
+    private long collectTimelineEntries(List<TreeNode> nodes, int depth, long cursor, List<LogTimelineView.Entry> entries) {
         for (TreeNode treeNode : nodes) {
             LogInfo logInfo = (LogInfo) treeNode.getData();
+            boolean hasChildren = !treeNode.getChildren().isEmpty();
+            LogTimelineView.Entry entry = null;
+            long entryCursor = cursor;
             if (logInfo != null) {
                 Log log = logInfo.getLogObject();
                 if (!(log instanceof DateTimeLog)) {
-                    LogTimelineView.Entry entry = new LogTimelineView.Entry();
-                    entry.start = logInfo.getTime();
-                    entry.end = logInfo.getEndTime();
+                    entry = new LogTimelineView.Entry();
+                    entry.start = cursor;
                     entry.depth = depth;
                     entry.source = logInfo;
+
+                    long self = logInfo.getEndTime() - logInfo.getTime();
+                    if (hasChildren) {
+                        // 父流程动作的真实耗时包含全部子动作，只计 1ms 启动开销，end 由子树回填
+                        self = 1;
+                    } else {
+                        // 叶子动作：用真实耗时，无效或过小则至少 1ms，保证可见
+                        if (self <= 0) self = 1;
+                    }
+                    entry.end = cursor + self;
 
                     if (log instanceof ActionLog actionLog) {
                         entry.name = actionLog.getLog();
@@ -248,10 +247,14 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
                                 : ContextCompat.getColor(getContext(), R.color.timeline_flow);
                     }
                     entries.add(entry);
+                    entryCursor = entry.end;
                 }
             }
-            collectTimelineEntries(treeNode.getChildren(), depth + 1, entries);
+            long childEnd = collectTimelineEntries(treeNode.getChildren(), depth + 1, entryCursor, entries);
+            if (entry != null && childEnd > entry.end) entry.end = childEnd;
+            cursor = Math.max(childEnd, entryCursor);
         }
+        return cursor;
     }
 
     /** 按动作类型分类着色：识图（青）/触摸（橙）/应用（蓝）/流程等待（灰）/其他（主题色） */
@@ -285,17 +288,18 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
     }
 
     private void showTimelineDetail(LogTimelineView.Entry entry) {
-        Context context = getContext();
-        binding.timelineDetailTitle.setText(entry.name);
         long duration = entry.end - entry.start;
-        String durationText = duration < 60000
-                ? String.format("%.2f 秒", duration / 1000f)
-                : (duration / 60000) + " 分 " + (duration % 60000 / 1000) + " 秒";
         binding.timelineDetailText.setText(
-                AppUtil.formatDateTime(context, entry.start, false, false)
-                        + " · 耗时 " + durationText
+                relTime(entry.start) + " 开始 · 耗时 " + relTime(duration)
                         + (entry.fail ? " · 失败" : ""));
         binding.timelineDetail.setVisibility(VISIBLE);
+    }
+
+    /** 相对时间格式化：1ms~999ms 显示 x ms，以上显示秒/分秒 */
+    private String relTime(long ms) {
+        if (ms < 1000) return ms + " ms";
+        if (ms < 60000) return String.format("%.2f 秒", ms / 1000f);
+        return (ms / 60000) + " 分 " + (ms % 60000 / 1000) + " 秒";
     }
 
     /**
