@@ -473,29 +473,23 @@ public class TaskRunnable implements Runnable {
         cacheLogList.add(logInfo);
     }
 
-    /** 计算型动作日志的起始时间：getPinValue 在 calculate 前设置，addDebugLog(0) 时使用（_66e） */
-    private long calcDebugStartTime = 0;
-    // 对应的高精度纳秒时钟（_66j），微秒级耗时靠它
-    private long calcDebugStartNanos = 0;
-
-    public void markCalcDebugStart(long time) {
-        calcDebugStartTime = time;
-        calcDebugStartNanos = android.os.SystemClock.elapsedRealtimeNanos();
+    /** 计算型动作日志（_66l）：起止时间由调用方以局部变量传入（纳秒时钟），不再走共享成员——
+     *  旧实现 markCalcDebugStart 存在共享状态里，异常/嵌套取值时残留会污染下一条日志的起点，
+     *  导致时间线父子动作衔接错位（开始时间相同甚至倒退）、耗时被夸大 */
+    public void addDebugLog(Action action, int stackOption, long calcStartMillis, long calcStartNanos) {
+        if (action instanceof InnerStartAction) return;
+        if (!debug) return;
+        LogInfo logInfo = new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0));
+        logInfo.setTime(calcStartMillis);
+        logInfo.setStartNanos(calcStartNanos);
+        logInfo.setEndTime(System.currentTimeMillis());
+        addLog(logInfo, stackOption);
     }
 
     public void addDebugLog(Action action, int stackOption) {
         if (action instanceof InnerStartAction) return;
         if (debug) {
             LogInfo logInfo = new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0));
-            // 计算型动作（stackOption=0）：日志原在算完后才创建，开始时间取 calculate 前记录的值，
-            // 结束时间取当前时间——否则识别耗时会被错误地算到上一条日志头上
-            if (stackOption == 0 && calcDebugStartTime > 0) {
-                logInfo.setTime(calcDebugStartTime);
-                logInfo.setStartNanos(calcDebugStartNanos);
-                logInfo.setEndTime(System.currentTimeMillis());
-                calcDebugStartTime = 0;
-                calcDebugStartNanos = 0;
-            }
             addLog(logInfo, stackOption);
         }
     }
