@@ -22,7 +22,13 @@ public class ShotPerf {
 
     private static final LinkedHashMap<String, Ring> rings = new LinkedHashMap<>();
 
+    /** 诊断采集总开关（_61）：关闭即停止采样，已有样本保留供诊断卡回看。 */
+    private static boolean enabled() {
+        return top.bogey.touch_tool.bean.save.setting.SettingSaver.DIAG_ENABLED.get();
+    }
+
     public static void ok(String channel, long ms) {
+        if (!enabled()) return;
         synchronized (rings) {
             Ring r = rings.computeIfAbsent(channel, k -> new Ring());
             r.samples.addLast(ms);
@@ -31,6 +37,7 @@ public class ShotPerf {
     }
 
     public static void fail(String channel) {
+        if (!enabled()) return;
         synchronized (rings) {
             rings.computeIfAbsent(channel, k -> new Ring()).fail++;
         }

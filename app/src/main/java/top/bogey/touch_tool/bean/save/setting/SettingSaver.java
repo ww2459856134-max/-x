@@ -128,6 +128,10 @@ public class SettingSaver {
     /// 实测 32K 字符的码降到 ~12K（-62%）；q90 重编码与 q100 原图的像素平均差 1/255，
     /// NCC 匹配相似度影响 <0.01（阈值 0.8，余量巨大）。关闭则原图直出不再压缩
     public final static SettingSave<Boolean> SHARE_IMAGE_LOSSY = new SettingSave<>("SHARE_IMAGE_LOSSY", true);
+
+    /// 诊断采集总开关（_61）：关闭后停止取图/识图耗时采样（ShotPerf）与主线程卡顿看门狗（DevDiag），
+    /// 诊断卡仍可手动打开查看静态信息，但不产生任何后台开销。默认开。
+    public final static SettingSave<Boolean> DIAG_ENABLED = new SettingSave<>("DIAG_ENABLED", true);
     /// 金字塔粗筛档位（存设置 index）：0=自动（默认，K8 优先/小模板退 K4/再退全图直扫），
     /// 1=禁用（全图直扫，最准但最慢），2=强制 K4，3=强制 K8。实测 145px 模板 K8 比直扫快 10 倍、
     /// 结果与直扫完全一致；K4 比 K8 慢 ~40% 但粗筛信号更保真（小模板兜底档）。

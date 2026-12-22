@@ -124,7 +124,8 @@ public final class DevDiag {
                         return;
                     }
                     long delta = SystemClock.uptimeMillis() - lastBeatMs;
-                    if (delta > STALL_MS && !stallReported) {
+                    if (delta > STALL_MS && !stallReported
+                            && top.bogey.touch_tool.bean.save.setting.SettingSaver.DIAG_ENABLED.get()) {
                         stallReported = true;
                         dumpStall(delta);
                     }

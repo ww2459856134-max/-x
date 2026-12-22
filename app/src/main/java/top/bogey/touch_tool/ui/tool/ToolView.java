@@ -158,6 +158,10 @@ public class ToolView extends Fragment {
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(tip);
 
+        // 诊断采集总开关（_61）：控制后台采样与看门狗，诊断卡本身仍可手动打开
+        root.addView(switchRow(context, "诊断采集", "关闭后停止取图/识图耗时采样与卡顿看门狗（零后台开销）；诊断卡仍可手动打开，已有样本保留可回看",
+                SettingSaver.DIAG_ENABLED));
+
         java.text.DecimalFormat df = new java.text.DecimalFormat("0.0");
         // 磁盘占用：目录遍历较重，打开对话框时算一次，不做每秒轮询
         final String diskStat = top.bogey.touch_tool.utils.DevDiag.diskUsage(context);
