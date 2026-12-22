@@ -223,7 +223,9 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     }
 
     public void setActions(List<TaskInfoSummary.ManualExecuteInfo> actions) {
-        Set<ManualStartAction> already = new HashSet<>();
+        // 悬浮窗修复（_65p）：不同任务复制后动作 uid+id 可能相同，Identity.equals 会把第二个任务的按钮误判为
+        // 「已存在」而跳过（单任务正常、多任务少按钮）——改用 任务ID+动作ID 复合键判重
+        Set<String> already = new HashSet<>();
         Set<PlayFloatItemView> needRemove = new HashSet<>();
         StringBuilder diag = new StringBuilder();
 
@@ -236,7 +238,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 Task task = info.task();
                 ManualStartAction action = info.action();
                 if (itemView.check(task, action)) {
-                    already.add(action);
+                    already.add(dedupKey(task, action));
                     itemView.setNeedRemove(false);
                     flag = false;
                     diag.append(" [保留]").append(task.getTitle());
@@ -254,7 +256,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             Task task = info.task();
             ManualStartAction action = info.action();
             if (action.isExpand()) expand = true;
-            if (already.contains(action)) {
+            if (already.contains(dedupKey(task, action))) {
                 diag.append(" [跳过-已存在]").append(task.getTitle());
                 continue;
             }
@@ -262,6 +264,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             itemView.applySurfaceStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get());
             itemView.setVisibility(isHideNotRunningPlayItem() ? View.GONE : View.VISIBLE);
             binding.buttonBox.addView(itemView);
+            already.add(dedupKey(task, action));
             diag.append(" [新增]").append(task.getTitle());
         }
         if (expand) refreshExpand(true);
@@ -275,6 +278,10 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                             + "，展开态=" + SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get()
                             + "，隐藏未运行=" + isHideNotRunningPlayItem())), true);
         }
+    }
+
+    private static String dedupKey(Task task, ManualStartAction action) {
+        return task.getId() + "|" + action.getId();
     }
 
     private void refreshExpand(boolean expand) {
