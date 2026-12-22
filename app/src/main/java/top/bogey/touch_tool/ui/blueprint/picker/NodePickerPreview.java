@@ -28,12 +28,20 @@ import top.bogey.touch_tool.utils.float_window_manager.FloatWindow;
 public class NodePickerPreview extends BasePicker<String> {
     private final FloatPickerNodePreviewBinding binding;
     private final PinNodePathString nodePath;
+    /** 外部控件树（_64r）：非空时选择器与查找都走注入数据（如 Shizuku dump），不走无障碍源。 */
+    private final java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> externalRoots;
     private boolean test;
 
     @SuppressLint("DefaultLocale")
     public NodePickerPreview(@NonNull Context context, StringResultCallback callback, String path) {
+        this(context, callback, path, null);
+    }
+
+    public NodePickerPreview(@NonNull Context context, StringResultCallback callback, String path,
+                             java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> externalRoots) {
         super(context, callback);
         binding = FloatPickerNodePreviewBinding.inflate(LayoutInflater.from(context), this, true);
+        this.externalRoots = externalRoots;
         nodePath = new PinNodePathString(path);
 
         binding.switchButton.setVisibility(VISIBLE);
@@ -57,7 +65,7 @@ public class NodePickerPreview extends BasePicker<String> {
         binding.pickerButton.setOnClickListener(v -> new NodePicker(context, result -> {
             nodePath.setValue(result);
             binding.pathText.setText(nodePath.getSimpleValue(10, true));
-        }, nodePath.getValue()).show());
+        }, nodePath.getValue(), externalRoots).show());
 
         binding.copyButton.setOnClickListener(v -> AppUtil.copyToClipboard(getContext(), nodePath.getValue()));
 
@@ -70,11 +78,17 @@ public class NodePickerPreview extends BasePicker<String> {
         });
 
         binding.touchButton.setOnClickListener(v -> {
-            NodeInfo nodeInfo = nodePath.findNode(NodeInfo.getWindows(), true);
+            java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> roots =
+                    externalRoots != null ? externalRoots : top.bogey.touch_tool.bean.other.NodeInfo.getWindows();
+            NodeInfo nodeInfo = nodePath.findNode(roots, true);
             if (nodeInfo == null) return;
             MarkTargetFloatView.showTargetArea(nodeInfo.area);
-            nodeInfo.node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            if (nodeInfo.node != null) nodeInfo.node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         });
+    }
+
+    private java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> searchRoots() {
+        return externalRoots != null ? externalRoots : top.bogey.touch_tool.bean.other.NodeInfo.getWindows();
     }
 
     private void matchImage() {
@@ -82,7 +96,7 @@ public class NodePickerPreview extends BasePicker<String> {
         if (service == null || !service.isEnabled()) return;
         Bitmap bitmap = service.tryGetScreenShot();
         if (bitmap != null) {
-            NodeInfo nodeInfo = nodePath.findNode(NodeInfo.getWindows(), true);
+            NodeInfo nodeInfo = nodePath.findNode(searchRoots(), true);
             // 控件不存在或区域为空（宽高为零，如已移除的控件）时无法截取，清空预览
             if (nodeInfo == null || nodeInfo.area == null || nodeInfo.area.isEmpty()) {
                 binding.matchedImage.setImageDrawable(null);

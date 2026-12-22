@@ -165,7 +165,17 @@ public class ToolView extends Fragment {
                 if (roots.isEmpty()) {
                     showUiDumpFailDialog(context, failFinal);
                 } else {
-                    top.bogey.touch_tool.ui.blueprint.picker.NodePicker.showPicker(null, roots);
+                    // 与「控件信息」一致：先出「选择控件」预览悬浮窗，再进全屏选择器
+                    top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView keepView =
+                            (top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView)
+                                    top.bogey.touch_tool.utils.float_window_manager.FloatWindow.getView(
+                                            top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView.class.getName());
+                    if (keepView == null) {
+                        top.bogey.touch_tool.ui.blueprint.picker.NodePicker.showPicker(null, roots);
+                    } else {
+                        new top.bogey.touch_tool.ui.blueprint.picker.NodePickerPreview(
+                                keepView.getThemeContext(), null, null, roots).show();
+                    }
                 }
             });
         });
