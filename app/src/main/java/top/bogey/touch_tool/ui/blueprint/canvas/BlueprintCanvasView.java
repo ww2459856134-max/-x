@@ -843,22 +843,20 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
         public void onFocusLinkedCard(Pin pin) {
-            HashMap<String, PinNode> map;
             Intrinsics.checkNotNullParameter(pin, "pin");
             Task currentTask = BlueprintCanvasView.this.getScene().getCurrentTask();
             if (currentTask == null) {
                 return;
             }
-            if (!pin.hasDirectLinks()) {
-                Pin linkedPin = pin.getLinkedPin(currentTask);
-                if (linkedPin == null) {
-                    return;
-                }
-                BlueprintCanvasView blueprintCanvasView2 = BlueprintCanvasView.this;
-                String ownerId2 = linkedPin.getOwnerId();
-                Intrinsics.checkNotNullExpressionValue(ownerId2, "getOwnerId(...)");
-                blueprintCanvasView2.focusCard(ownerId2);
+            // _65t 修复：恢复 _65s 误删的普通连线针脚单击定位（原来 net 分支后有 fall-through）
+            Pin linkedPin = pin.getLinkedPin(currentTask);
+            if (linkedPin == null) {
+                return;
             }
+            BlueprintCanvasView blueprintCanvasView2 = BlueprintCanvasView.this;
+            String ownerId2 = linkedPin.getOwnerId();
+            Intrinsics.checkNotNullExpressionValue(ownerId2, "getOwnerId(...)");
+            blueprintCanvasView2.focusCard(ownerId2);
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
