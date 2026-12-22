@@ -143,7 +143,8 @@ public class ToolView extends Fragment {
                 .show();
     }
 
-    /** 页面控件树（_64）：Shizuku uiautomator dump 当前页面控件列表，点条目复制坐标。 */
+    /** 页面控件树（_64r）：Shizuku dump 解析为控件树，用「控件信息」同款全屏选择器展示——
+     *  全屏框选控件、点选查看信息与稳定度、支持搜索与上下左右导航；失败回落文本诊断。 */
     private static void showUiDumpDialog(android.content.Context context) {
         android.widget.Toast.makeText(context, "正在读取页面控件…", android.widget.Toast.LENGTH_SHORT).show();
         top.bogey.touch_tool.utils.ThreadUtil.execute(() -> {
@@ -157,44 +158,34 @@ public class ToolView extends Fragment {
                 xml = shizuku.dumpWindowHierarchy(0);
                 failReason = shizuku.lastDumpDiag;
             }
-            String xmlFinal = xml;
             String failFinal = failReason;
+            java.util.List<top.bogey.touch_tool.bean.other.NodeInfo> roots = top.bogey.touch_tool.utils.UiHierarchy.parseTree(xml);
             android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
             handler.post(() -> {
-                java.util.List<top.bogey.touch_tool.utils.UiHierarchy.Node> nodes = top.bogey.touch_tool.utils.UiHierarchy.parse(xmlFinal);
-                StringBuilder sb = new StringBuilder();
-                if (nodes.isEmpty()) {
-                    sb.append("❌ 读取失败\n").append(failFinal == null || failFinal.isEmpty()
-                            ? "原因未知（可稍后重试）" : failFinal)
-                            .append("\n\n常见原因：页面动画未落定（稍候重试）、弹窗抢了焦点、目标 App 禁止辅助读取。");
+                if (roots.isEmpty()) {
+                    showUiDumpFailDialog(context, failFinal);
                 } else {
-                    sb.append("共 ").append(nodes.size()).append(" 个控件（点条目复制，可粘贴进识图/点击卡）：\n\n");
-                    for (top.bogey.touch_tool.utils.UiHierarchy.Node n : nodes) {
-                        sb.append(n.summary()).append('\n');
-                    }
+                    top.bogey.touch_tool.ui.blueprint.picker.NodePicker.showPicker(null, roots);
                 }
-                String content = sb.toString();
-
-                android.widget.ScrollView scroll = new android.widget.ScrollView(context);
-                android.widget.TextView body = new android.widget.TextView(context);
-                body.setTextSize(13);
-                body.setTypeface(android.graphics.Typeface.MONOSPACE);
-                body.setText(content);
-                body.setTextIsSelectable(true);
-                scroll.addView(body);
-
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
-                        .setTitle("页面控件树")
-                        .setView(scroll)
-                        .setPositiveButton("复制全部", (d, w) -> {
-                            android.content.ClipboardManager cm = (android.content.ClipboardManager) context.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("控件树", content));
-                            android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show();
-                        })
-                        .setNegativeButton("完成", null)
-                        .show();
             });
         });
+    }
+
+    private static void showUiDumpFailDialog(android.content.Context context, String failReason) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("❌ 读取失败\n").append(failReason == null || failReason.isEmpty()
+                ? "原因未知（可稍后重试）" : failReason)
+                .append("\n\n常见原因：页面动画未落定（稍候重试）、弹窗抢了焦点、目标 App 禁止辅助读取。");
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle("页面控件树")
+                .setMessage(sb.toString())
+                .setPositiveButton("复制原因", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) context.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("控件树诊断", sb.toString()));
+                    android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("完成", null)
+                .show();
     }
 
     /** 内存诊断：实时展示进程内存与各识别缓存占用，定位「跑多了变卡」是 CPU 满载还是内存高 */

@@ -63,29 +63,41 @@ public class NodePicker extends FullScreenPicker<NodeInfo> implements NodePicker
     private List<NodeInfo> cachedFindNodes = new ArrayList<>();
 
     public static void showPicker(ResultCallback<NodeInfo> callback) {
+        showPicker(callback, null);
+    }
+
+    /** 外部控件树模式（_64r）：roots 由调用方注入（如 Shizuku dump 解析结果），不走无障碍源。 */
+    public static void showPicker(ResultCallback<NodeInfo> callback, List<NodeInfo> externalRoots) {
         KeepAliveFloatView keepView = (KeepAliveFloatView) FloatWindow.getView(KeepAliveFloatView.class.getName());
         if (keepView == null) return;
         new Handler(Looper.getMainLooper()).post(() -> {
-            NodePicker nodePicker = new NodePicker(keepView.getThemeContext(), callback, "");
+            NodePicker nodePicker = new NodePicker(keepView.getThemeContext(), callback, "", externalRoots);
             nodePicker.setFloatCallback(new NodePickerCallback(nodePicker));
             nodePicker.show();
         });
     }
 
     public NodePicker(@NonNull Context context, ResultCallback<NodeInfo> callback, String path) {
+        this(context, callback, path, null);
+    }
+
+    public NodePicker(@NonNull Context context, ResultCallback<NodeInfo> callback, String path, List<NodeInfo> externalRoots) {
         super(context, callback);
 
         editable = true;
         nodePath = new PinNodePathString(path);
         binding = FloatPickerNodeBinding.inflate(LayoutInflater.from(context), this, true);
 
+        if (externalRoots != null) roots = externalRoots;
         adapter = new NodePickerTreeAdapter(this, roots);
         binding.widgetRecyclerView.setAdapter(adapter);
         // 不知道为啥，webview需要第二次才能正常显示节点
-        postDelayed(() -> {
-            roots = NodeInfo.getWindows();
-            adapter.setRoots(roots);
-        }, 50);
+        if (externalRoots == null) {
+            postDelayed(() -> {
+                roots = NodeInfo.getWindows();
+                adapter.setRoots(roots);
+            }, 50);
+        }
 
         gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         gridPaint.setStrokeCap(Paint.Cap.ROUND);
