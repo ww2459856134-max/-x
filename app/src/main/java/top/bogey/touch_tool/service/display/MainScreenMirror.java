@@ -301,7 +301,9 @@ public class MainScreenMirror {
             synchronized (frameLock) {
                 cacheTs = SystemClock.elapsedRealtime();
             }
-            refillSpare();
+            // _40 修正：心跳不再补货副本池——原「闲时预 copy」设计会每 0.5~2s 把池子
+            // 补回 8 张（~80MB），与闲时收缩直接打架（收缩刚释放，心跳立刻重造）。
+            // 补货只跟取图走：take 后 refillSpare 补满，空闲收缩到 2 张保持不变。
         } catch (Throwable ignored) {
         }
     }
