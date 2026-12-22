@@ -81,7 +81,8 @@ public abstract class PinView extends FrameLayout implements PinListener {
         // 折叠态：卡片只有一排接口，复制/删除/拖拽按钮本来就不可见，
         // 这里直接不建，等卡片展开（applyExpandMode）时再补。是否可删仍按原规则登记，
         // 展开时据此设置可见性与点击行为
-        expandMode = card.isLightPin(pin.getId());
+        // card 可为 null（PinCachedView 缓存视图无宿主卡片），折叠态直接按可展开处理
+        expandMode = card == null || card.isLightPin(pin.getId());
 
         Button removeButton = getRemoveButton();
         if (removeButton != null) {
@@ -216,6 +217,8 @@ public abstract class PinView extends FrameLayout implements PinListener {
     }
 
     public void expand(Action.ExpandType expandType) {
+        // 缓存视图（PinCachedView）无宿主卡片，形态固定，跟随卡片展开无意义
+        if (card == null) return;
         // 形态始终跟着卡片走（造卡时卡片已设好折叠态，这里再对齐一次成本极低）
         boolean light = card.isLightPin(pin.getId());
         if (expandMode != light) {
@@ -256,6 +259,8 @@ public abstract class PinView extends FrameLayout implements PinListener {
 
     public PointF getSlotPosInLayout(float scale) {
         View view = getSlotBox();
+        // 缓存视图无宿主卡片，不存在画布坐标语义，给安全零值
+        if (card == null) return new PointF(0, 0);
         PointF pos = DisplayUtil.getLocationRelativeToView(view, card);
         pos.x *= scale;
         pos.y *= scale;

@@ -475,6 +475,15 @@ public class ShizukuSuperUser implements ISuperUser {
         // 取最后一段完整崩溃（含异常头，tail 50 行会把异常头截掉只剩栈尾）
         String crash = serverCmd(new String[]{"sh", "-c", "logcat -b crash -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL' | tail -n 100"});
         sb.append("crash 缓冲区: ").append(crash == null || crash.isEmpty() ? "（空，无崩溃记录）" : crash);
+        // events 缓冲区的 am_kill/am_proc_died 会记录谁杀的进程、什么原因（_64o）
+        String kill = serverCmd(new String[]{"sh", "-c", "logcat -b events -d -t 300 2>/dev/null | grep -iE 'UserService|tombstone' | tail -n 20"});
+        sb.append("\n事件缓冲区(杀进程记录): ").append(kill == null || kill.isEmpty() ? "（无）" : kill);
+        // tombstone（native 崩溃不进 crash 缓冲区）
+        String tomb = serverCmd(new String[]{"sh", "-c", "ls -t /data/tombstones 2>/dev/null | head -n 3"});
+        sb.append("\ntombstones: ").append(tomb == null || tomb.isEmpty() ? "（无权限或无记录）" : tomb);
+        // 服务进程相关的 logcat main/system 残留（崩溃前的最后遗言）
+        String main = serverCmd(new String[]{"sh", "-c", "logcat -d -t 500 2>/dev/null | grep -iE ':UserService|app_process.*coexist' | tail -n 25"});
+        sb.append("\nlogcat 残留: ").append(main == null || main.isEmpty() ? "（无）" : main);
         String ps = serverCmd(new String[]{"sh", "-c", "ps -A 2>/dev/null | grep -iE 'UserService|uiautomator|shizuku|touch_tool' | head -n 15"});
         sb.append("\n相关进程: ").append(ps == null || ps.isEmpty() ? "（无）" : ps);
         return sb.toString();
