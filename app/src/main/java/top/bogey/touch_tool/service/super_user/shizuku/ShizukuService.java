@@ -50,7 +50,42 @@ public class ShizukuService extends IShizukuService.Stub {
             AppLog.e(e);
             bootLog("shell 会话建立失败: " + e);
         }
+        String cleanup = cleanupStaleUserService();
+        bootLog("残留进程清剿: " + (cleanup == null ? "（无输出）" : cleanup.replace("\n", " | ")));
         bootLog("服务进程构造完成");
+    }
+
+    /**
+     * 清剿残留的 UserService 僵尸进程（_64m）：
+     * 反复装卸 debug/release/共存包会留下多个 :UserService 进程（shell uid），
+     * 而同一 uid 同一时间只允许一个 UiAutomation/辅助服务注册——残留进程占着注册位，
+     * 新服务的 dump 必失败，还会触发 uiautomator 回退进而连带杀死本服务进程。
+     * 同 uid 的 shell 进程可以互相 kill，杀掉除自己以外的所有本应用 UserService 进程。
+     */
+    private String cleanupStaleUserService() {
+        if (commandShellSession == null) return null;
+        String selfName = readSelfCmdline();
+        // 杀掉所有 :UserService 且名字不是自己的进程，然后回报剩余数量
+        String script = "ps -A -o PID,NAME 2>/dev/null | grep ':UserService' | grep -v -F '" + selfName + "' "
+                + "| awk '{print $1}' | xargs -r kill -9 2>/dev/null; "
+                + "echo 剩余: $(ps -A -o NAME 2>/dev/null | grep -c ':UserService')";
+        try {
+            CmdResult r = commandShellSession.runCommand(script);
+            return r == null ? null : r.getOutput();
+        } catch (Throwable t) {
+            return "清剿异常: " + t.getMessage();
+        }
+    }
+
+    /** 读本进程的 /proc/self/cmdline（进程名），供清剿时排除自己。 */
+    private static String readSelfCmdline() {
+        try (java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/cmdline")) {
+            byte[] buf = new byte[256];
+            int n = in.read(buf);
+            return n > 0 ? new String(buf, 0, n).trim().replace("\0", "") : "";
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /** 启动期日志：不受限流，保证死因可回溯（写 /data/local/tmp/vd-shell.log）。 */
