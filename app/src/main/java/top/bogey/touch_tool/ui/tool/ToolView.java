@@ -171,7 +171,10 @@ public class ToolView extends Fragment {
         final String deviceInfo;
         {
             android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
-            android.view.Display display = ((android.app.Activity) context).getWindowManager().getDefaultDisplay();
+            // 不强转 Activity：用系统服务拿 WindowManager，任意上下文都安全；getDefaultDisplay 可能返回 null
+            Object wm = context.getSystemService(android.content.Context.WINDOW_SERVICE);
+            android.view.Display display = wm instanceof android.view.WindowManager
+                    ? ((android.view.WindowManager) wm).getDefaultDisplay() : null;
             deviceInfo = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
                     + "，Android " + android.os.Build.VERSION.RELEASE + "（SDK " + android.os.Build.VERSION.SDK_INT + "）"
                     + "，屏幕 " + dm.widthPixels + "x" + dm.heightPixels
@@ -284,7 +287,7 @@ public class ToolView extends Fragment {
                 } catch (Throwable ignored) {
                 }
                 sb.append("Shizuku：").append(shizuku ? "✅ 活跃" : "❌ 未运行").append("，通道：").append(top.bogey.touch_tool.service.super_user.SuperUser.getInstance().getClass().getSimpleName()).append("\n");
-                sb.append("H.264 帧流：").append(top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot()).append("\n");
+                sb.append(top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot()).append("\n");
 
                 sb.append("\n── 最近事件（最新 5 条） ──\n");
                 java.util.List<top.bogey.touch_tool.utils.AppLog.Entry> recent = top.bogey.touch_tool.utils.AppLog.getLogs();
