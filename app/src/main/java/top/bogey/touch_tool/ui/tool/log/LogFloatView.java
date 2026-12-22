@@ -20,7 +20,10 @@ import java.util.List;
 
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
+import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.other.log.ActionLog;
+import top.bogey.touch_tool.bean.other.log.DateTimeLog;
+import top.bogey.touch_tool.bean.other.log.Log;
 import top.bogey.touch_tool.bean.other.log.LogInfo;
 import top.bogey.touch_tool.bean.save.log.LogSave;
 import top.bogey.touch_tool.bean.save.log.LogSaveListener;
@@ -35,6 +38,8 @@ import top.bogey.touch_tool.utils.EAnchor;
 import top.bogey.touch_tool.utils.float_window_manager.FloatInterface;
 import top.bogey.touch_tool.utils.float_window_manager.FloatWindow;
 import top.bogey.touch_tool.utils.listener.TextChangedListener;
+
+import androidx.core.content.ContextCompat;
 
 @SuppressLint("ViewConstructor")
 public class LogFloatView extends FrameLayout implements FloatInterface, LogSaveListener {
@@ -108,6 +113,9 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
 
         binding.exportButton.setOnClickListener(v -> AppUtil.shareText(context, buildLogText()));
 
+        binding.timelineButton.setOnClickListener(v -> toggleTimeline());
+        binding.timelineView.setOnEntrySelectListener(entry -> showTimelineDetail(entry));
+
         binding.expandButton.setOnClickListener(v -> {
             expanded = !expanded;
             if (expanded) {
@@ -168,7 +176,113 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
             if (this.task == null) return;
             LogSaver.getInstance().clearLog(this.task.getId());
             adapter.setLogSave(LogSaver.getInstance().getLogSave(this.task.getId()));
+            if (timelineMode) binding.timelineView.setEntries(buildTimelineEntries());
+            binding.timelineDetail.setVisibility(GONE);
         });
+    }
+
+    // ===== 时间线视图（_66d）=====
+
+    private boolean timelineMode = false;
+
+    private void toggleTimeline() {
+        timelineMode = !timelineMode;
+        if (timelineMode) {
+            binding.timelineView.setEntries(buildTimelineEntries());
+            binding.recyclerView.setVisibility(GONE);
+            binding.timelineScroll.setVisibility(VISIBLE);
+        } else {
+            binding.recyclerView.setVisibility(VISIBLE);
+            binding.timelineScroll.setVisibility(GONE);
+            binding.timelineDetail.setVisibility(GONE);
+        }
+    }
+
+    /**
+     * 构建时间线数据：按 DFS 顺序展开日志树（即执行顺序），
+     * 每条日志耗时 = 下一条日志时间 - 本条时间，最后一条固定补 800ms。
+     */
+    private List<LogTimelineView.Entry> buildTimelineEntries() {
+        List<LogInfo> logs = adapter.getLogs();
+        List<LogTimelineView.Entry> entries = new ArrayList<>();
+        for (int i = 0; i < logs.size(); i++) {
+            LogInfo logInfo = logs.get(i);
+            if (logInfo == null) continue;
+            Log log = logInfo.getLogObject();
+            if (log instanceof DateTimeLog) continue;
+
+            long end = logInfo.getTime() + 800;
+            for (int j = i + 1; j < logs.size(); j++) {
+                if (logs.get(j) != null) {
+                    end = logs.get(j).getTime();
+                    break;
+                }
+            }
+            if (end <= logInfo.getTime()) end = logInfo.getTime() + 100;
+
+            LogTimelineView.Entry entry = new LogTimelineView.Entry();
+            entry.start = logInfo.getTime();
+            entry.end = end;
+            entry.source = logInfo;
+
+            if (log instanceof ActionLog actionLog) {
+                entry.name = actionLog.getLog();
+                entry.color = classifyColor(actionLog);
+            } else {
+                entry.name = log.getLog();
+                entry.fail = entry.name.contains("失败") || entry.name.contains("异常")
+                        || entry.name.contains("Exception") || entry.name.contains("错误");
+                entry.color = entry.fail
+                        ? ContextCompat.getColor(getContext(), R.color.timeline_fail)
+                        : ContextCompat.getColor(getContext(), R.color.timeline_flow);
+            }
+            entries.add(entry);
+        }
+        return entries;
+    }
+
+    /** 按动作类型分类着色：识图（青）/触摸（橙）/应用（蓝）/流程等待（灰）/其他（主题色） */
+    private int classifyColor(ActionLog actionLog) {
+        Action action = null;
+        Task topTask = TaskSaver.getInstance().getTask(actionLog.getTopTaskId());
+        if (topTask != null) {
+            Task currTask = topTask.downFindTask(actionLog.getTaskId());
+            if (currTask != null) action = currTask.getAction(actionLog.getActionId());
+        }
+        String cls = action == null ? "" : action.getClass().getSimpleName();
+
+        Context context = getContext();
+        if (cls.contains("FindImage") || cls.contains("IsImage") || cls.contains("FindColor")
+                || cls.contains("IsColor") || cls.contains("Yolo") || cls.contains("Detect")) {
+            return ContextCompat.getColor(context, R.color.timeline_detect);
+        }
+        if (cls.contains("Click") || cls.contains("Touch") || cls.contains("Swipe")
+                || cls.contains("Gesture") || cls.contains("Press") || cls.contains("Key")) {
+            return ContextCompat.getColor(context, R.color.timeline_touch);
+        }
+        if (cls.contains("App") || cls.contains("Activity") || cls.contains("Launch") || cls.contains("Package")) {
+            return ContextCompat.getColor(context, R.color.timeline_app);
+        }
+        if (cls.contains("Wait") || cls.contains("Delay") || cls.contains("Loop") || cls.contains("If")
+                || cls.contains("Else") || cls.contains("Condition") || cls.contains("Branch")
+                || cls.contains("Stop") || cls.contains("Return")) {
+            return ContextCompat.getColor(context, R.color.timeline_flow);
+        }
+        return DisplayUtil.getAttrColor(context, androidx.appcompat.R.attr.colorPrimary);
+    }
+
+    private void showTimelineDetail(LogTimelineView.Entry entry) {
+        Context context = getContext();
+        binding.timelineDetailTitle.setText(entry.name);
+        long duration = entry.end - entry.start;
+        String durationText = duration < 60000
+                ? String.format("%.2f 秒", duration / 1000f)
+                : (duration / 60000) + " 分 " + (duration % 60000 / 1000) + " 秒";
+        binding.timelineDetailText.setText(
+                AppUtil.formatDateTime(context, entry.start, false, false)
+                        + " · 耗时 " + durationText
+                        + (entry.fail ? " · 失败" : ""));
+        binding.timelineDetail.setVisibility(VISIBLE);
     }
 
     /**
@@ -309,6 +423,7 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
         post(() -> {
             if (logSave.getKey().equals(task.getId())) {
                 adapter.addLog(logSave, log);
+                if (timelineMode) binding.timelineView.setEntries(buildTimelineEntries());
                 binding.recyclerView.scrollToPosition(adapter.getItemCount() - 1);
             }
         });
