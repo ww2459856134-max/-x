@@ -418,6 +418,20 @@ public class MainScreenMirror {
         return "运行中，上次取图 " + (idle < 0 ? "从未" : idle + "s 前");
     }
 
+    /** 内存诊断（_52）：镜像帧内存估算（最新帧 + 副本池 + 心跳复用位图，字节） */
+    public static long frameBytes() {
+        long b = 0;
+        synchronized (frameLock) {
+            if (cache != null && !cache.isRecycled()) b += (long) cache.getRowBytes() * cache.getHeight();
+            for (Bitmap s : spares) {
+                if (s != null && !s.isRecycled()) b += (long) s.getRowBytes() * s.getHeight();
+            }
+        }
+        Bitmap hb = heartBitmap;
+        if (hb != null && !hb.isRecycled()) b += (long) hb.getRowBytes() * hb.getHeight();
+        return b;
+    }
+
     /** Image(RGBA_8888) → 软件 ARGB 位图（处理行对齐 padding）。 */
     private static Bitmap toSoftwareBitmap(Image image) {
         try {

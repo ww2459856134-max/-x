@@ -871,6 +871,16 @@ public class ShellFrameStream {
         }
     }
 
+    /** 内存诊断（_52）：帧流帧内存估算（解码缓存 + 备用帧，字节） */
+    public static long frameBytes() {
+        synchronized (frameLock) {
+            long b = 0;
+            if (cache != null && !cache.isRecycled()) b += (long) cache.getRowBytes() * cache.getHeight();
+            if (spare != null && !spare.isRecycled()) b += (long) spare.getRowBytes() * spare.getHeight();
+            return b;
+        }
+    }
+
     public static String diagSnapshot() {
         if (!running) return "H.264帧流：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
         long age = SystemClock.elapsedRealtime() - cacheTs;

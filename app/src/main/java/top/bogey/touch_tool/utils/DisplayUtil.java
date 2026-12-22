@@ -421,6 +421,31 @@ public class DisplayUtil {
         }
     }
 
+    /** 诊断（_52）：模板 native 占用聚合，返回 {条目字节, 缩图张数, 缩图字节, 墓碑待释放数}。 */
+    public static long[] tplNativeStats() {
+        long entry = 0, smallCount = 0, smallBytes = 0, tombstones;
+        synchronized (tplCache) {
+            reapTombstones();
+            for (Long h : tplCache.values()) {
+                long[] s = nativeTemplateStats(h);
+                entry += s[0];
+                smallCount += s[1];
+                smallBytes += s[2];
+            }
+            tombstones = tplTombstones.size();
+        }
+        return new long[]{entry, smallCount, smallBytes, tombstones};
+    }
+
+    /** 诊断（_52）：native 帧缩图环形缓存，返回 {在用槽数, 占用字节}。 */
+    public static long[] frameSmallStats() {
+        return nativeFrameSmallStats();
+    }
+
+    private static native long[] nativeTemplateStats(long cache);
+
+    private static native long[] nativeFrameSmallStats();
+
     /** 多尺度缩放缓存中的模板数与缩放 Bitmap 总数（"3 个模板 / 7 张缩图" 的数据源） */
     public static int[] scaledCacheStats() {
         synchronized (DisplayUtil.class) {

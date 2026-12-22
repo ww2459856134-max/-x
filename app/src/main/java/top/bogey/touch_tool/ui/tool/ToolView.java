@@ -153,7 +153,7 @@ public class ToolView extends Fragment {
         android.widget.TextView tip = new android.widget.TextView(context);
         tip.setTextSize(12);
         tip.setAlpha(0.65f);
-        tip.setText("\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。识别缓存条目数上限：模板 64、副本池 8。");
+        tip.setText("\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽、副本池 8。");
         tip.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(tip);
@@ -168,6 +168,11 @@ public class ToolView extends Fragment {
                 long nativeUsed = android.os.Debug.getNativeHeapAllocatedSize();
                 long pss = android.os.Debug.getPss();
                 int[] scaled = top.bogey.touch_tool.utils.DisplayUtil.scaledCacheStats();
+                long[] tpl = top.bogey.touch_tool.utils.DisplayUtil.tplNativeStats();
+                long[] fsmall = top.bogey.touch_tool.utils.DisplayUtil.frameSmallStats();
+                long mirrorBytes = top.bogey.touch_tool.service.display.MainScreenMirror.frameBytes();
+                long streamBytes = top.bogey.touch_tool.service.display.ShellFrameStream.frameBytes();
+                int mirrorSpares = top.bogey.touch_tool.service.display.MainScreenMirror.sparesCount();
 
                 StringBuilder sb = new StringBuilder();
                 sb.append("── 进程内存 ──\n");
@@ -175,10 +180,16 @@ public class ToolView extends Fragment {
                 sb.append("Java 堆：").append(df.format(javaUsed / 1048576.0)).append(" / ").append(df.format(rt.maxMemory() / 1048576.0)).append(" MB\n");
                 sb.append("Native 堆：").append(df.format(nativeUsed / 1048576.0)).append(" MB\n");
                 sb.append("线程数：").append(Thread.activeCount()).append("\n");
+                sb.append("\n── 帧内存（估算） ──\n");
+                sb.append("主屏镜像帧：").append(df.format(mirrorBytes / 1048576.0)).append(" MB（最新帧+副本池 ").append(mirrorSpares).append(" 张+心跳复用）\n");
+                sb.append("H.264 帧流帧：").append(df.format(streamBytes / 1048576.0)).append(" MB（解码缓存+备用帧）\n");
                 sb.append("\n── 识别缓存 ──\n");
-                sb.append("模板预生成缓存：").append(top.bogey.touch_tool.utils.DisplayUtil.tplCacheSize()).append(" / 64 个模板\n");
+                sb.append("模板预生成缓存：").append(top.bogey.touch_tool.utils.DisplayUtil.tplCacheSize()).append(" / 64 个模板，Native ").append(df.format(tpl[0] / 1048576.0)).append(" MB\n");
+                sb.append("模板缩图（smallByK）：").append((int) tpl[1]).append(" 张，Native ").append(df.format(tpl[2] / 1048576.0)).append(" MB\n");
+                sb.append("帧缩图环形缓存：").append((int) fsmall[0]).append(" / 8 槽，Native ").append(df.format(fsmall[1] / 1048576.0)).append(" MB\n");
                 sb.append("多尺度缩放缓存：").append(scaled[0]).append(" 个模板 / ").append(scaled[1]).append(" 张缩图\n");
-                sb.append("帧副本池：").append(top.bogey.touch_tool.service.display.MainScreenMirror.sparesCount()).append(" / 8 张全帧");
+                sb.append("墓碑待释放句柄：").append((int) tpl[3]).append(" 个（逐出后 30s 延迟释放）\n");
+                sb.append("帧副本池：").append(mirrorSpares).append(" / 8 张全帧");
                 String mirror = top.bogey.touch_tool.service.display.MainScreenMirror.diagState();
                 sb.append("（").append(mirror).append("）\n");
                 body.setText(sb.toString());

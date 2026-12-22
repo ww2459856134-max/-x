@@ -770,6 +770,50 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeReleaseTemplate(JNIEnv *env, 
     if (cache) delete reinterpret_cast<TplEntry *>(cache);
 }
 
+
+// —— 内存诊断（_52）：识别缓存 Native 占用估算 ——
+
+static inline jlong matBytes(const Mat &m) {
+    return m.empty() ? 0 : (jlong) m.total() * m.elemSize();
+}
+
+/** 模板条目 Native 占用：返回 {条目字节(不含缩图), smallByK 缩图张数, 缩图字节}。
+ *  条目含 bgr/gray/mask/desc + ORB 特征点（KeyPoint 24B/个 估算）。 */
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeTemplateStats(JNIEnv *env, jclass clazz, jlong cache) {
+    jlong out[3] = {0, 0, 0};
+    if (cache) {
+        auto *e = reinterpret_cast<TplEntry *>(cache);
+        jlong bytes = matBytes(e->bgr) + matBytes(e->gray) + matBytes(e->mask) + matBytes(e->desc);
+        bytes += (jlong) e->kps.size() * (jlong) sizeof(cv::KeyPoint);
+        out[0] = bytes;
+        {
+            lock_guard<mutex> lk(e->smallMutex);
+            out[1] = (jlong) e->smallByK.size();
+            for (auto &kv : e->smallByK) out[2] += matBytes(kv.second);
+        }
+    }
+    jlongArray arr = env->NewLongArray(3);
+    env->SetLongArrayRegion(arr, 0, 3, out);
+    return arr;
+}
+
+/** 帧缩图环形缓存（g_frameSmallCache，8 槽）：返回 {在用槽数, 占用字节}。 */
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeFrameSmallStats(JNIEnv *env, jclass clazz) {
+    jlong out[2] = {0, 0};
+    lock_guard<mutex> lk(g_frameSmallMutex);
+    for (auto &e : g_frameSmallCache) {
+        if (!e.small.empty()) {
+            out[0]++;
+            out[1] += matBytes(e.small);
+        }
+    }
+    jlongArray arr = env->NewLongArray(2);
+    env->SetLongArrayRegion(arr, 0, 2, out);
+    return arr;
+}
+
 extern "C" JNIEXPORT jobject JNICALL
 Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchAllTemplate(JNIEnv *env, jclass clazz, jobject bitmap, jobject temp, jint similarity, jint speed, jboolean canny) {
     int scale = speed;
