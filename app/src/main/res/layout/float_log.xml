@@ -42,6 +42,12 @@
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/copyAllButton"
+                    style="?attr/iconButton"
+                    android:layout_marginStart="72dp"
+                    app:icon="@drawable/icon_content_copy" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/exportButton"
                     style="?attr/iconButton"
                     android:layout_marginStart="?attr/iconButtonSize"
@@ -53,7 +59,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:layout_marginHorizontal="72dp"
+                    android:layout_marginStart="108dp"
+                    android:layout_marginEnd="72dp"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="1"

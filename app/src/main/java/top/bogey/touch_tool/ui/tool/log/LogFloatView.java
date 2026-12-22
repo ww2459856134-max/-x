@@ -104,21 +104,9 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
 
         binding.closeButton.setOnClickListener(v -> dismiss());
 
-        binding.exportButton.setOnClickListener(v -> {
-            StringBuilder builder = new StringBuilder();
-            for (LogInfo log : adapter.getLogs()) {
-                builder.append("[").append(AppUtil.formatDateTime(context, log.getTime(), false, false)).append("] ");
-                if (log.getLogObject() instanceof ActionLog actionLog) {
-                    builder.append("[").append(actionLog.isExecute() ? "->" : "<-").append("] ");
-                }
-                builder.append(log.getLog());
-                if (log.getLogObject() instanceof ActionLog actionLog) {
-                    builder.append(" ").append(actionLog.getValues().values());
-                }
-                builder.append("\n");
-            }
-            AppUtil.shareText(context, builder.toString());
-        });
+        binding.copyAllButton.setOnClickListener(v -> AppUtil.copyToClipboard(context, buildLogText()));
+
+        binding.exportButton.setOnClickListener(v -> AppUtil.shareText(context, buildLogText()));
 
         binding.expandButton.setOnClickListener(v -> {
             expanded = !expanded;
@@ -181,6 +169,26 @@ public class LogFloatView extends FrameLayout implements FloatInterface, LogSave
             LogSaver.getInstance().clearLog(this.task.getId());
             adapter.setLogSave(LogSaver.getInstance().getLogSave(this.task.getId()));
         });
+    }
+
+    /**
+     * 构建整个任务运行过程的完整日志文本（_66b），供复制全部/导出使用
+     */
+    private String buildLogText() {
+        Context context = getContext();
+        StringBuilder builder = new StringBuilder();
+        for (LogInfo log : adapter.getLogs()) {
+            builder.append("[").append(AppUtil.formatDateTime(context, log.getTime(), false, false)).append("] ");
+            if (log.getLogObject() instanceof ActionLog actionLog) {
+                builder.append("[").append(actionLog.isExecute() ? "->" : "<-").append("] ");
+            }
+            builder.append(log.getLog());
+            if (log.getLogObject() instanceof ActionLog actionLog) {
+                builder.append(" ").append(actionLog.getValues().values());
+            }
+            builder.append("\n");
+        }
+        return builder.toString();
     }
 
     private void searchLog(boolean isNext) {
