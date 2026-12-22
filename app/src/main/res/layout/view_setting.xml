@@ -71,6 +71,38 @@
                     </LinearLayout>
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/enableSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/app_setting_enable_desc"
+                        app:icon="@drawable/icon_app"
+                        app:title="@string/app_setting_enable" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                        android:id="@+id/reloadService"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/app_setting_reload_desc"
+                        app:icon="@drawable/icon_refresh"
+                        app:title="@string/app_setting_reload" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                        android:id="@+id/autoReloadService"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/app_setting_auto_reload_desc"
+                        app:icon="@drawable/icon_refresh"
+                        app:title="@string/app_setting_auto_reload" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/hideBackSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/app_setting_hide_back_desc"
+                        app:icon="@drawable/icon_visibility_off"
+                        app:title="@string/app_setting_hide_back" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                         android:id="@+id/ignoreBatterySwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
