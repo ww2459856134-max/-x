@@ -41,7 +41,20 @@ public class MainScreenMirror {
      *  261221 扩容 1→8：并行 10 分支 1 领队 9 领副本，池容量不足时池空分支锁内现场
      *  copy 且多路拷贝互抢内存带宽（单路被拖到 ~100ms）。 */
     private static final int SPARE_MAX = 8;
+    /** 闲时收缩（_40）：30 秒无人取图就把池子缩到 2 张——8 张全帧 ≈80MB 白占 Native 堆，
+     *  是「跑完任务强杀后台才流畅」的主因之一。保留 2 张防刚恢复任务时的冷启动拷贝。 */
+    private static final int SPARE_IDLE_KEEP = 2;
+    private static final long SPARE_IDLE_MS = 30_000L;
     private static final java.util.ArrayList<Bitmap> spares = new java.util.ArrayList<>();
+    /** 副本池闲时收缩巡检（_40）：镜像运行期间每 10 秒自检一次，stop 时统一 removeCallbacks */
+    private static final Runnable spareShrinkTask = new Runnable() {
+        @Override
+        public void run() {
+            shrinkSparesIfIdle();
+            Handler h = frameHandler;
+            if (running && h != null) h.postDelayed(this, 10_000L);
+        }
+    };
     /** 心跳复用位图（#5）：rowPadding==0 时固定一张反复擦写，消除每 500ms 一次的大分配。 */
     private static Bitmap heartBitmap;
     /** 旋转跟随（#1）：主屏宽高变化（横竖屏切换）时自动重建镜像。 */
@@ -152,6 +165,8 @@ public class MainScreenMirror {
             lastBatchShared = 0;
             lastError = "";
             top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动", width + "x" + height);
+            // 副本池闲时收缩巡检（_40）：每 10 秒自检，30 秒无人取图缩池还内存
+            frameHandler.postDelayed(spareShrinkTask, 10_000L);
             // 无帧看门狗：建屏成功但 SurfaceFlinger 一直不合成（部分 ROM 拦截 shell 虚拟屏
             // 合成）时，2.5 秒后主动停掉并记错误，避免空跑占资源、让调用方明确回退
             frameHandler.postDelayed(() -> {
@@ -240,6 +255,7 @@ public class MainScreenMirror {
             reader = null;
         }
         if (frameThread != null) {
+            if (frameHandler != null) frameHandler.removeCallbacks(spareShrinkTask);
             frameThread.quitSafely();
             frameThread = null;
             frameHandler = null;
@@ -336,6 +352,25 @@ public class MainScreenMirror {
                     } catch (Throwable ignored) {
                         break;
                     }
+                }
+            }
+        });
+    }
+
+    /** 闲时收缩（_40）：30 秒无人取图（上次任务取图已远）时把副本池缩到 SPARE_IDLE_KEEP 张，
+     *  释放的多余 Bitmap 直接 recycle 还内存；下次取图 refillSpare 自动补回满员。
+     *  仅在镜像帧线程的 spareShrinkTask 巡检里调用，无并发触发点。 */
+    private static void shrinkSparesIfIdle() {
+        Handler h = frameHandler;
+        if (h == null) return;
+        h.post(() -> {
+            synchronized (frameLock) {
+                if (!running) return;
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastFetchTs < SPARE_IDLE_MS) return;
+                while (spares.size() > SPARE_IDLE_KEEP) {
+                    Bitmap b = spares.remove(spares.size() - 1);
+                    if (b != null && !b.isRecycled()) b.recycle();
                 }
             }
         });
