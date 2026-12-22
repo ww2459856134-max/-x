@@ -32,19 +32,37 @@ public class ShizukuSuperUser implements ISuperUser {
     /** 绑定状态诊断（_64e）：绑定/断连/死亡事件的轨迹，排障时直接可见。 */
     public String lastBindDiag = "（尚无绑定事件）";
 
+    /** 连接成功的时间戳（elapsedRealtime），计算存活时长用。 */
+    private volatile long connectMs = 0L;
+
     private final ServiceConnection USER_SERVICE_CONNECTION = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
-            shizukuService = IShizukuService.Stub.asInterface(service);
-            lastBindDiag = "onServiceConnected ✅" + permDiag();
+            IShizukuService svc = IShizukuService.Stub.asInterface(service);
+            shizukuService = svc;
+            connectMs = android.os.SystemClock.elapsedRealtime();
+            lastBindDiag = "onServiceConnected ✅ " + permDiag();
             top.bogey.touch_tool.utils.AppLog.add("Shizuku", "绑定", "用户服务已连接");
+            // 探活（_64k）：连上后立刻调一次最轻的 AIDL 方法，区分
+            // 「binder 通但进程随后被杀」还是「连上即死、调用都不通」
+            new Thread(() -> {
+                try {
+                    Thread.sleep(150L);
+                    long t0 = android.os.SystemClock.elapsedRealtime();
+                    svc.getDumpDiag();
+                    lastBindDiag += "｜探活(" + (android.os.SystemClock.elapsedRealtime() - t0) + "ms) ✅";
+                } catch (Throwable t) {
+                    lastBindDiag += "｜探活 ✗ " + t.getClass().getSimpleName();
+                }
+            }, "shizuku-probe").start();
             if (callback != null) callback.onResult(true);
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             shizukuService = null;
-            lastBindDiag = "onServiceDisconnected（服务进程断连）";
+            long alive = connectMs > 0 ? android.os.SystemClock.elapsedRealtime() - connectMs : -1;
+            lastBindDiag = "onServiceDisconnected（服务进程断连，存活 " + (alive >= 0 ? alive + "ms" : "?") + "）";
             top.bogey.touch_tool.utils.AppLog.add("Shizuku", "断连", "用户服务进程断连，等待重绑");
         }
 
@@ -283,6 +301,7 @@ public class ShizukuSuperUser implements ISuperUser {
      *  自动重连重试最多 3 次（0.6s/1.5s/3s 退避），期间 pingBinder 区分 Shizuku 本体失活。 */
     public String dumpWindowHierarchy(int displayId) {
         long[] waits = {600L, 1500L, 3000L};
+        String bootLog = null; // 服务进程存活窗口内捞到的启动日志（死因排查）
         for (int attempt = 0; attempt <= waits.length; attempt++) {
             IShizukuService svc = shizukuService;
             if (svc == null) {
@@ -290,6 +309,7 @@ public class ShizukuSuperUser implements ISuperUser {
                 bindShizukuService();
             } else {
                 try {
+                    if (attempt > 0 && bootLog == null) bootLog = readBootLog();
                     String xml = svc.dumpWindowHierarchy(displayId);
                     lastDumpDiag = xml != null ? "" : svc.getDumpDiag();
                     return xml;
@@ -320,6 +340,9 @@ public class ShizukuSuperUser implements ISuperUser {
             }
         }
         lastDumpDiag += "\n绑定轨迹: " + lastBindDiag;
+        if (bootLog != null) {
+            lastDumpDiag += "\n── 服务进程启动日志（/data/local/tmp/vd-shell.log 尾部）──\n" + bootLog;
+        }
         if (lastBindDiag.contains("授权 ❌")) {
             lastDumpDiag += "\n💡 重装 APK 后 Shizuku 授权可能失效，请重新授权后再试";
         } else {
@@ -423,6 +446,16 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** 上次发起 bind 的时间戳：限制重绑频率，避免 bind 风暴把刚启动的服务进程顶掉。 */
     private volatile long lastBindMs = 0L;
+
+    /** 服务进程自身的落盘日志尾部（shellLog 写 /data/local/tmp/vd-shell.log），死因排查用。 */
+    private String readBootLog() {
+        try {
+            CmdResult r = runCommand("tail -n 30 /data/local/tmp/vd-shell.log 2>/dev/null");
+            return (r == null || r.getOutput() == null || r.getOutput().isEmpty()) ? null : r.getOutput().trim();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     private void bindShizukuService() {
         if (shizukuService != null) return;

@@ -42,10 +42,27 @@ public class ShizukuService extends IShizukuService.Stub {
     private Context serviceContext;
 
     public ShizukuService() {
+        bootLog("服务进程启动 uid=" + android.os.Process.myUid() + " version=" + top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION);
         try {
             commandShellSession = new CommandShellSession("sh");
+            bootLog("shell 会话建立成功");
         } catch (Exception e) {
             AppLog.e(e);
+            bootLog("shell 会话建立失败: " + e);
+        }
+        bootLog("服务进程构造完成");
+    }
+
+    /** 启动期日志：不受限流，保证死因可回溯（写 /data/local/tmp/vd-shell.log）。 */
+    private static void bootLog(String message) {
+        try {
+            java.io.File dir = new java.io.File("/data/local/tmp");
+            if (!dir.exists()) dir.mkdirs();
+            try (java.io.FileWriter writer = new java.io.FileWriter(new java.io.File(dir, "vd-shell.log"), true)) {
+                writer.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US).format(new java.util.Date())
+                        + " [boot] " + message + "\n");
+            }
+        } catch (Throwable ignored) {
         }
     }
 
