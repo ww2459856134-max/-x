@@ -87,12 +87,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         });
     }
 
-    /** 悬浮窗诊断（_65o）：匹配任务清单 */
-    private static String taskNames(List<TaskInfoSummary.ManualExecuteInfo> actions) {
-        StringBuilder sb = new StringBuilder();
-        for (TaskInfoSummary.ManualExecuteInfo info : actions) sb.append("[").append(info.task().getTitle()).append("]");
-        return sb.toString();
-    }
+
 
     public static void addRunningAction(TaskRunnable runnable) {
         TaskInfoSummary.PackageActivity packageActivity = TaskInfoSummary.getInstance().getPackageActivity();
