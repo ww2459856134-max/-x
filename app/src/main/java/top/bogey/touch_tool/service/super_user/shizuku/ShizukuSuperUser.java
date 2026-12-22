@@ -286,6 +286,16 @@ public class ShizukuSuperUser implements ISuperUser {
                 }
             }
         }
+        // 对照测试：重试耗尽后用 runCommand 探一次服务进程是否整体失活——
+        // id 可通 → 只有 dump 会杀死服务进程（uiautomator 与服务进程互斥类问题）；
+        // id 也 DeadObject → 用户服务进程整体没活过，问题在 Shizuku 服务端
+        lastDumpDiag += "\n── 对照测试 ──";
+        try {
+            top.bogey.touch_tool.service.super_user.CmdResult r = runCommand("id");
+            lastDumpDiag += "\nrunCommand(id): " + (r == null ? "null（服务未连接）" : (r.getOutput() == null || r.getOutput().isEmpty() ? "（空输出）" : r.getOutput().trim()));
+        } catch (Throwable t) {
+            lastDumpDiag += "\nrunCommand(id): 异常 " + t;
+        }
         return null;
     }
 
