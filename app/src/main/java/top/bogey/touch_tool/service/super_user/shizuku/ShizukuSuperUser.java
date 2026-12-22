@@ -35,6 +35,9 @@ public class ShizukuSuperUser implements ISuperUser {
     /** 连接成功的时间戳（elapsedRealtime），计算存活时长用。 */
     private volatile long connectMs = 0L;
 
+    /** 连接后探活的结果（独立字段，避免被断连消息覆盖）。 */
+    public String lastProbeDiag = "";
+
     private final ServiceConnection USER_SERVICE_CONNECTION = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
@@ -50,10 +53,11 @@ public class ShizukuSuperUser implements ISuperUser {
                     Thread.sleep(150L);
                     long t0 = android.os.SystemClock.elapsedRealtime();
                     svc.getDumpDiag();
-                    lastBindDiag += "｜探活(" + (android.os.SystemClock.elapsedRealtime() - t0) + "ms) ✅";
+                    lastProbeDiag = "探活(" + (android.os.SystemClock.elapsedRealtime() - t0) + "ms) ✅";
                 } catch (Throwable t) {
-                    lastBindDiag += "｜探活 ✗ " + t.getClass().getSimpleName();
+                    lastProbeDiag = "探活 ✗ " + t.getClass().getSimpleName();
                 }
+                lastBindDiag += "｜" + lastProbeDiag;
             }, "shizuku-probe").start();
             if (callback != null) callback.onResult(true);
         }
@@ -340,9 +344,12 @@ public class ShizukuSuperUser implements ISuperUser {
             }
         }
         lastDumpDiag += "\n绑定轨迹: " + lastBindDiag;
+        if (!lastProbeDiag.isEmpty()) lastDumpDiag += "\n连接后探活: " + lastProbeDiag;
         if (bootLog != null) {
             lastDumpDiag += "\n── 服务进程启动日志（/data/local/tmp/vd-shell.log 尾部）──\n" + bootLog;
         }
+        String death = collectDeathEvidence();
+        if (death != null) lastDumpDiag += "\n── 死亡证据（Shizuku 服务端独立通道采集）──\n" + death;
         if (lastBindDiag.contains("授权 ❌")) {
             lastDumpDiag += "\n💡 重装 APK 后 Shizuku 授权可能失效，请重新授权后再试";
         } else {
@@ -454,6 +461,41 @@ public class ShizukuSuperUser implements ISuperUser {
             return (r == null || r.getOutput() == null || r.getOutput().isEmpty()) ? null : r.getOutput().trim();
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /**
+     * 死亡证据采集（_64l）：用户服务死后，走 Shizuku.newProcess（跑在 Shizuku 服务端进程，
+     * 与用户服务生命周期无关）读系统 crash 缓冲区和进程表——
+     * 崩溃栈（如 SIGSEGV/UncaughtException）会留在 crash 缓冲区，即使进程已死。
+     */
+    private String collectDeathEvidence() {
+        if (!rikka.shizuku.Shizuku.pingBinder()) return null;
+        StringBuilder sb = new StringBuilder();
+        String crash = serverCmd(new String[]{"sh", "-c", "logcat -b crash -d -t 100 2>/dev/null | tail -n 50"});
+        sb.append("crash 缓冲区: ").append(crash == null || crash.isEmpty() ? "（空，无崩溃记录）" : crash);
+        String ps = serverCmd(new String[]{"sh", "-c", "ps -A 2>/dev/null | grep -iE 'UserService|shizuku|touch_tool' | head -n 10"});
+        sb.append("\n相关进程: ").append(ps == null || ps.isEmpty() ? "（无）" : ps);
+        return sb.toString();
+    }
+
+    /** 在 Shizuku 服务端进程里跑命令（独立于用户服务），读 stdout，最多 50 行。 */
+    private String serverCmd(String[] cmd) {
+        try {
+            Process p = Shizuku.newProcess(cmd, null, null);
+            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            int n = 0;
+            while ((line = reader.readLine()) != null && n < 50) {
+                sb.append(line).append("\n");
+                n++;
+            }
+            reader.close();
+            p.destroy();
+            return sb.toString().trim();
+        } catch (Throwable t) {
+            return "（采集失败: " + t.getMessage() + "）";
         }
     }
 
