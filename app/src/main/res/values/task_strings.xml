@@ -1466,7 +1466,6 @@
     <string name="variable_watcher_copied">已复制到剪贴板</string>
     <string name="variable_watcher_manual_reset">手动重置</string>
     <string name="task_run_badge">显示运行角标</string>
-    <string name="task_run_stats">运行统计</string>
     <string name="run_result_screenshot">失败时屏幕截图：</string>
     <string name="run_result_none">该动作本次会话还没有运行记录</string>
     <string name="run_result_stale">本次运行未执行该动作，以下为上一次的记录：</string>

@@ -404,19 +404,6 @@ public abstract class ActionCard extends MaterialCardView implements ActionListe
             message.append("\n\n失败原因：").append(result.errorMessage);
         }
 
-        // 累计统计：本任务运行序号 + 该卡片累计执行次数/平均/最大耗时
-        top.bogey.touch_tool.bean.other.run.RunResultSaver.TaskStats stats =
-                RunResultSaver.getInstance().getStats(task.getId());
-        Integer runNo = RunResultSaver.getInstance().getRunCount(task.getId());
-        long[] agg = stats.actionAgg.get(action.getId());
-        if (runNo != null && runNo > 0) {
-            message.append("\n\n本次是任务第 ").append(runNo).append(" 次运行");
-        }
-        if (agg != null && agg[0] > 0) {
-            message.append("\n累计执行 ").append(agg[0]).append(" 次 · 平均 ")
-                    .append(formatDuration(agg[1] / agg[0])).append(" · 最大 ").append(formatDuration(agg[2]));
-        }
-
         if (!result.outputs.isEmpty()) {
             message.append("\n\n");
             for (String[] output : result.outputs) {
