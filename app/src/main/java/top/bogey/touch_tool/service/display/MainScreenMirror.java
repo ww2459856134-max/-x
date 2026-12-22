@@ -367,14 +367,27 @@ public class MainScreenMirror {
             synchronized (frameLock) {
                 if (!running) return;
                 long now = SystemClock.elapsedRealtime();
-                if (now - lastFetchTs < SPARE_IDLE_MS) return;
+                long idle = now - lastFetchTs;
+                if (idle < SPARE_IDLE_MS) {
+                    // 行车记录仪：把每次巡检的判定写进日志，空闲不达标也留痕（前 10 次防刷屏）
+                    if (shrinkLogCount < 10 && spares.size() > SPARE_IDLE_KEEP) {
+                        shrinkLogCount++;
+                        top.bogey.touch_tool.utils.AppLog.add("副本池巡检", "未收缩",
+                                "空闲 " + idle / 1000 + "s（阈值 30s），池 " + spares.size() + " 张");
+                    }
+                    return;
+                }
                 while (spares.size() > SPARE_IDLE_KEEP) {
                     Bitmap b = spares.remove(spares.size() - 1);
                     if (b != null && !b.isRecycled()) b.recycle();
                 }
+                top.bogey.touch_tool.utils.AppLog.add("副本池巡检", "已收缩",
+                        "空闲 " + idle / 1000 + "s，池余 " + spares.size() + " 张");
             }
         });
     }
+
+    private static int shrinkLogCount = 0;
 
     /** 从副本池领一份（须持 frameLock），池空返回 null。 */
     private static Bitmap takeSpareLocked() {
@@ -394,6 +407,13 @@ public class MainScreenMirror {
             }
             return n;
         }
+    }
+
+    /** 内存诊断：镜像是否在运行 + 上次取图距今秒数（收缩判定数据源，-1=从未取图） */
+    public static String diagState() {
+        if (!running) return "未运行";
+        long idle = lastFetchTs == 0 ? -1 : (SystemClock.elapsedRealtime() - lastFetchTs) / 1000;
+        return "运行中，上次取图 " + (idle < 0 ? "从未" : idle + "s 前");
     }
 
     /** Image(RGBA_8888) → 软件 ARGB 位图（处理行对齐 padding）。 */

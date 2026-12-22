@@ -178,7 +178,9 @@ public class ToolView extends Fragment {
                 sb.append("\n── 识别缓存 ──\n");
                 sb.append("模板预生成缓存：").append(top.bogey.touch_tool.utils.DisplayUtil.tplCacheSize()).append(" / 64 个模板\n");
                 sb.append("多尺度缩放缓存：").append(scaled[0]).append(" 个模板 / ").append(scaled[1]).append(" 张缩图\n");
-                sb.append("帧副本池：").append(top.bogey.touch_tool.service.display.MainScreenMirror.sparesCount()).append(" / 8 张全帧\n");
+                sb.append("帧副本池：").append(top.bogey.touch_tool.service.display.MainScreenMirror.sparesCount()).append(" / 8 张全帧");
+                String mirror = top.bogey.touch_tool.service.display.MainScreenMirror.diagState();
+                sb.append("（").append(mirror).append("）\n");
                 body.setText(sb.toString());
             }
         };
