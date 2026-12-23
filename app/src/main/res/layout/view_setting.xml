@@ -354,14 +354,6 @@
                         app:icon="@drawable/icon_keyboard"
                         app:title="@string/task_setting_volume_button_exit" />
 
-                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
-                        android:id="@+id/rustEngineSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:description="@string/task_setting_rust_engine_desc"
-                        app:icon="@drawable/icon_draw"
-                        app:title="@string/task_setting_rust_engine" />
-
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
