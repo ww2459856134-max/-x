@@ -88,32 +88,24 @@ public class TaskRunnable implements Runnable {
 
     @Override
     public void run() {
-        // 并行分支不推进"本轮运行开始时间"：分支各自 beginRun 会互相覆盖 runMark，
-        // 后启动分支的时间戳会把先启动分支刚写入的执行记录误判为"上次残留"（角标灰点）。
-        // 一次并行执行 = 一次运行，runBeginTime 由父任务唯一确立。
-        if (!(startAction instanceof InnerStartAction)) {
-            RunResultSaver.getInstance().beginRun(task.getId());
+        // 双引擎开关（第九刀）：全局开关打开且 Rust 引擎自检通过时由 Rust 引擎接管；
+        // 并行分支/内部启动不接管（RustEngineManager.shouldUseRust 里豁免），
+        // 加载失败/任务未支持也会在 RustEngineBridge 里原路回退 runJava()
+        if (top.bogey.touch_tool.rust.RustEngineManager.shouldUseRust(task, startAction)) {
+            top.bogey.touch_tool.rust.RustEngineBridge.runWithRust(this);
+            return;
         }
-        if (startAction instanceof InnerStartAction) {
-            cacheLog = true;
-        }
-        // HID 残留按下复位：上一次手势中途丢包会让硬件一直保持"按下"，
-        // 表现为之后所有点击都变成拖拽、界面乱滑。任务启动时先发一次抬起复位。
-        try {
-            if (top.bogey.touch_tool.utils.HidClient.isReady()) {
-                String host = top.bogey.touch_tool.utils.HidClient.getConfigHost();
-                top.bogey.touch_tool.utils.HidClient.sendReset(host,
-                        top.bogey.touch_tool.utils.HidClient.getConfigPort(), null);
-            }
-        } catch (Exception ignored) {
-        }
-        try {
-            if (SettingSaver.TASK_RESET_DETAIL_LOG.get()) {
-                LogSaver.getInstance().clearLog(task.getId());
-            }
+        runJava();
+    }
 
-            setupRunScreen();
-
+    /**
+     * Java 引擎执行路径（原 run() 主体）。
+     * Rust 引擎加载/转换失败时也走本方法回退——回退时周边流程（beginRun/HID 复位/
+     * 日志清理/运行屏幕）由 prepareRun 统一执行，两个入口不会重复做。
+     */
+    public void runJava() {
+        prepareRun();
+        try {
             task.execute(this, startAction, result -> {
         for (ITaskListener l : listeners) if (l != null) l.onStart(this);
             });
@@ -147,6 +139,77 @@ public class TaskRunnable implements Runnable {
             teardownRunScreen();
         for (ITaskListener l : listeners) if (l != null) l.onFinish(this);
         }
+    }
+
+    /**
+     * 运行公共前置（Java/Rust 两引擎共用）：运行起点记录、HID 残留复位、
+     * 日志清理、任务级运行屏幕。
+     */
+    public void prepareRun() {
+        // 并行分支不推进"本轮运行开始时间"：分支各自 beginRun 会互相覆盖 runMark，
+        // 后启动分支的时间戳会把先启动分支刚写入的执行记录误判为"上次残留"（角标灰点）。
+        // 一次并行执行 = 一次运行，runBeginTime 由父任务唯一确立。
+        if (!(startAction instanceof InnerStartAction)) {
+            RunResultSaver.getInstance().beginRun(task.getId());
+        }
+        if (startAction instanceof InnerStartAction) {
+            cacheLog = true;
+        }
+        // HID 残留按下复位：上一次手势中途丢包会让硬件一直保持"按下"，
+        // 表现为之后所有点击都变成拖拽、界面乱滑。任务启动时先发一次抬起复位。
+        try {
+            if (top.bogey.touch_tool.utils.HidClient.isReady()) {
+                String host = top.bogey.touch_tool.utils.HidClient.getConfigHost();
+                top.bogey.touch_tool.utils.HidClient.sendReset(host,
+                        top.bogey.touch_tool.utils.HidClient.getConfigPort(), null);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (SettingSaver.TASK_RESET_DETAIL_LOG.get()) {
+                LogSaver.getInstance().clearLog(task.getId());
+            }
+
+            setupRunScreen();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    // ===== Rust 引擎桥接（第九刀）=====
+
+    /** Rust 侧停止钩子：stop() 透传给当前运行的 Rust TaskHandle（null=无 Rust 运行） */
+    private volatile Runnable rustStopHook;
+    private volatile boolean rustStopRequested = false;
+
+    public void setRustStopHook(Runnable hook) {
+        rustStopHook = hook;
+        // stop 先于钩子注册的场景：注册时立即补发一次停止
+        if (rustStopRequested && hook != null) {
+            try {
+                hook.run();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** Rust 引擎路径收尾（对齐 runJava 的 finally）：快照 + 中断位 + 运行屏幕回收 + onFinish */
+    public void finishRust() {
+        // 快照必须在置中断之前：true=自然跑完，false=中途被 stop
+        finishedNormally = !rustStopRequested;
+        interrupt = true;
+        teardownRunScreen();
+        for (ITaskListener l : listeners) if (l != null) l.onFinish(this);
+    }
+
+    /** Rust 引擎执行轨迹 → 任务日志（LogSaver 落盘，任务日志界面与 Java 引擎同视图） */
+    public void addRustLog(String text) {
+        addLog(new LogInfo(new NormalLog(text)), 0);
+    }
+
+    /** 通知所有监听器 onStart（Rust 路径手动触发；Java 路径在 task.execute 回调里触发） */
+    public void fireOnStart() {
+        for (ITaskListener l : listeners) if (l != null) l.onStart(this);
     }
 
     /** onFinish 回调时判断本次运行是否自然完成（未中途被 stop） */
@@ -506,6 +569,15 @@ public class TaskRunnable implements Runnable {
     }
 
     public synchronized void stop() {
+        // Rust 引擎运行中：先透传停止（TaskHandle.stop 置引擎中断位，下一动作边界生效）
+        Runnable hook = rustStopHook;
+        if (hook != null) {
+            rustStopRequested = true;
+            try {
+                hook.run();
+            } catch (Exception ignored) {
+            }
+        }
         interrupt = true;
         forceResume();
         if (pauseTime >= 0) resume();

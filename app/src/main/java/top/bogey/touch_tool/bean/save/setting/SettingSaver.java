@@ -93,6 +93,11 @@ public class SettingSaver {
     /// 是否记录任务详细日志
     public final static SettingSave<Boolean> TASK_DETAIL_LOG = new SettingSave<>("TASK_DETAIL_LOG", true);
     public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
+    /// Rust 引擎实验开关（第九刀，默认关）：打开后任务优先由 Rust 引擎执行。
+    /// 三道闸保护：①原生库 libtouch_tool_core.so 加载成功；②引擎冒烟自检通过；
+    /// ③逐任务转换无未支持动作（unsupported 为空），任一不过自动回退 Java 引擎。
+    /// 并行分支/内部启动始终走 Java 引擎
+    public final static SettingSave<Boolean> TASK_RUST_ENGINE = new SettingSave<>("TASK_RUST_ENGINE", false);
 
     /// 图像识别多尺度档扫描（1.0/0.9/1.1/0.8/1.25 缩放模板梯子）：
     /// 261221 用户实测所有命中都在档1(1.0x)，梯子只拖慢未命中路径 → 默认关闭只扫原尺寸；

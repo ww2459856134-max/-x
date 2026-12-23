@@ -555,6 +555,32 @@ public class SettingView extends Fragment {
         binding.volumeButtonExitSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_VOLUME_KEY_STOP.set(binding.volumeButtonExitSwitch.isChecked()));
         binding.volumeButtonExitSwitch.setChecked(SettingSaver.TASK_VOLUME_KEY_STOP.get());
 
+        // Rust 引擎实验开关（第九刀）：打开时先跑引擎冒烟自检，通过才真正保存；
+        // 未通过自动弹回关闭并提示原因。描述行实时展示引擎状态
+        binding.rustEngineSwitch.setDescription(top.bogey.touch_tool.rust.RustEngineManager.describe());
+        binding.rustEngineSwitch.setOnSwitchClickListener(v -> {
+            boolean enable = binding.rustEngineSwitch.isChecked();
+            if (!enable) {
+                SettingSaver.TASK_RUST_ENGINE.set(false);
+                return;
+            }
+            binding.rustEngineSwitch.setChecked(false);
+            binding.rustEngineSwitch.setDescription("自检中…");
+            top.bogey.touch_tool.utils.ThreadUtil.execute(() -> {
+                boolean ok = top.bogey.touch_tool.rust.RustEngineManager.ensureReady();
+                String desc = top.bogey.touch_tool.rust.RustEngineManager.describe();
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    if (!isAdded()) return;
+                    SettingSaver.TASK_RUST_ENGINE.set(ok);
+                    binding.rustEngineSwitch.setChecked(ok);
+                    binding.rustEngineSwitch.setDescription(ok ? "已开启，" + desc : "开启失败，" + desc);
+                    Toast.makeText(requireContext(), ok ? "Rust 引擎自检通过，已开启" : "Rust 引擎自检未通过：" + desc,
+                            Toast.LENGTH_LONG).show();
+                });
+            });
+        });
+        binding.rustEngineSwitch.setChecked(SettingSaver.TASK_RUST_ENGINE.get());
+
         // ---- 画布设置 ----
         binding.cardTypeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;

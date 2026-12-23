@@ -187,6 +187,9 @@ dependencies {
 
     implementation("org.mozilla:rhino:1.7.14")
 
+    // Rust 引擎 UniFFI 绑定走 JNA（库名 touch_tool_core，@aar 携带 jnidispatch 原生库）
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
+
     implementation(libs.litert)
 
     // 纯 JVM 单测：存档兼容性、变量插值、分享码往返等不需要 Android 运行时的逻辑
