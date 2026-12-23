@@ -555,6 +555,11 @@ public class SettingView extends Fragment {
         binding.volumeButtonExitSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_VOLUME_KEY_STOP.set(binding.volumeButtonExitSwitch.isChecked()));
         binding.volumeButtonExitSwitch.setChecked(SettingSaver.TASK_VOLUME_KEY_STOP.get());
 
+        // ---- 识图设置 ----
+        // 识图跟踪（_66n）：上次命中区小 ROI 快扫，未命中升级全图；关闭用于 A/B 对比跟踪贡献
+        binding.imageTrackSwitch.setOnSwitchClickListener(v -> SettingSaver.IMAGE_TRACK_LAST_HIT.set(binding.imageTrackSwitch.isChecked()));
+        binding.imageTrackSwitch.setChecked(SettingSaver.IMAGE_TRACK_LAST_HIT.get());
+
         // ---- 画布设置 ----
         binding.cardTypeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
