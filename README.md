@@ -18,16 +18,6 @@ TouchTool 采用直观的**蓝图式任务编辑器**，通过可视化节点连
 
 应用提供了**160+ 种自动化动作**，覆盖系统操作、界面交互、数据处理、逻辑控制等多个维度，满足各种自动化需求。
 
-## 界面截图
-
-| 截图 1 | 截图 2 | 截图 3 |
-| --- | --- | --- |
-| ![截图1](docs/assets/images/screenshot1-77134f80bf7d86f7a4978e8c3b692ac0.jpg) | ![截图2](docs/assets/images/screenshot2-a52cd76986ccb347ad07ddc5f628c6b3.jpg) | ![截图3](docs/assets/images/screenshot3-f30f7abb0b0c05543869b2cb2aea22d2.jpg) |
-
-| 截图 4 | 截图 5 | 截图 6 |
-| --- | --- | --- |
-| ![截图4](docs/assets/images/screenshot7-d5e5302485c85d5a1384961ab1dfb7e5.jpg) | ![截图5](docs/assets/images/screenshot5-09dd0fa2d306e088cc2dca8b4a916b51.jpg) | ![截图6](docs/assets/images/screenshot6-f840352c9c9e6c4220ccbcea0dad2575.jpg) |
-
 ## 定制版新增功能
 
 本仓库为 TouchTool 定制版，在原版基础上新增以下能力：
