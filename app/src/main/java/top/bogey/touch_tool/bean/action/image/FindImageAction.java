@@ -104,11 +104,12 @@ public class FindImageAction extends FindExecuteAction implements TestRunAble {
             }
         }
 
-        // 动态 ROI：上次命中附近。
+        // 动态 ROI：上次命中附近（IMAGE_TRACK_LAST_HIT 开关，默认开；关闭用于 A/B 对比跟踪贡献）。
         // 合并策略（图片动作性能建议 #2）：热度区与上次命中区高度重叠，
         // 热度区已尝试未命中时不再重复试上次命中区——避免"两次小 ROI 扑空 + 一次全图"
         // 比直接全图更慢的最坏情况。
-        if (!lastMatchArea.isEmpty() && bitmap != null && hotRoiTried == null) {
+        if (top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_TRACK_LAST_HIT.get()
+                && !lastMatchArea.isEmpty() && bitmap != null && hotRoiTried == null) {
             Rect roi = DisplayUtil.expandRoi(lastMatchArea, 2f, bitmap.getWidth(), bitmap.getHeight());
             MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, similarity.intValue(), scale.getIndex(), canny.getValue());
             if (quick != null) {
