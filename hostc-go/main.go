@@ -358,7 +358,7 @@ func (s *session) startHTTP(st *stream) {
 	if st.open.Body { req.ContentLength = int64(len(bodyBytes)) } else { req.ContentLength = 0 }
 	client := &http.Client{Transport: transport}
 	resp, err := client.Do(req)
-	if err != nil { fmt.Fprintln(os.Stderr, "hostc local http: "+err.Error()); s.failStream(st, "local server: "+err.Error()); return }
+	if err != nil { fmt.Fprintln(os.Stderr, "hostc local http: "+err.Error()); fmt.Println("TOUCHTOOL_TUNNEL_ERROR=本地服务转发失败: "+err.Error()); s.failStream(st, "local server: "+err.Error()); return }
 	defer resp.Body.Close()
 	bodyPresent := st.open.Method != "HEAD" && resp.StatusCode >= 200 && resp.StatusCode != 204 && resp.StatusCode != 205 && resp.StatusCode != 304
 	heads := [][]string{}
@@ -513,6 +513,8 @@ func run(target string) error {
 				continue
 			}
 			fmt.Fprintln(os.Stderr, "hostc connect: "+err.Error())
+		// 透出到 App 界面：隧道已发布但长连接失败时，用户能直接看到原因
+		fmt.Println("TOUCHTOOL_TUNNEL_ERROR=云端长连接失败: " + err.Error())
 			time.Sleep(backoff); if backoff < 30*time.Second { backoff *= 2 }; continue
 		}
 		backoff = 2 * time.Second

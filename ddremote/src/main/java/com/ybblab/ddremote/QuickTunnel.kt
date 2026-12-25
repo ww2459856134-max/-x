@@ -106,6 +106,10 @@ object QuickTunnel {
                     lastError = line.substringAfter("=").trim()
                     recent.addLast(lastError ?: "")
                     while (recent.size > 8) recent.removeFirst()
+                    // 已发布地址后仍持续报错（如云端长连接失败）也要透到界面
+                    if (sawUrl) {
+                        _state.value = _state.value.copy(error = lastError)
+                    }
                 } else if (line.startsWith("TOUCHTOOL_TUNNEL_URL=")) {
                     val url = line.substringAfter("=").trim()
                     val uri = runCatching { URI(url) }.getOrNull()
