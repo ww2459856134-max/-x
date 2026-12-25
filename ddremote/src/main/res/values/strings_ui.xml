@@ -546,4 +546,9 @@
     <string name="ui_browser_pair_hint">The link contains a temporary pairing code. Do not share it.</string>
     <string name="ui_browser_pair_copy">Copy link</string>
     <string name="ui_browser_pair_expired">The pairing code has expired. Create a new code.</string>
+    <string name="ui_browser_pair_public_ready">Cloudflare temporary tunnel is active. This link works on any network.</string>
+    <string name="ui_browser_pair_public_starting">Starting Cloudflare temporary tunnel…</string>
+    <string name="ui_browser_pair_public_failed">Public tunnel failed; the LAN link still works.</string>
+    <string name="ui_browser_pair_public_hint">The random trycloudflare.com URL stays valid until remote control stops or you stop the tunnel.</string>
+    <string name="ui_browser_pair_stop">Stop public tunnel</string>
 </resources>
