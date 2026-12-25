@@ -98,9 +98,10 @@ object QuickTunnel {
                             if (match.find()) {
                                 val host = match.group(1)
                                 if (!host.equals("www", ignoreCase = true)) {
+                                    val fullHost = "$host.ophl.link"
                                     sawUrl = true
-                                    RemoteHttpServer.publicHost = host
-                                    _state.value = State(running = true, url = match.group(), host = host)
+                                    RemoteHttpServer.publicHost = fullHost
+                                    _state.value = State(running = true, url = "https://$fullHost", host = fullHost)
                                 }
                             }
                         }
