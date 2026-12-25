@@ -1,17 +1,17 @@
 {
-  "versionCode": 202612318,
-  "versionName": "261225_1404",
-  "sha256": "374f728543dfe032a8d8b3ec6bc830895e4baf968a2a2bfb91a7f31734f33090",
-  "size": 62697697,
+  "versionCode": 202612319,
+  "versionName": "261225_1413",
+  "sha256": "464baa957b46752e2f3041731faef218bee6ba9850b848991c480283063ff3cd",
+  "size": 62697301,
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "移除 flagRequestAccessibilityButton，修复无障碍服务自动申请无障碍按钮/快捷键的问题。",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1404/touchtool-b.apk",
+  "notes": "移除无障碍服务重连和开机时启动透明保活 Activity 的逻辑，修复安装更新或无障碍断线重连时页面闪烁。",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1413/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1404/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1404/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1404/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1413/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1413/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1413/touchtool-b.apk"
   ],
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE0MDQvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE0MDQvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTQwNC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE0MDQvdG91Y2h0b29sLWIuYXBrIl0sImNoYW5uZWwiOiJzdGFibGUiLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLnp7vpmaQgZmxhZ1JlcXVlc3RBY2Nlc3NpYmlsaXR5QnV0dG9u77yM5L+u5aSN5peg6Zqc56KN5pyN5Yqh6Ieq5Yqo55Sz6K+35peg6Zqc56KN5oyJ6ZKuL+W/q+aNt+mUrueahOmXrumimOOAgiIsInNoYTI1NiI6IjM3NGY3Mjg1NDNkZmUwMzJhOGQ4YjNlYzZiYzgzMDg5NWU0YmFmOTY4YTJhMmJmYjkxYTdmMzE3MzRmMzMwOTAiLCJzaXplIjo2MjY5NzY5NywidmVyc2lvbkNvZGUiOjIwMjYxMjMxOCwidmVyc2lvbk5hbWUiOiIyNjEyMjVfMTQwNCJ9",
-  "signature": "MEQCIHeyHq9akSeTs5DwmJS2CRQSPBMHENzJb+SqIg2tbarjAiB/dY5NAZeGdvwhZSJjnX81K+VXqqtDezrhAgjUAt09tQ=="
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE0MTMvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE0MTMvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTQxMy90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE0MTMvdG91Y2h0b29sLWIuYXBrIl0sImNoYW5uZWwiOiJzdGFibGUiLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLnp7vpmaTml6Dpmpznoo3mnI3liqHph43ov57lkozlvIDmnLrml7blkK/liqjpgI/mmI7kv53mtLsgQWN0aXZpdHkg55qE6YC76L6R77yM5L+u5aSN5a6J6KOF5pu05paw5oiW5peg6Zqc56KN5pat57q/6YeN6L+e5pe26aG16Z2i6Zeq54OB44CCIiwic2hhMjU2IjoiNDY0YmFhOTU3YjQ2NzUyZTJmMzA0MTczMWZhZWYyMThiZWU2YmE5ODUwYjg0ODk5MWM0ODAyODMwNjNmZjNjZCIsInNpemUiOjYyNjk3MzAxLCJ2ZXJzaW9uQ29kZSI6MjAyNjEyMzE5LCJ2ZXJzaW9uTmFtZSI6IjI2MTIyNV8xNDEzIn0=",
+  "signature": "MEYCIQDLt2h+6YANb4i1xiBd4QAWBqspUCfggkDsykbqSodyRgIhANtHDUZOfSJ2CnAWn7gZ39sdXWIRkWhW7vUmhpfLlin/"
 }
