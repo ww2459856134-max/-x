@@ -122,6 +122,14 @@ class ShizukuShell(private val context: Context) {
         return execute(asShell, timeoutMs)
     }
 
+    /** Run directly with Shizuku's own identity (root if Shizuku was started as root). */
+    fun shellRoot(command: String, timeoutMs: Long): String {
+        val state = refresh()
+        if (!state.ready) return "[SHIZUKU_UNAVAILABLE]"
+        if (!state.root) return "[SHIZUKU_NOT_ROOT]"
+        return execute(command, timeoutMs)
+    }
+
     private fun executeViaBinderProcess(command: String, timeoutMs: Long): String? {
         if (!Shizuku.pingBinder()) return null
         val binder = Shizuku.getBinder() ?: return null
