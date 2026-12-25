@@ -415,7 +415,11 @@ func (s *session) startWebSocket(st *stream) {
 		return
 	}
 	st.ws = conn
-	headJSON, _ := json.Marshal(map[string]any{"status": 101, "headers": [][]string{}, "body": false, "protocol": conn.Subprotocol()})
+	// 官方客户端仅在本地 WS 协商出子协议时才带 protocol 字段（空值省略）；
+	// 云端对空字符串 protocol 的 101 Head 会直接以 502 拒绝访客握手。
+	headMap := map[string]any{"status": 101, "headers": [][]string{}, "body": false}
+	if sp := conn.Subprotocol(); sp != "" { headMap["protocol"] = sp }
+	headJSON, _ := json.Marshal(headMap)
 	s.sendFrame(frameHead, st.id, headJSON)
 	fmt.Fprintln(os.Stderr, "hostc local websocket open")
 	for {
