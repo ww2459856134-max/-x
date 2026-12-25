@@ -534,4 +534,10 @@
     <string name="ui_copy_diag">复制</string>
     <string name="ui_diag_empty">暂无诊断日志</string>
     <string name="ui_clear_diag">清除</string>
+    <string name="ui_browser_pair">浏览器控制</string>
+    <string name="ui_browser_pair_title">用其他设备浏览器控制</string>
+    <string name="ui_browser_pair_desc">打开同一 Wi-Fi 下其他设备的浏览器，扫码或打开下面的链接。首次需要接受自签名证书警告，然后确认配对码。</string>
+    <string name="ui_browser_pair_hint">链接含临时配对码，请勿转发。</string>
+    <string name="ui_browser_pair_copy">复制链接</string>
+    <string name="ui_browser_pair_expired">配对码已过期，请点“换一个”重新生成。</string>
 </resources>
