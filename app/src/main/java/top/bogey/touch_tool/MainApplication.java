@@ -36,6 +36,7 @@ public class MainApplication extends com.ybblab.ddremote.RemoteApp implements Th
         handler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(this);
         super.onCreate();
+        com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.purgeLegacyFiles(this);
         com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "app", "process start pid=" + android.os.Process.myPid());
         instance = this;
         appName = getString(R.string.app_name);
