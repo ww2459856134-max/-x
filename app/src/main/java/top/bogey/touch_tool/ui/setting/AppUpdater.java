@@ -62,6 +62,23 @@ public final class AppUpdater {
     private static final long AUTO_CHECK_INTERVAL = 6L * 60L * 60L * 1000L;
     private static final long MANIFEST_LIMIT = 128L * 1024L;
     private static volatile boolean busy;
+    private static final String UPDATE_LOG = "点击助手更新日志.txt";
+
+    private static void diag(Context context, String text) {
+        try {
+            com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(context, "update", text);
+        } catch (Throwable ignored) {
+        }
+        try {
+            File dir = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go");
+            if (!dir.exists()) dir.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(new File(dir, UPDATE_LOG), true)) {
+                out.write((new java.text.SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new java.util.Date())
+                        + " " + text + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
     // 用户提供的 GitHub 仓库作为默认更新源；依次尝试 main、master 和 Releases 的 latest 清单。
     private static final String[] DEFAULT_SOURCES = {
             "https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json",
@@ -142,10 +159,12 @@ public final class AppUpdater {
                     release = fetchRelease(activity, candidate);
                     source = candidate;
                     lastError = null;
+                    diag(activity, "update source ok: " + candidate + " version=" + release.versionName + " code=" + release.versionCode);
                     break;
                 } catch (Exception error) {
                     lastError = error;
                     AppLog.e(error);
+                    diag(activity, "update source failed: " + candidate + " => " + error);
                 }
             }
             final String usedSource = source;
@@ -455,29 +474,50 @@ public final class AppUpdater {
             installSystem(activity, file);
             return;
         }
+        long before = installVersion(activity);
         new Thread(() -> {
             boolean ok = false;
             String output = "";
             try {
                 String path = file.getAbsolutePath().replace("'", "'\\''");
-                CmdResult result = SuperUser.getInstance().runCommand("pm install -r '" + path + "'");
+                String cmd = "cp '" + path + "' /data/local/tmp/touchtool-update.apk && pm install -r /data/local/tmp/touchtool-update.apk";
+                diag(activity, "silent install start before=" + before + " cmd=" + cmd);
+                CmdResult result = SuperUser.getInstance().runCommand(cmd);
                 output = result == null ? "Shizuku/Root 通道不可用" : String.valueOf(result.getOutput());
-                ok = result != null && result.getResult() && (result.getExitCode() == 0 || output.toLowerCase(Locale.ROOT).contains("success"));
+                diag(activity, "silent install result=" + (result == null ? "null" : (result.getResult() + " exit=" + result.getExitCode())) + " output=" + output);
+                Thread.sleep(1200L);
+                long after = installVersion(activity);
+                diag(activity, "silent install version before=" + before + " after=" + after);
+                ok = result != null && result.getResult() && after > before;
             } catch (Throwable error) {
                 AppLog.e(error);
                 output = error.toString();
+                diag(activity, "silent install exception: " + error);
             }
             final boolean installed = ok;
             final String message = output;
             activity.runOnUiThread(() -> {
                 if (installed) {
-                    Toast.makeText(activity, "更新已安装，请重新打开点击助手B", Toast.LENGTH_LONG).show();
+                    Toast.makeText(activity, "更新已安装，正在重启应用", Toast.LENGTH_LONG).show();
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                    }, 1500L);
                 } else {
-                    Toast.makeText(activity, "静默安装失败，改用系统安装器：" + message, Toast.LENGTH_LONG).show();
+                    Toast.makeText(activity, "静默安装未生效，改用系统安装器", Toast.LENGTH_LONG).show();
+                    diag(activity, "silent failed, fallback system installer: " + message);
                     installSystem(activity, file);
                 }
             });
         }, "app-update-install").start();
+    }
+
+    private static long installVersion(Context context) {
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (Throwable error) {
+            return -1L;
+        }
     }
 
     private static void installSystem(Activity activity, File file) {
