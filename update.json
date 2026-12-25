@@ -1,13 +1,13 @@
 {
-  "versionCode": 202612306,
-  "versionName": "261225_1235",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1235/touchtool-b.apk",
+  "versionCode": 202612307,
+  "versionName": "261225_1241",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1235/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1235/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1235/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk"
   ],
-  "sha256": "53b9c86714ba3958e88ce39741f1b7f5516f1c0db08beb8709de884f90471dcd",
+  "sha256": "386a471573ea76f3a9aa8cb5d25a6df941278ffa5f9516ff3ae14f91ccaacc33",
   "size": 62689173,
-  "notes": "优化检查更新：并行读取所有更新源并取最高版本，绕过 raw 缓存，手动检查可抢占自动检查；APK 多源回退与断点续传。"
+  "notes": "用于测试优化后的检查更新：并行多源取最高版本、缓存绕过、手动检查抢占自动检查。"
 }
