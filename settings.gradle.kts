@@ -29,4 +29,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "TouchTool"
-include(":app")
+include(":app", ":ddremote", ":ddadb", ":ddcontroller")

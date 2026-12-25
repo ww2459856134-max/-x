@@ -185,6 +185,7 @@ public class MainAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "service connected");
         connected.setValue(true);
         setEnabled(SettingSaver.APP_SERVICE.get());
         // 副屏守护模式：进程被系统杀掉后 sticky 服务重连是恢复的必经之路，
@@ -195,6 +196,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
+        com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "service unbind");
         connected.setValue(false);
         return super.onUnbind(intent);
     }
@@ -207,6 +209,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "service destroy");
         super.onDestroy();
         if (virtualFloat != null) {
             virtualFloat.dismiss();

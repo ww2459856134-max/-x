@@ -528,4 +528,9 @@
     <string name="find_node_pro_sort">结果排序</string>
     <string name="find_node_pro_index">取第N个(负数取末尾)</string>
     <string name="find_node_pro_count">命中数量</string>
+    <string name="remote_control_tool">远程控制</string>
+    <string name="remote_controller_tool">控制其他设备</string>
+    <string name="app_setting_check_update">检查更新</string>
+    <string name="app_setting_check_update_desc">从更新源检查并安装新版点击助手B</string>
+    <string name="setting_update_source">更新源</string>
 </resources>

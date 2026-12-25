@@ -1,6 +1,5 @@
 package top.bogey.touch_tool;
 
-import android.app.Application;
 import android.content.pm.PackageManager;
 
 import androidx.annotation.NonNull;
@@ -16,7 +15,7 @@ import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.utils.AppUtil;
 
-public class MainApplication extends Application implements Thread.UncaughtExceptionHandler {
+public class MainApplication extends com.ybblab.ddremote.RemoteApp implements Thread.UncaughtExceptionHandler {
     private static MainApplication instance;
 
     private WeakReference<MainActivity> activity = new WeakReference<>(null);
@@ -33,7 +32,11 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
 
     @Override
     public void onCreate() {
+        // 尽早安装崩溃处理，把堆栈写到共享存储，便于定位启动闪退
+        handler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(this);
         super.onCreate();
+        com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "app", "process start pid=" + android.os.Process.myPid());
         instance = this;
         appName = getString(R.string.app_name);
 
@@ -46,8 +49,6 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
         // 创建外部存储的应用专属目录，方便用户自行往里放文件
         AppUtil.initExternalDir(this);
 
-        handler = Thread.getDefaultUncaughtExceptionHandler();
-        Thread.setDefaultUncaughtExceptionHandler(this);
         // 进程启动标记：运行日志里两条「进程启动」之间发生了什么，一目了然
         try {
             top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.logImportant(
@@ -84,6 +85,7 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
 
      @Override
      public void uncaughtException(@NonNull Thread t, @NonNull Throwable e) {
+         dumpCrashToFile(e);
          String errorInfo = e.toString();
          try {
              StringWriter stringWriter = new StringWriter();
@@ -116,4 +118,29 @@ public class MainApplication extends Application implements Thread.UncaughtExcep
          SettingSaver.APP_RUNNING_ERROR.set(fullError);
          handler.uncaughtException(t, e);
      }
+
+    /** 把崩溃堆栈写到共享存储，供外部直接读取定位问题。 */
+    public static void dumpCrashToFile(Throwable e) {
+        try {
+            String text = "time=" + System.currentTimeMillis() + "\n" + android.util.Log.getStackTraceString(e);
+            java.io.File dir = new java.io.File("/sdcard/Download/DSH-Go");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.File f = new java.io.File(dir, "点击助手崩溃.txt");
+            try (java.io.FileWriter w = new java.io.FileWriter(f, false)) {
+                w.write(text);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            java.io.File dir = MainApplication.getInstance() != null
+                    ? MainApplication.getInstance().getExternalFilesDir(null) : null;
+            if (dir != null) {
+                java.io.File f = new java.io.File(dir, "crash.txt");
+                try (java.io.FileWriter w = new java.io.FileWriter(f, false)) {
+                    w.write(android.util.Log.getStackTraceString(e));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 }

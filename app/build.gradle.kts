@@ -59,7 +59,7 @@ fun generateSingleTaskManifest(): File {
 
 configure<ApplicationExtension> {
     namespace = "top.bogey.touch_tool"
-    compileSdk = common.versions.targetSdk.get().toInt()
+    compileSdk = 37
     ndkVersion = common.versions.ndkVersion.get()
     buildToolsVersion = common.versions.buildToolsVersion.get()
 
@@ -73,7 +73,7 @@ configure<ApplicationExtension> {
         //   设备上"覆盖安装"会因版本未升而被拒；乘 10 后每天留 10 个号的余量。
         //   注意：*10 后到 2099 年仍在上限 2100000000 之内。
         versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")).toInt() * 10 +
-                ((localProps.getProperty("tt.buildNo") ?: "0").toIntOrNull()?.coerceIn(0, 9) ?: 0)
+                ((localProps.getProperty("tt.buildNo") ?: "0").toIntOrNull()?.coerceIn(0, 99) ?: 0)
         versionName = now + (if (singleTask) "-task" else if (coexistSuffix.isNotEmpty()) "-coexist" else "")
 
         @Suppress("UnstableApiUsage")
@@ -123,8 +123,8 @@ configure<ApplicationExtension> {
             isMinifyEnabled = false
             resValue("string", "app_name", when {
                 singleTask -> singleTaskName
-                coexistSuffix.isNotEmpty() -> "点击助手X·共存"
-                else -> "点击助手X"
+                coexistSuffix.isNotEmpty() -> "点击助手B·共存"
+                else -> "点击助手B"
             })
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (rootProject.file("tt-release.keystore").exists()) {
@@ -151,6 +151,12 @@ configure<ApplicationExtension> {
         aidl = true
         resValues = true
     }
+
+    // 远程控制依赖可直接执行的 native 程序（libremote_shell.so 启动 shell 引擎、libtsnet.so 运行 Tailscale 辅助进程），
+    // 必须把 jniLibs 解压到磁盘，否则 nativeLibraryDir 下找不到这些文件。
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 tasks.withType<PackageAndroidArtifact>().configureEach {
@@ -167,6 +173,8 @@ tasks.withType<PackageAndroidArtifact>().configureEach {
 
 dependencies {
 
+    implementation(project(":ddremote"))
+    implementation(project(":ddcontroller"))
     implementation(libs.appcompat)
     implementation(libs.material)
 
@@ -197,5 +205,7 @@ dependencies {
 android {
     lint {
         disable += "BlockedPrivateApi"
+        // app_name 由 buildTypes 的 resValue 生成默认文案，中文文案放在 values-zh，lint 看不到默认资源
+        disable += "ExtraTranslation"
     }
 }

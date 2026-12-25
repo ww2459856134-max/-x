@@ -1,6 +1,7 @@
 package top.bogey.touch_tool.ui.tool;
 
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -38,6 +39,8 @@ public class ToolView extends Fragment {
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
     public static final String TOOL_IMAGE_RECOGNITION = "image_recognition";
     public static final String TOOL_MEMORY_DIAG = "memory_diag";
+    public static final String TOOL_REMOTE_CONTROL = "remote_control";
+    public static final String TOOL_REMOTE_CONTROLLER = "remote_controller";
 
     @Nullable
     @Override
@@ -55,6 +58,8 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
         items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
         items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
+        items.add(new ToolItem(TOOL_REMOTE_CONTROL, R.drawable.icon_virtual_display, R.string.remote_control_tool));
+        items.add(new ToolItem(TOOL_REMOTE_CONTROLLER, R.drawable.icon_apps, R.string.remote_controller_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
@@ -92,6 +97,45 @@ public class ToolView extends Fragment {
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
             case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
             case TOOL_MEMORY_DIAG -> showMemoryDiagDialog(context);
+            case TOOL_REMOTE_CONTROLLER -> {
+                if (android.os.Build.VERSION.SDK_INT < 26) {
+                    android.widget.Toast.makeText(context, "控制端需要 Android 8.0 及以上", android.widget.Toast.LENGTH_SHORT).show();
+                    break;
+                }
+                try {
+                    Intent intent = new Intent();
+                    intent.setClassName(context.getPackageName(), "com.ybblab.ddremote.controller.MainActivity");
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                } catch (Throwable t) {
+                    MainApplication.dumpCrashToFile(t);
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                            .setTitle("远程控制端启动失败")
+                            .setMessage(android.util.Log.getStackTraceString(t))
+                            .setPositiveButton("确定", null)
+                            .show();
+                }
+            }
+            case TOOL_REMOTE_CONTROL -> {
+                if (android.os.Build.VERSION.SDK_INT < 33) {
+                    android.widget.Toast.makeText(context, "远程控制需要 Android 13 及以上", android.widget.Toast.LENGTH_SHORT).show();
+                    break;
+                }
+                try {
+                    MainApplication.getInstance().initRemote();
+                    Intent intent = new Intent();
+                    intent.setClassName(context.getPackageName(), "com.ybblab.ddremote.MainActivity");
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                } catch (Throwable t) {
+                    MainApplication.dumpCrashToFile(t);
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                            .setTitle("远程控制初始化失败")
+                            .setMessage(android.util.Log.getStackTraceString(t))
+                            .setPositiveButton("确定", null)
+                            .show();
+                }
+            }
         }
     }
 

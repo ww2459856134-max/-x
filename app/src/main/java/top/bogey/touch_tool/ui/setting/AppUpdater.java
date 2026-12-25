@@ -1,0 +1,506 @@
+package top.bogey.touch_tool.ui.setting;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.widget.EditText;
+import android.widget.ProgressBar;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.FileProvider;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import top.bogey.touch_tool.service.super_user.CmdResult;
+import top.bogey.touch_tool.service.super_user.SuperUser;
+import top.bogey.touch_tool.utils.AppLog;
+
+/**
+ * 点击助手B 应用内更新：
+ * 更新清单为 JSON，字段 versionCode/versionName/apkUrl/sha256/size/notes。
+ * 远端只接受 http(s)，也可以直接把 update.json 与 APK 放到 Download/DSH-Go 本地测试。
+ * 安装前会校验 APK 包名、版本号和签名证书，确保只能用同一份 release 证书覆盖升级。
+ */
+public final class AppUpdater {
+    private static final String PREFS = "app_updater";
+    private static final String KEY_URL = "manifest_url";
+    private static final String KEY_LAST_CHECK = "last_check";
+    private static final String KEY_ANNOUNCED = "announced";
+    private static final long AUTO_CHECK_INTERVAL = 6L * 60L * 60L * 1000L;
+    private static final long MANIFEST_LIMIT = 128L * 1024L;
+    private static volatile boolean busy;
+    // 用户提供的 GitHub 仓库作为默认更新源；依次尝试 main、master 和 Releases 的 latest 清单。
+    private static final String[] DEFAULT_SOURCES = {
+            "https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json",
+            "https://raw.githubusercontent.com/ww2459856134-max/-x/master/update.json",
+            "https://github.com/ww2459856134-max/-x/releases/latest/download/update.json",
+    };
+
+    private AppUpdater() {
+    }
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static final class Release {
+        long versionCode;
+        String versionName;
+        String apkUrl;
+        String sha256;
+        long size;
+        String notes;
+    }
+
+    public static void showSourceDialog(Activity activity) {
+        Context context = activity;
+        EditText input = new EditText(context);
+        input.setSingleLine(false);
+        input.setHint("https://example.com/update.json");
+        String saved = prefs(context).getString(KEY_URL, "");
+        input.setText(saved);
+        new MaterialAlertDialogBuilder(context)
+                .setTitle("更新源地址")
+                .setMessage("填写更新清单 URL（http/https）。留空将默认使用 GitHub 仓库 ww2459856134-max/-x，并优先使用本地 /sdcard/Download/DSH-Go/update.json 测试。")
+                .setView(input)
+                .setPositiveButton("保存", (dialog, which) ->
+                        prefs(context).edit().putString(KEY_URL, input.getText().toString().trim()).apply())
+                .setNeutralButton("使用本地文件", (dialog, which) ->
+                        prefs(context).edit().putString(KEY_URL, "").apply())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    public static void autoCheck(Activity activity) {
+        if (busy || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        long now = System.currentTimeMillis();
+        SharedPreferences p = prefs(activity);
+        if (now - p.getLong(KEY_LAST_CHECK, 0L) < AUTO_CHECK_INTERVAL) return;
+        p.edit().putLong(KEY_LAST_CHECK, now).apply();
+        check(activity, false);
+    }
+
+    public static void check(Activity activity, boolean manual) {
+        if (busy) {
+            if (manual) Toast.makeText(activity, "正在检查更新，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<String> sources = resolveSources(activity);
+        busy = true;
+        Handler handler = new Handler(Looper.getMainLooper());
+        AlertDialog progress = null;
+        if (manual) {
+            ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setIndeterminate(true);
+            progress = new MaterialAlertDialogBuilder(activity)
+                    .setTitle("检查更新")
+                    .setMessage("正在读取更新清单…")
+                    .setView(bar)
+                    .setCancelable(false)
+                    .show();
+        }
+        final AlertDialog loading = progress;
+        new Thread(() -> {
+            Exception lastError = null;
+            String source = sources.isEmpty() ? "" : sources.get(0);
+            Release release = null;
+            for (String candidate : sources) {
+                try {
+                    release = fetchRelease(activity, candidate);
+                    source = candidate;
+                    lastError = null;
+                    break;
+                } catch (Exception error) {
+                    lastError = error;
+                    AppLog.e(error);
+                }
+            }
+            final String usedSource = source;
+            final Release found = release;
+            final Exception error = lastError;
+            try {
+                if (found == null) throw error == null ? new Exception("没有可用的更新源") : error;
+                PackageInfo current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+                long installed = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
+                handler.post(() -> {
+                    if (loading != null) loading.dismiss();
+                    busy = false;
+                    if (found.versionCode <= installed) {
+                        if (manual) Toast.makeText(activity, "已是最新版本（" + current.versionName + "）", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    SharedPreferences p = prefs(activity);
+                    if (!manual && p.getString(KEY_ANNOUNCED, "").equals(String.valueOf(found.versionCode))) return;
+                    p.edit().putString(KEY_ANNOUNCED, String.valueOf(found.versionCode)).apply();
+                    showUpdateDialog(activity, found, usedSource);
+                });
+            } catch (Exception failure) {
+                AppLog.e(failure);
+                handler.post(() -> {
+                    if (loading != null) loading.dismiss();
+                    busy = false;
+                    if (manual) {
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle("检查更新失败")
+                                .setMessage(failure.getMessage() == null ? failure.toString() : failure.getMessage())
+                                .setPositiveButton("确定", null)
+                                .show();
+                    }
+                });
+            }
+        }, "app-update-check").start();
+    }
+
+    private static List<String> resolveSources(Context context) {
+        List<String> result = new ArrayList<>();
+        String url = prefs(context).getString(KEY_URL, "").trim();
+        if (!url.isEmpty()) result.add(normalizeUrl(url));
+        File local = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go/update.json");
+        if (local.isFile()) result.add(local.getAbsolutePath());
+        for (String fallback : DEFAULT_SOURCES) {
+            if (!result.contains(fallback)) result.add(fallback);
+        }
+        return result;
+    }
+
+    private static String normalizeUrl(String value) {
+        if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("file:")) return value;
+        return value;
+    }
+
+    private static Release fetchRelease(Context context, String source) throws Exception {
+        String body = readText(source, MANIFEST_LIMIT);
+        JSONObject json = new JSONObject(body);
+        Release release = new Release();
+        release.versionCode = json.getLong("versionCode");
+        release.versionName = json.optString("versionName", String.valueOf(release.versionCode));
+        release.apkUrl = json.getString("apkUrl");
+        release.sha256 = json.getString("sha256").toLowerCase(Locale.ROOT);
+        release.size = json.optLong("size", 0L);
+        release.notes = json.optString("notes", "");
+        if (release.versionCode <= 0 || release.apkUrl.isEmpty() || !release.sha256.matches("[0-9a-f]{64}")) {
+            throw new Exception("更新清单格式不正确");
+        }
+        release.apkUrl = resolveUrl(source, release.apkUrl);
+        return release;
+    }
+
+    private static String resolveUrl(String source, String value) throws Exception {
+        if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("file:")) return value;
+        if (value.startsWith("/")) return new File(value).toURI().toString();
+        if (!source.startsWith("http://") && !source.startsWith("https://") && !source.startsWith("file:")) {
+            source = new File(source).toURI().toString();
+        }
+        return URI.create(source).resolve(value).toString();
+    }
+
+    private static String readText(String source, long limit) throws Exception {
+        InputStream stream;
+        if (source.startsWith("file:") || !source.contains("://")) {
+            File file = source.startsWith("file:") ? new File(URI.create(source)) : new File(source);
+            stream = new BufferedInputStream(new java.io.FileInputStream(file));
+        } else {
+            URLConnection connection = new URL(source).openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            if (connection instanceof HttpURLConnection) {
+                HttpURLConnection http = (HttpURLConnection) connection;
+                http.setInstanceFollowRedirects(true);
+                int code = http.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    http.disconnect();
+                    throw new Exception("更新清单请求失败：HTTP " + code);
+                }
+            }
+            stream = new BufferedInputStream(connection.getInputStream());
+        }
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = stream.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+                if (out.size() > limit) throw new Exception("更新清单过大");
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            stream.close();
+        }
+    }
+
+    private static void showUpdateDialog(Activity activity, Release release, String source) {
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("发现新版本 " + release.versionName)
+                .setMessage((release.notes.isEmpty() ? "有新版本可用。" : release.notes) + "\n\n版本号：" + release.versionCode)
+                .setPositiveButton("立即更新", (dialog, which) -> downloadAndInstall(activity, release))
+                .setNeutralButton("更新源", (dialog, which) -> showSourceDialog(activity))
+                .setNegativeButton("稍后", null)
+                .show();
+    }
+
+    private static File updateFile(Context context, Release release) {
+        File dir = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go");
+        if (!dir.exists()) dir.mkdirs();
+        File preferred = new File(dir, "update-" + release.versionCode + ".apk");
+        if (dir.isDirectory() && dir.canWrite()) return preferred;
+        File fallback = new File(context.getExternalFilesDir("updates"), "update-" + release.versionCode + ".apk");
+        fallback.getParentFile().mkdirs();
+        return fallback;
+    }
+
+    private static void downloadAndInstall(Activity activity, Release release) {
+        File target = updateFile(activity, release);
+        ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        AlertDialog progress = new MaterialAlertDialogBuilder(activity)
+                .setTitle("正在下载 " + release.versionName)
+                .setMessage("请保持网络连接")
+                .setView(bar)
+                .setCancelable(false)
+                .show();
+        Handler handler = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                if (target.isFile() && verifyFile(target, release)) {
+                    handler.post(() -> {
+                        progress.dismiss();
+                        confirmInstall(activity, release, target);
+                    });
+                    return;
+                }
+                InputStream input;
+                long total = release.size;
+                if (release.apkUrl.startsWith("file:") || !release.apkUrl.contains("://")) {
+                    File file = release.apkUrl.startsWith("file:") ? new File(URI.create(release.apkUrl)) : new File(release.apkUrl);
+                    input = new BufferedInputStream(new java.io.FileInputStream(file));
+                } else {
+                    URLConnection connection = new URL(release.apkUrl).openConnection();
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(30000);
+                    if (connection instanceof HttpURLConnection) {
+                        HttpURLConnection http = (HttpURLConnection) connection;
+                        http.setInstanceFollowRedirects(true);
+                        int code = http.getResponseCode();
+                        if (code < 200 || code >= 300) throw new Exception("APK 下载失败：HTTP " + code);
+                        if (total <= 0) total = http.getContentLengthLong();
+                    }
+                    input = new BufferedInputStream(connection.getInputStream());
+                }
+                OutputStream out = new BufferedOutputStream(new FileOutputStream(target));
+                long done = 0;
+                long lastPosted = 0;
+                try (input; out) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                        done += read;
+                        if (total > 0 && done - lastPosted > 256 * 1024) {
+                            lastPosted = done;
+                            int percent = (int) Math.min(100, done * 100 / total);
+                            handler.post(() -> bar.setProgress(percent));
+                        }
+                    }
+                }
+                if (release.size > 0 && target.length() != release.size) throw new Exception("APK 大小不正确");
+                if (!verifyFile(target, release)) throw new Exception("APK SHA-256 校验失败");
+                handler.post(() -> {
+                    progress.dismiss();
+                    confirmInstall(activity, release, target);
+                });
+            } catch (Exception error) {
+                AppLog.e(error);
+                if (target.isFile()) target.delete();
+                handler.post(() -> {
+                    progress.dismiss();
+                    new MaterialAlertDialogBuilder(activity)
+                            .setTitle("下载失败")
+                            .setMessage(error.getMessage() == null ? error.toString() : error.getMessage())
+                            .setPositiveButton("确定", null)
+                            .show();
+                });
+            }
+        }, "app-update-download").start();
+    }
+
+    private static boolean verifyFile(File file, Release release) {
+        try {
+            if (!file.isFile() || file.length() <= 0) return false;
+            if (release.size > 0 && file.length() != release.size) return false;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(file))) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest.digest()) sb.append(String.format("%02x", b));
+            return sb.toString().equalsIgnoreCase(release.sha256);
+        } catch (Exception error) {
+            AppLog.e(error);
+            return false;
+        }
+    }
+
+    private static void confirmInstall(Activity activity, Release release, File file) {
+        PackageManager pm = activity.getPackageManager();
+        PackageInfo archive;
+        try {
+            archive = pm.getPackageArchiveInfo(file.getAbsolutePath(), PackageManager.GET_ACTIVITIES);
+        } catch (Throwable error) {
+            archive = null;
+        }
+        if (archive == null || !activity.getPackageName().equals(archive.packageName)) {
+            Toast.makeText(activity, "更新包不是点击助手B，已取消", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            PackageInfo installedInfo = pm.getPackageInfo(activity.getPackageName(), 0);
+            long installedCode = Build.VERSION.SDK_INT >= 28 ? installedInfo.getLongVersionCode() : installedInfo.versionCode;
+            long archiveCode = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
+            if (archiveCode <= installedCode) {
+                Toast.makeText(activity, "更新包版本不高于当前版本，已取消", Toast.LENGTH_LONG).show();
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (!sameSignature(activity, file)) {
+            Toast.makeText(activity, "更新包签名不一致，已取消", Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean silent = SuperUser.getInstance().isValid();
+        String mode = silent ? "将尝试通过 Shizuku/Root 静默安装，失败时改用系统安装器。" : "将打开系统安装界面，请确认安装。";
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("安装 " + release.versionName)
+                .setMessage((release.notes.isEmpty() ? "" : release.notes + "\n\n") + mode)
+                .setPositiveButton("安装", (dialog, which) -> {
+                    if (silent) installSilent(activity, release, file);
+                    else installSystem(activity, file);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private static boolean sameSignature(Context context, File apk) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo current = pm.getPackageInfo(context.getPackageName(), flags);
+            PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+            if (archive == null) return false;
+            Set<String> a = signerHashes(current);
+            Set<String> b = signerHashes(archive);
+            return !a.isEmpty() && a.equals(b);
+        } catch (Throwable error) {
+            AppLog.e(error);
+            return false;
+        }
+    }
+
+    private static Set<String> signerHashes(PackageInfo info) throws Exception {
+        Set<String> result = new HashSet<>();
+        Signature[] signatures = null;
+        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
+            SigningInfo signing = info.signingInfo;
+            signatures = signing.hasMultipleSigners() ? signing.getApkContentsSigners() : signing.getSigningCertificateHistory();
+        } else if (info.signatures != null) {
+            signatures = info.signatures;
+        }
+        if (signatures == null) return result;
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (Signature signature : signatures) {
+            byte[] hash = digest.digest(signature.toByteArray());
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hash) sb.append(String.format("%02x", b));
+            result.add(sb.toString());
+        }
+        return result;
+    }
+
+    private static void installSilent(Activity activity, Release release, File file) {
+        if (!file.getAbsolutePath().startsWith(Environment.getExternalStorageDirectory().getAbsolutePath())) {
+            installSystem(activity, file);
+            return;
+        }
+        new Thread(() -> {
+            boolean ok = false;
+            String output = "";
+            try {
+                String path = file.getAbsolutePath().replace("'", "'\\''");
+                CmdResult result = SuperUser.getInstance().runCommand("pm install -r '" + path + "'");
+                output = result == null ? "Shizuku/Root 通道不可用" : String.valueOf(result.getOutput());
+                ok = result != null && result.getResult() && (result.getExitCode() == 0 || output.toLowerCase(Locale.ROOT).contains("success"));
+            } catch (Throwable error) {
+                AppLog.e(error);
+                output = error.toString();
+            }
+            final boolean installed = ok;
+            final String message = output;
+            activity.runOnUiThread(() -> {
+                if (installed) {
+                    Toast.makeText(activity, "更新已安装，请重新打开点击助手B", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(activity, "静默安装失败，改用系统安装器：" + message, Toast.LENGTH_LONG).show();
+                    installSystem(activity, file);
+                }
+            });
+        }, "app-update-install").start();
+    }
+
+    private static void installSystem(Activity activity, File file) {
+        if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName())));
+                Toast.makeText(activity, "请允许点击助手B安装未知应用后再试", Toast.LENGTH_LONG).show();
+            } catch (Throwable error) {
+                Toast.makeText(activity, "无法打开安装权限设置", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".file_provider", file);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.setClipData(android.content.ClipData.newRawUri("apk", uri));
+            activity.startActivity(intent);
+        } catch (Throwable error) {
+            AppLog.e(error);
+            Toast.makeText(activity, "无法打开安装器：" + error, Toast.LENGTH_LONG).show();
+        }
+    }
+}

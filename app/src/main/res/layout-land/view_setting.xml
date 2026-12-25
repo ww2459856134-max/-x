@@ -100,6 +100,14 @@
                             app:icon="@drawable/icon_refresh"
                             app:title="@string/app_setting_auto_reload" />
 
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                        android:id="@+id/checkUpdate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:description="@string/app_setting_check_update_desc"
+                        app:icon="@drawable/icon_download"
+                        app:title="@string/app_setting_check_update" />
+
                         <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                             android:id="@+id/hideBackSwitch"
                             android:layout_width="match_parent"

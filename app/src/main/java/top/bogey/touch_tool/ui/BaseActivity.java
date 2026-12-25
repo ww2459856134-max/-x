@@ -109,6 +109,8 @@ public class BaseActivity extends AppCompatActivity {
         super.onStart();
         Log.d("BaseActivity", "onStart: " + this.getClass().getName());
         restartAccessibilityServiceBySecurePermission();
+        // 定期间隔检查应用更新；未配置更新源时会直接跳过。
+        top.bogey.touch_tool.ui.setting.AppUpdater.autoCheck(this);
     }
 
     @Override
@@ -295,6 +297,17 @@ public class BaseActivity extends AppCompatActivity {
         // 界面打开时尝试恢复无障碍服务
         // 如果应用服务设置关闭了，就啥都不管
         if (!SettingSaver.APP_SERVICE.get()) return;
+        // 通话/语音通话期间，MIUI 会拦截通过 WRITE_SECURE_SETTINGS 修改无障碍设置并弹「无法在通话期间完成操作」，
+        // 此时先跳过自动恢复，等下一次正常打开界面再补上。
+        android.media.AudioManager audioManager = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager != null) {
+            int mode = audioManager.getMode();
+            if (mode == android.media.AudioManager.MODE_IN_CALL
+                    || mode == android.media.AudioManager.MODE_IN_COMMUNICATION) {
+                com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "skip auto-restore: in call mode=" + mode);
+                return;
+            }
+        }
 
         // 是否有权限去重启无障碍服务
         if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return;
@@ -302,17 +315,27 @@ public class BaseActivity extends AppCompatActivity {
         // 看一下服务有没有开启
         if (AppUtil.isAccessibilityServiceEnabled(this)) return;
 
-        Toast.makeText(this, R.string.app_setting_reload_tips, Toast.LENGTH_SHORT).show();
         // 没有开启去开启
-        String serviceName = String.format("%s/%s", getPackageName(), SelectToSpeakService.class.getName());
-        String enabledService = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (enabledService == null) enabledService = "";
-        Set<String> services = new HashSet<>(Arrays.asList(enabledService.split(":")));
-        services.remove("");
-        services.add(serviceName);
-        enabledService = TextUtils.join(":", services);
-        Settings.Secure.putString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, enabledService);
-        Settings.Secure.putInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+        try {
+            String serviceName = String.format("%s/%s", getPackageName(), SelectToSpeakService.class.getName());
+            String enabledService = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabledService == null) enabledService = "";
+            Set<String> existing = new HashSet<>(Arrays.asList(enabledService.split(":")));
+            existing.remove("");
+            if (existing.contains(serviceName) || existing.stream().anyMatch(v -> v.startsWith(getPackageName() + "/"))) {
+                // 系统刚断开绑定、无障碍列表暂时为空时，设置里其实已经启用；重复写入可能让 MIUI 重新绑定/掉落。
+                com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "skip rewrite: setting already has our service, binding not ready");
+                return;
+            }
+            Toast.makeText(this, R.string.app_setting_reload_tips, Toast.LENGTH_SHORT).show();
+            existing.add(serviceName);
+            enabledService = TextUtils.join(":", existing);
+            Settings.Secure.putString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, enabledService);
+            Settings.Secure.putInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+            com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "auto-restore wrote secure settings");
+        } catch (Throwable error) {
+            com.ybblab.ddremote.RemoteDiagnostics.INSTANCE.append(this, "a11y", "auto-restore failed: " + error);
+        }
     }
 
     public boolean stopAccessibilityServiceBySecurePermission() {

@@ -83,6 +83,9 @@ public class SettingView extends Fragment {
                 AppUtil.gotoUrl(requireContext(), getString(R.string.setting_help_doc_url));
             } else if (menuItem.getItemId() == R.id.helpVideo) {
                 AppUtil.gotoUrl(requireContext(), getString(R.string.setting_help_video_url));
+            } else if (menuItem.getItemId() == R.id.updateSource) {
+                AppUpdater.showSourceDialog(requireActivity());
+                return true;
             }
             return false;
         }
@@ -104,6 +107,7 @@ public class SettingView extends Fragment {
         binding = ViewSettingBinding.inflate(inflater, container, false);
 
         binding.toolBar.addMenuProvider(menuProvider, getViewLifecycleOwner());
+        binding.checkUpdate.setOnClickListener(v -> AppUpdater.check(activity, true));
 
         // 功能启用
         binding.enableSwitch.setOnSwitchClickListener(v -> {
