@@ -187,6 +187,7 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation("androidx.work:work-runtime:2.9.1")
 
     implementation(libs.exp4j)
     implementation(libs.zxinglite)
