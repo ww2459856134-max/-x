@@ -156,7 +156,7 @@ configure<ApplicationExtension> {
     // 必须把 jniLibs 解压到磁盘，否则 nativeLibraryDir 下找不到这些文件。
     packaging {
         jniLibs.useLegacyPackaging = true
-        jniLibs.keepDebugSymbols += "**/libcloudflared.so"
+        jniLibs.keepDebugSymbols += "**/libopenhole.so"
     }
 }
 
