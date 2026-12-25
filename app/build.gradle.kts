@@ -10,7 +10,10 @@ plugins {
 }
 
 val pattern: DateTimeFormatter? = DateTimeFormatter.ofPattern("yyMMdd_HHmm")
-val now: String? = LocalDateTime.now().format(pattern)
+// 版本号：默认取构建时刻；可用 TT_VERSION_NAME 环境变量固定，
+// 让 hostc 二进制的 buildTag 与 APK versionName 来自同一时间戳、严格一致。
+val now: String? = System.getenv("TT_VERSION_NAME")?.takeIf { it.isNotBlank() }
+    ?: LocalDateTime.now().format(pattern)
 
 // 签名信息从根目录 local.properties 读取（不入库），示例：
 // tt.storePassword=xxx

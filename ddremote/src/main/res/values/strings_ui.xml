@@ -551,6 +551,9 @@
     <string name="ui_browser_pair_public_failed">Public tunnel failed; the LAN link still works.</string>
     <string name="ui_browser_pair_public_hint">The random hostc.app URL stays valid until remote control stops or you stop the tunnel.</string>
     <string name="ui_browser_pair_stop">Stop public tunnel</string>
+    <string name="ui_diag_show">Diagnostics</string>
+    <string name="ui_diag_hide">Hide diagnostics</string>
+    <string name="ui_diag_copy">Copy diagnostics</string>
     <string name="ui_public_browser_title">Public browser control</string>
     <string name="ui_public_browser_desc">Control this Android device from a browser using mobile data only. Uses a temporary hostc public tunnel; no account or shared Wi-Fi needed.</string>
     <string name="ui_public_browser_hint">Complete owner verification and generate a pairing code. Then tap Browser control to start the temporary public tunnel.</string>

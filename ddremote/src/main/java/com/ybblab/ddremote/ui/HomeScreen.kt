@@ -1268,6 +1268,7 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
                     Text(stringResource(R.string.ui_browser_pair_public_hint), style = MaterialTheme.typography.bodySmall,
                         color = Ink.secondary, textAlign = TextAlign.Center)
                 }
+                BrowserPairDiagnostics()
             }
         },
         confirmButton = {
@@ -1286,6 +1287,45 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
             }
         },
     )
+}
+
+@Composable
+private fun BrowserPairDiagnostics() {
+    val context = LocalContext.current
+    val logs by com.ybblab.ddremote.QuickTunnel.logs.collectAsStateWithLifecycle()
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            if (expanded) stringResource(R.string.ui_diag_hide) else stringResource(R.string.ui_diag_show),
+            style = MaterialTheme.typography.labelMedium, color = Ink.secondary,
+            modifier = Modifier.align(Alignment.CenterHorizontally).clickable { expanded = !expanded }.padding(4.dp),
+        )
+        if (expanded) {
+            val version = remember {
+                runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull() ?: "?"
+            }
+            val text = remember(version, logs) {
+                buildString {
+                    appendLine("version=$version")
+                    appendLine("time=${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())}")
+                    appendLine("state=${com.ybblab.ddremote.QuickTunnel.state.value}")
+                    appendLine("--- hostc log (last ${logs.size}) ---")
+                    logs.forEach { appendLine(it) }
+                }
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                Text(text, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = Ink.secondary, modifier = Modifier.fillMaxWidth())
+            }
+            Text(stringResource(R.string.ui_diag_copy), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clickable {
+                    copy(context, text, R.string.ui_copied, sensitive = true)
+                }.padding(4.dp))
+        }
+    }
 }
 
 @Composable

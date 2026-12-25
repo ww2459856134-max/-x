@@ -24,6 +24,10 @@ import (
 //go:embed cacert.pem
 var caPEM []byte
 
+// 构建时由 -ldflags "-X main.buildTag=<versionName>" 注入，启动时打到 stderr，
+// App 端诊断日志用它确认隧道二进制的实际版本。
+var buildTag = "dev"
+
 const (
 	apiTunnels = "https://hostc.dev/api/tunnels"
 	protocol   = "6"
@@ -502,6 +506,7 @@ func connect(info *tunnelInfo, target string) (*session, int, error) {
 }
 
 func run(target string) error {
+	fmt.Fprintln(os.Stderr, "hostc build "+buildTag)
 	info, err := createTunnel()
 	if err != nil { return err }
 	fmt.Println("TOUCHTOOL_TUNNEL_URL=" + info.URL)

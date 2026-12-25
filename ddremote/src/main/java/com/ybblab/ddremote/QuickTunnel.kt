@@ -26,6 +26,19 @@ object QuickTunnel {
 
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
+
+    /** 诊断日志：hostc 进程的输出行与 App 侧生命周期事件，带时间戳，跨重连累积。 */
+    private val _logs = MutableStateFlow<List<String>>(emptyList())
+    val logs = _logs.asStateFlow()
+
+    private fun log(line: String) {
+        val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
+        val stamped = "$ts  $line"
+        synchronized(_logs) {
+            _logs.value = (_logs.value + stamped).takeLast(40)
+        }
+        Log.i("DDRemoteTunnel", line)
+    }
     @Volatile internal var server: RemoteHttpServer? = null
     private var process: Process? = null
     private var targetUrl: String? = null
@@ -40,6 +53,8 @@ object QuickTunnel {
         targetUrl = target
         generation += 1
         val myGen = generation
+        _logs.value = emptyList()
+        log("启动公网隧道 → $target")
         _state.value = State(starting = true)
         val appContext = context.applicationContext
         Thread({
@@ -57,6 +72,7 @@ object QuickTunnel {
                 } catch (error: Throwable) {
                     Log.w("DDRemoteTunnel", "Public tunnel failed", error)
                     if (generation != myGen) return@Thread
+                    log("隧道启动异常: ${error.message ?: error.javaClass.simpleName}")
                     _state.value = State(error = error.message ?: error.javaClass.simpleName)
                 }
                 try {
@@ -66,6 +82,7 @@ object QuickTunnel {
                 }
                 if (generation != myGen) return@Thread
                 backoff = (backoff * 2).coerceAtMost(30_000L)
+                if (published) log("隧道进程退出，${backoff / 1000}s 后自动重连")
                 // 发布过地址的属于掉线重连（显示“启动中”）；从未成功的保留 error 文案供诊断
                 _state.value = if (published) State(starting = true) else _state.value.copy(starting = true)
             }
@@ -99,9 +116,10 @@ object QuickTunnel {
         var sawUrl = false
         var lastError: String? = null
         val recent = ArrayDeque<String>()
+        log("hostc 进程已启动")
         child.inputStream.bufferedReader().useLines { lines ->
             for (line in lines) {
-                Log.i("DDRemoteTunnel", line)
+                if (!line.startsWith("TOUCHTOOL_TUNNEL_URL=")) log(line)
                 if (line.startsWith("TOUCHTOOL_TUNNEL_ERROR=")) {
                     lastError = line.substringAfter("=").trim()
                     recent.addLast(lastError ?: "")
@@ -118,6 +136,8 @@ object QuickTunnel {
                         sawUrl = true
                         RemoteHttpServer.publicHost = host
                         _state.value = State(running = true, url = url, host = host)
+                    } else {
+                        log("忽略异常地址: $url")
                     }
                 } else {
                     recent.addLast(line)
@@ -126,6 +146,7 @@ object QuickTunnel {
             }
         }
         child.waitFor()
+        log("hostc 进程退出，exit=${runCatching { child.exitValue() }.getOrNull() ?: "?"}")
         if (!sawUrl) {
             val detail = lastError ?: recent.takeLast(2).joinToString(" | ").ifBlank { "exit" }
             throw IllegalStateException("hostc tunnel did not publish an address: $detail")
@@ -135,6 +156,7 @@ object QuickTunnel {
 
     @Synchronized
     fun stop() {
+        if (_state.value.running || _state.value.starting) log("用户停止公网隧道")
         stopLocked(clearState = true)
     }
 
