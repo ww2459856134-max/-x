@@ -904,22 +904,23 @@ public final class AppUpdater {
                     log.append("Shizuku 未授权或不可用");
                 } else {
                     String path = file.getAbsolutePath().replace("'", "'\\''");
+                    String tmp = "/data/local/tmp/touchtool-update.apk";
                     String[] commands = {
-                            "cp '" + path + "' /data/local/tmp/touchtool-update.apk && pm install -r /data/local/tmp/touchtool-update.apk",
-                            "pm install -r '" + path + "'"
+                            "cp '" + path + "' '" + tmp + "' && pm install -r --user 0 '" + tmp + "'",
+                            "pm install -r --user 0 '" + path + "'",
+                            "cp '" + path + "' '" + tmp + "' && cmd package install -r --user 0 '" + tmp + "'",
+                            "pm install -r -d --user 0 '" + tmp + "'"
                     };
-                    for (String cmd : commands) {
-                        diag(activity, "shizuku install start before=" + before + " cmd=" + cmd);
-                        String output = shell.shell(cmd, 120000L);
-                        log.append(output).append("\n");
-                        diag(activity, "shizuku install result=" + output);
-                        Thread.sleep(1000L);
-                        long shellVersion = installedVersionViaShell(activity, shell);
-                        long localVersion = installVersion(activity);
-                        diag(activity, "shizuku install version before=" + before + " shell=" + shellVersion + " local=" + localVersion + " outputSuccess=" + output.toLowerCase(Locale.ROOT).contains("success"));
-                        if (shellVersion > before || localVersion > before || (!output.startsWith("[SHIZUKU_") && output.toLowerCase(Locale.ROOT).contains("success"))) {
-                            ok = true;
-                            break;
+                    if (state.getRoot()) {
+                        log.append("Shizuku root mode: ").append("yes").append("\n");
+                        for (String cmd : commands) {
+                            if (tryShizukuInstall(activity, shell, cmd, true, before, log)) { ok = true; break; }
+                        }
+                    }
+                    if (!ok) {
+                        log.append("Shizuku shell mode: ").append(state.getRoot() ? "fallback" : "yes").append("\n");
+                        for (String cmd : commands) {
+                            if (tryShizukuInstall(activity, shell, cmd, false, before, log)) { ok = true; break; }
                         }
                     }
                 }
@@ -941,6 +942,19 @@ public final class AppUpdater {
         }, "app-update-shizuku").start();
     }
 
+    private static boolean tryShizukuInstall(Activity activity, ShizukuShell shell, String cmd, boolean root, long before, StringBuilder log) throws Exception {
+        diag(activity, "shizuku install " + (root ? "root" : "shell") + " start before=" + before + " cmd=" + cmd);
+        String output = root ? shell.shellRoot(cmd, 60000L) : shell.shell(cmd, 60000L);
+        log.append("[").append(root ? "root" : "shell").append("] ").append(output).append("\n");
+        diag(activity, "shizuku install result=" + output);
+        if (output.startsWith("[SHIZUKU_NOT_ROOT]")) return false;
+        Thread.sleep(1000L);
+        long shellVersion = installedVersionViaShell(activity, shell);
+        long localVersion = installVersion(activity);
+        diag(activity, "shizuku install version before=" + before + " shell=" + shellVersion + " local=" + localVersion + " outputSuccess=" + output.toLowerCase(Locale.ROOT).contains("success"));
+        return shellVersion > before || localVersion > before || (!output.startsWith("[SHIZUKU_") && output.toLowerCase(Locale.ROOT).contains("success"));
+    }
+
     private static long installedVersionViaShell(Activity activity, ShizukuShell shell) {
         try {
             String output = shell.shell("dumpsys package " + activity.getPackageName() + " | grep versionCode | head -1", 10000L);
@@ -958,6 +972,10 @@ public final class AppUpdater {
     private static void showShizukuFailure(Activity activity, File file, String message) {
         String detail = message == null || message.trim().isEmpty() ? "系统没有完成安装。" : message.trim();
         if (detail.length() > 3000) detail = detail.substring(0, 3000) + "…";
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+        if (manufacturer.contains("vivo") || manufacturer.contains("iqoo")) {
+            detail += "\n\nVivo/OriginOS 可能会拦截 Shizuku shell 安装。请到开发者选项开启「USB安装」和「USB调试（安全设置）」；如果 Shizuku 没有以 root 启动，需要 root 才能绕过系统安装器。";
+        }
         diag(activity, "shizuku install failed: " + detail);
         if (activity.isFinishing() || activity.isDestroyed()) return;
         new MaterialAlertDialogBuilder(activity)
