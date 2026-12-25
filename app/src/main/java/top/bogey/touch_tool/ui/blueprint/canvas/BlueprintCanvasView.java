@@ -8,8 +8,6 @@ import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,7 +15,6 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.Choreographer;
 import android.view.GestureDetector;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -25,15 +22,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.LinearLayout;
 import android.widget.OverScroller;
-import android.widget.TextView;
-
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import androidx.core.app.NotificationCompat;
 import com.google.android.gms.common.internal.ServiceSpecificExtraArgs;
 import java.util.ArrayList;
@@ -294,6 +283,7 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         blueprintScene.setOnTileDirtyRect(new BlueprintCanvasView$$ExternalSyntheticLambda5(this));
         blueprintScene.getCommandStack().setOnStackChanged(new BlueprintCanvasView$$ExternalSyntheticLambda6(this));
         pinActionDispatcher.setOnStartInlineEdit(new BlueprintCanvasView$$ExternalSyntheticLambda7(this));
+        pinActionDispatcher.setOnOpenNetAssign(new BlueprintCanvasView$$ExternalSyntheticLambda8(this));
         blueprintGestureMachine.setCallbacks(new AnonymousClass12());
     }
 
@@ -455,17 +445,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             this.pinNode = pinNode;
             this.isDragPin = z;
             this.selectedLinks = selectedLinks;
-        }
-
-        // 暂存条目标签（_65v）：默认为源卡片名，可由用户重命名，不参与 equals/hashCode/copy
-        public String label;
-
-        public String getLabel() {
-            return this.label;
-        }
-
-        public void setLabel(String label) {
-            this.label = label;
         }
 
         public final PinCachedView getView() {
@@ -736,6 +715,18 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         return Unit.INSTANCE;
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final Unit _init_$lambda$18(BlueprintCanvasView blueprintCanvasView, CardNode card, Pin pin, Function0 afterAssign) {
+        Intrinsics.checkNotNullParameter(card, "card");
+        Intrinsics.checkNotNullParameter(pin, "pin");
+        Intrinsics.checkNotNullParameter(afterAssign, "afterAssign");
+        PinNode pinNode = card.pinNodeMap.get(pin.getId());
+        if (pinNode != null) {
+            NetLabelDialog.INSTANCE.showAssignDialog(blueprintCanvasView, blueprintCanvasView.scene, card, pinNode, new BlueprintCanvasView$$ExternalSyntheticLambda26(blueprintCanvasView, afterAssign));
+        }
+        return Unit.INSTANCE;
+    }
+
     static final Unit lambda$18$lambda$17(BlueprintCanvasView blueprintCanvasView, Function0 function0) {
         blueprintCanvasView.invalidate();
         function0.invoke();
@@ -855,22 +846,68 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         public void onPinNetFlagClick(CardNode card, PinNode pinNode) {
             Intrinsics.checkNotNullParameter(card, "card");
             Intrinsics.checkNotNullParameter(pinNode, "pinNode");
+            NetLabelDialog netLabelDialog = NetLabelDialog.INSTANCE;
+            BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
+            netLabelDialog.showNetInspectorSheet(blueprintCanvasView, blueprintCanvasView.getScene(), card, pinNode, BlueprintCanvasView.this.editable, new BlueprintCanvasView$12$$ExternalSyntheticLambda0(BlueprintCanvasView.this), new BlueprintCanvasView$12$$ExternalSyntheticLambda1(BlueprintCanvasView.this));
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public static final Unit onPinNetFlagClick$lambda$2(BlueprintCanvasView blueprintCanvasView, String targetActionId) {
+            Intrinsics.checkNotNullParameter(targetActionId, "targetActionId");
+            blueprintCanvasView.focusCard(targetActionId);
+            return Unit.INSTANCE;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public static final Unit onPinNetFlagClick$lambda$3(BlueprintCanvasView blueprintCanvasView) {
+            blueprintCanvasView.invalidate();
+            return Unit.INSTANCE;
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
         public void onPinNetAssignRequest(CardNode card, PinNode pinNode) {
             Intrinsics.checkNotNullParameter(card, "card");
             Intrinsics.checkNotNullParameter(pinNode, "pinNode");
+            if (BlueprintCanvasView.this.editable) {
+                NetLabelDialog netLabelDialog = NetLabelDialog.INSTANCE;
+                BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
+                netLabelDialog.showAssignDialog(blueprintCanvasView, blueprintCanvasView.getScene(), card, pinNode, new BlueprintCanvasView$12$$ExternalSyntheticLambda2(BlueprintCanvasView.this));
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public static final Unit onPinNetAssignRequest$lambda$4(BlueprintCanvasView blueprintCanvasView) {
+            blueprintCanvasView.invalidate();
+            return Unit.INSTANCE;
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
         public void onFocusLinkedCard(Pin pin) {
+            HashMap<String, PinNode> map;
             Intrinsics.checkNotNullParameter(pin, "pin");
             Task currentTask = BlueprintCanvasView.this.getScene().getCurrentTask();
             if (currentTask == null) {
                 return;
             }
-            // _65t 修复：恢复 _65s 误删的普通连线针脚单击定位（原来 net 分支后有 fall-through）
+            if (!pin.hasDirectLinks() && pin.hasNetName()) {
+                BlueprintCanvasView.this.getScene().activeNetName = pin.getNetName();
+                BlueprintCanvasView.this.invalidate();
+                List<Pin> netPeerPins = currentTask.getNetPeerPins(pin);
+                if (netPeerPins.size() == 1) {
+                    BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
+                    String ownerId = netPeerPins.get(0).getOwnerId();
+                    Intrinsics.checkNotNullExpressionValue(ownerId, "getOwnerId(...)");
+                    blueprintCanvasView.focusCard(ownerId);
+                    return;
+                }
+                CardNode cardNode = BlueprintCanvasView.this.getScene().nodeMap.get(pin.getOwnerId());
+                PinNode pinNode = (cardNode == null || (map = cardNode.pinNodeMap) == null) ? null : map.get(pin.getId());
+                if (cardNode == null || pinNode == null) {
+                    return;
+                }
+                onPinNetFlagClick(cardNode, pinNode);
+                return;
+            }
             Pin linkedPin = pin.getLinkedPin(currentTask);
             if (linkedPin == null) {
                 return;
@@ -1364,15 +1401,11 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         this.mainHandler.removeCallbacks(this.scaleSettleRunnable);
         stopEdgeScroll();
         this.gestureMachine.onCancel();
-        // 暂存持久化（_65v）：切换任务前把当前任务的暂存保存（此时 scene 仍是旧任务）
-        saveCachedPinsToDisk();
         clearCachedPins();
         this.bitmapCache.cancelPendingTasks();
         long jNanoTime = System.nanoTime();
         top.bogey.touch_tool.utils.DevDiag.mark("scene.loadTask " + task.getTitle());
         this.scene.loadTask(task, true);
-        // 暂存持久化（_65v）：任务加载后恢复该任务上次保存的暂存条目
-        restoreCachedPinsFromDisk(task);
         double dNanoTime = (System.nanoTime() - jNanoTime) / 1000000.0d;
         int matched = 0;
         for (String sceneActionId : this.scene.nodeMap.keySet()) {
@@ -1782,8 +1815,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             this.listenersRegistered = false;
         }
         this.deferredAssetInvalidations.clear();
-        // 暂存持久化（_65v）：画布销毁（退出编辑页）前保存当前任务的暂存
-        saveCachedPinsToDisk();
         clearCachedPins();
         this.minimapRenderer.release();
         this.renderCache.clear();
@@ -1940,6 +1971,15 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         }
         CardNode cardNode = blueprintCanvasView.scene.nodeMap.get(pin.getOwnerId());
         PinNode pinNode3 = (cardNode == null || (map2 = cardNode.pinNodeMap) == null || (pinNode2 = map2.get(pin.getId())) == null) ? pinNode : pinNode2;
+        if (cardNode != null) {
+            NetLabelDialog.INSTANCE.showAssignDialog(blueprintCanvasView, blueprintCanvasView.scene, cardNode, pinNode3, new BlueprintCanvasView$$ExternalSyntheticLambda1(blueprintCanvasView));
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final Unit showActionSelectorForDroppedPin$lambda$34$lambda$33(BlueprintCanvasView blueprintCanvasView) {
+        blueprintCanvasView.invalidate();
+        return Unit.INSTANCE;
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1982,23 +2022,16 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
 
     /* JADX INFO: Access modifiers changed from: private */
     public final void addCachedPinEntry(ViewGroup cacheBox, PinNode pinNode, boolean isDragPin, Map<String, String> selectedLinks) {
-        if (this.cachedEntries.size() >= 9) {
+        if (this.cachedEntries.size() >= 4) {
             return;
         }
         PinCachedView pinCachedView = new PinCachedView(getContext(), pinNode.pin);
         PinCachedView pinCachedView2 = pinCachedView;
         DisplayUtil.setViewHeight(pinCachedView2, (int) DisplayUtil.dp2px(getContext(), 102.0f));
         CachedPinEntry cachedPinEntry = new CachedPinEntry(pinCachedView, pinNode, isDragPin, new HashMap(selectedLinks));
-        // 暂存条目默认标签（_65v）：优先显示源卡片名，便于区分多条同类型针脚
-        CardNode sourceCard = this.scene.nodeMap.get(pinNode.pin.getOwnerId());
-        String label = sourceCard != null && sourceCard.title != null && !sourceCard.title.isEmpty()
-                ? sourceCard.title : pinNode.pin.getTitle();
-        cachedPinEntry.setLabel(label);
-        pinCachedView.getTitleView().setText(label);
         this.cachedEntries.add(cachedPinEntry);
         cacheBox.addView(pinCachedView2);
         pinCachedView.setOnTouchListener(new BlueprintCanvasView$$ExternalSyntheticLambda11(this, new Ref.FloatRef(), new Ref.FloatRef(), new Ref.BooleanRef(), cachedPinEntry));
-        refreshCacheVisibility();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2014,25 +2047,8 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             floatRef.element = motionEvent.getRawX();
             floatRef2.element = motionEvent.getRawY();
             booleanRef.element = false;
-            blueprintCanvasView.menuShownCacheEntry = null;
             blueprintCanvasView.pendingPickedCacheEntry = cachedPinEntry;
-            // 长按菜单（_65v）：按住 500ms 未移动 → 弹「重命名/删除」菜单
-            view.postDelayed(() -> {
-                if (!booleanRef.element && blueprintCanvasView.pendingPickedCacheEntry == cachedPinEntry && blueprintCanvasView.editable) {
-                    blueprintCanvasView.menuShownCacheEntry = cachedPinEntry;
-                    booleanRef.element = true;
-                    blueprintCanvasView.showCachedPinMenu(cachedPinEntry);
-                }
-            }, 500L);
         } else if (actionMasked == 1) {
-            if (blueprintCanvasView.menuShownCacheEntry == cachedPinEntry) {
-                // 长按菜单已弹出：本次触摸到此为止，不定位也不删除
-                blueprintCanvasView.menuShownCacheEntry = null;
-                view.setAlpha(1.0f);
-                blueprintCanvasView.pendingPickedCacheEntry = null;
-                blueprintCanvasView.draggingFromCache = false;
-                return true;
-            }
             if (booleanRef.element) {
                 boolean zIsScreenPointInCacheArea = blueprintCanvasView.isScreenPointInCacheArea(rawX, rawY);
                 blueprintCanvasView.gestureMachine.onUp(rawX, rawY, motionEvent.getEventTime());
@@ -2064,9 +2080,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             if (actionMasked != 3) {
                 return false;
             }
-            if (blueprintCanvasView.menuShownCacheEntry == cachedPinEntry) {
-                blueprintCanvasView.menuShownCacheEntry = null;
-            }
             if (booleanRef.element) {
                 blueprintCanvasView.gestureMachine.onCancel();
             }
@@ -2083,7 +2096,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         if (viewGroup != null) {
             viewGroup.removeView(entry.getView());
         }
-        refreshCacheVisibility();
     }
 
     final void clearCachedPins() {
@@ -2094,149 +2106,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         }
         this.pendingPickedCacheEntry = null;
         this.draggingFromCache = false;
-        this.cacheExpanded = false;
-        this.cacheOverflowView = null;
-    }
-
-    // 暂存持久化（_65v）：按任务 ID 存 SharedPreferences，条目记录 ownerId/pinId 定位信息与标签
-    private void saveCachedPinsToDisk() {
-        Task task = getTask();
-        if (task == null || task.getId() == null) return;
-        JSONArray arr = new JSONArray();
-        for (CachedPinEntry entry : this.cachedEntries) {
-            try {
-                JSONObject obj = new JSONObject();
-                obj.put("ownerId", entry.getPinNode().pin.getOwnerId());
-                obj.put("pinId", entry.getPinNode().pin.getId());
-                obj.put("isDragPin", entry.isDragPin());
-                if (entry.getLabel() != null) obj.put("label", entry.getLabel());
-                JSONArray links = new JSONArray();
-                for (Map.Entry<String, String> link : entry.getSelectedLinks().entrySet()) {
-                    JSONObject linkObj = new JSONObject();
-                    linkObj.put("k", link.getKey());
-                    linkObj.put("v", link.getValue());
-                    links.put(linkObj);
-                }
-                obj.put("links", links);
-                arr.put(obj);
-            } catch (Exception ignored) {
-            }
-        }
-        getContext().getSharedPreferences("cached_pins", Context.MODE_PRIVATE)
-                .edit().putString(task.getId(), arr.toString()).apply();
-    }
-
-    private void restoreCachedPinsFromDisk(Task task) {
-        if (task == null || task.getId() == null || this.cacheBoxGroup == null) return;
-        String raw = getContext().getSharedPreferences("cached_pins", Context.MODE_PRIVATE).getString(task.getId(), null);
-        if (raw == null || raw.isEmpty()) return;
-        try {
-            JSONArray arr = new JSONArray(raw);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject obj = arr.getJSONObject(i);
-                CardNode cardNode = this.scene.nodeMap.get(obj.optString("ownerId"));
-                if (cardNode == null || cardNode.pinNodeMap == null) continue;
-                PinNode pinNode = cardNode.pinNodeMap.get(obj.optString("pinId"));
-                if (pinNode == null) continue;
-                Map<String, String> links = new HashMap<>();
-                JSONArray linksArr = obj.optJSONArray("links");
-                if (linksArr != null) {
-                    for (int j = 0; j < linksArr.length(); j++) {
-                        JSONObject linkObj = linksArr.getJSONObject(j);
-                        links.put(linkObj.optString("k"), linkObj.optString("v"));
-                    }
-                }
-                int before = this.cachedEntries.size();
-                addCachedPinEntry(this.cacheBoxGroup, pinNode, obj.optBoolean("isDragPin", true), links);
-                if (this.cachedEntries.size() > before) {
-                    String label = obj.optString("label", "");
-                    if (!label.isEmpty()) {
-                        CachedPinEntry last = this.cachedEntries.get(this.cachedEntries.size() - 1);
-                        last.setLabel(label);
-                        last.getView().getTitleView().setText(label);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    // 暂存栏折叠（_65v）：默认最多显示 5 个，其余折叠为「+N」，点击展开/收起
-    private static final int CACHE_MAX_VISIBLE = 5;
-    private static final int CACHE_MAX_TOTAL = 9;
-    boolean cacheExpanded;
-    TextView cacheOverflowView;
-
-    private void refreshCacheVisibility() {
-        ViewGroup box = this.cacheBoxGroup;
-        if (box == null) return;
-        int size = this.cachedEntries.size();
-        for (int i = 0; i < size; i++) {
-            CachedPinEntry entry = this.cachedEntries.get(i);
-            entry.getView().setVisibility(!this.cacheExpanded && i >= CACHE_MAX_VISIBLE ? View.GONE : View.VISIBLE);
-        }
-        int hidden = Math.max(0, size - CACHE_MAX_VISIBLE);
-        if (hidden > 0) {
-            if (this.cacheOverflowView == null) {
-                TextView overflow = new TextView(getContext());
-                int iconSize = (int) DisplayUtil.dp2px(getContext(), 40.0f);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(iconSize, iconSize);
-                lp.setMargins((int) DisplayUtil.dp2px(getContext(), 2.0f), 0, 0, 0);
-                overflow.setLayoutParams(lp);
-                overflow.setGravity(Gravity.CENTER);
-                overflow.setTextSize(12);
-                overflow.setTypeface(null, Typeface.BOLD);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setColor(com.google.android.material.color.MaterialColors.getColor(overflow, com.google.android.material.R.attr.colorSurfaceContainerHighest));
-                bg.setCornerRadius(DisplayUtil.dp2px(getContext(), 12.0f));
-                overflow.setBackground(bg);
-                overflow.setOnClickListener(v -> {
-                    this.cacheExpanded = !this.cacheExpanded;
-                    refreshCacheVisibility();
-                });
-                this.cacheOverflowView = overflow;
-                box.addView(overflow);
-            }
-            this.cacheOverflowView.setVisibility(View.VISIBLE);
-            this.cacheOverflowView.setText(this.cacheExpanded ? "—" : "+" + hidden);
-        } else if (this.cacheOverflowView != null) {
-            this.cacheOverflowView.setVisibility(View.GONE);
-        }
-    }
-
-    // 暂存项长按菜单（_65v）：重命名 / 删除
-    CachedPinEntry menuShownCacheEntry;
-
-    private void showCachedPinMenu(CachedPinEntry entry) {
-        String[] items = {getContext().getString(R.string.cache_pin_rename), getContext().getString(R.string.cache_pin_delete)};
-        new MaterialAlertDialogBuilder(getContext())
-                .setTitle(entry.getView().getTitleView().getText())
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) showCachedPinRenameDialog(entry);
-                    else removeCachedPinEntry(entry);
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
-    }
-
-    private void showCachedPinRenameDialog(CachedPinEntry entry) {
-        android.widget.EditText editText = new android.widget.EditText(getContext());
-        editText.setText(entry.getLabel());
-        editText.setSelection(editText.getText() == null ? 0 : editText.getText().length());
-        int pad = (int) DisplayUtil.dp2px(getContext(), 20.0f);
-        editText.setPadding(pad, pad / 2, pad, pad / 2);
-        new MaterialAlertDialogBuilder(getContext())
-                .setTitle(R.string.cache_pin_rename)
-                .setView(editText)
-                .setPositiveButton(R.string.enter, (dialog, which) -> {
-                    String text = editText.getText() == null ? "" : editText.getText().toString().trim();
-                    if (!text.isEmpty()) {
-                        entry.setLabel(text);
-                        entry.getView().getTitleView().setText(text);
-                    }
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2275,26 +2144,28 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
     }
 
     final void ensureWorldRectVisibleForEdit(BoxF worldBox) {
-        float fCoerceIn;
-        if (getWidth() <= 0 || getHeight() <= 0 || worldBox.isEmpty()) {
-            return;
-        }
-        if (this.camera.scale < 0.85f) {
-            fCoerceIn = RangesKt.coerceIn(1.0f, 0.15f, 2.5f);
-        } else {
-            fCoerceIn = this.camera.scale;
-        }
-        float f = fCoerceIn;
-        float fWorldToScreenX = this.camera.worldToScreenX(worldBox.left);
-        float fWorldToScreenY = this.camera.worldToScreenY(worldBox.top);
-        float fWorldToScreenX2 = this.camera.worldToScreenX(worldBox.right);
-        float fWorldToScreenY2 = this.camera.worldToScreenY(worldBox.bottom);
-        float fDp2px = DisplayUtil.dp2px(getContext(), 16.0f);
+        if (getWidth() <= 0 || getHeight() <= 0 || worldBox.isEmpty()) return;
+        float scale = this.camera.scale;
+        float top = this.camera.worldToScreenY(worldBox.top);
+        float bottom = this.camera.worldToScreenY(worldBox.bottom);
         float statusBarHeight = DisplayUtil.getStatusBarHeight(getContext()) + DisplayUtil.dp2px(getContext(), 56.0f);
-        float height = getHeight() * 0.46f;
-        if (f != this.camera.scale || fWorldToScreenX < fDp2px || fWorldToScreenX2 > getWidth() - fDp2px || fWorldToScreenY < statusBarHeight || fWorldToScreenY2 > height) {
-            animateCameraToTarget(180L, new BlueprintCanvasView$$ExternalSyntheticLambda23(this, f, worldBox, fDp2px, statusBarHeight, height));
+        float maxBottom = getHeight() * 0.46f;
+        if (top >= statusBarHeight && bottom <= maxBottom) return;
+        float half = worldBox.getHeight() * scale * 0.5f;
+        float targetScreenY;
+        if (statusBarHeight + half <= maxBottom - half) {
+            targetScreenY = RangesKt.coerceIn(getHeight() * 0.34f, statusBarHeight + half, maxBottom - half);
+        } else {
+            targetScreenY = (statusBarHeight + maxBottom) * 0.5f;
         }
+        float targetTy = targetScreenY - worldBox.getCenterY() * scale;
+        float targetTx = this.camera.tx;
+        animateCameraToTarget(180L, () -> {
+            this.animTargetCamera.scale = scale;
+            this.animTargetCamera.tx = targetTx;
+            this.animTargetCamera.ty = targetTy;
+            return kotlin.Unit.INSTANCE;
+        });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
