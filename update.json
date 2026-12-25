@@ -1,15 +1,15 @@
 {
-  "versionCode": 202612311,
-  "versionName": "261225_1259",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1259/touchtool-b.apk",
+  "versionCode": 202612312,
+  "versionName": "261225_1303",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1303/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1259/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1259/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1259/touchtool-b.apk",
-    "http://192.168.1.9:8099/touchtool-b-1259.apk",
-    "http://192.168.1.10:8099/touchtool-b-1259.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1303/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1303/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1303/touchtool-b.apk",
+    "http://192.168.1.9:8099/touchtool-b-1303.apk",
+    "http://192.168.1.10:8099/touchtool-b-1303.apk"
   ],
-  "sha256": "70e33cf8dffab46679367aee82187af087ac3e8414481fc3642f36a4ffcc2394",
-  "size": 62692145,
-  "notes": "用于验证修复后的 Shizuku 安装：先手动安装 1256，再从这里选择 Shizuku 安装本版本。"
+  "sha256": "e0c27f225f52abdd6ce9f9fb9d3c7ef8f61f0eb5c2903b551624c8ccd13ff575",
+  "size": 62692393,
+  "notes": "优质源改按真实吞吐量探测：每个源先下载 256KB 测速，按速度排序；下载框显示当前源/已下载/速度。"
 }
