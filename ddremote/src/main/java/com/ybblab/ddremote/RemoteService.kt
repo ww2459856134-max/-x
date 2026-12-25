@@ -375,6 +375,7 @@ class RemoteService : Service() {
         val ranMs = if (startedAtMs > 0L) (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) else 0L
         intentionalStop = true
         server?.stopAccepting()
+        QuickTunnel.stop()
         try {
             if (fromNotification) app.sessions.markDisabledFromNotification()
             app.accountless.stop()
