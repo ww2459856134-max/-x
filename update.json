@@ -5,9 +5,11 @@
   "apkUrls": [
     "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk",
     "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk"
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk",
+    "http://192.168.1.9:8099/touchtool-b-1244.apk",
+    "http://192.168.1.10:8099/touchtool-b-1244.apk"
   ],
   "sha256": "abe4c1831110699780782bd2da53881027c706daa69baeed03fcc9463ed5e212",
   "size": 62690569,
-  "notes": "安装更新时新增独立的 Shizuku 静默安装选项；并行多源检查、缓存绕过、Range 断点续传。"
+  "notes": "安装更新新增独立 Shizuku 静默安装选项；镜像失败时回退局域网直连。"
 }
