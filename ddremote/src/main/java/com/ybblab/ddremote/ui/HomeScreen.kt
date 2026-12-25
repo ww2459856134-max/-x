@@ -753,6 +753,7 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
             return@SubScreen
         }
         var showCode by remember(view) { mutableStateOf(false) }
+        var showBrowser by remember(view) { mutableStateOf(false) }
         val qrAvailable = address != null && current?.fingerprint?.isNotEmpty() == true
         key(view) {
             PairingPage(pageModifier, actions = {
@@ -836,6 +837,14 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                     GroupFooter(stringResource(R.string.ui_pair_code_instruction))
                 } else {
                     PairingQrCard(current, address, left)
+                }
+                if (left > 0) {
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        SecondaryButton(stringResource(R.string.ui_browser_pair), modifier = Modifier.fillMaxWidth(), onClick = { showBrowser = true })
+                    }
+                }
+                if (showBrowser && left > 0) {
+                    BrowserPairDialog(current, address, left) { showBrowser = false }
                 }
                 if (left > 0) {
                     Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
@@ -1190,6 +1199,44 @@ private fun PairingQrCard(invitation: Sessions.Invitation, address: String, left
             PairingInviteTime(left)
         }
     }
+}
+
+private fun browserPairingUrl(address: String, invitation: Sessions.Invitation): String {
+    val host = if (address.contains(':') && !address.startsWith("[")) "[$address]" else address
+    return "https://$host:${com.ybblab.ddremote.RemoteHttpServer.PORT}/#pin=${invitation.fingerprint}&code=${invitation.code}"
+}
+
+@Composable
+private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, left: Long, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val url = remember(address, invitation) { browserPairingUrl(address, invitation) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ui_browser_pair_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.ui_browser_pair_desc), style = MaterialTheme.typography.bodySmall,
+                    color = Ink.secondary, textAlign = TextAlign.Center)
+                if (left > 0) {
+                    Image(generateQrBitmap(url).asImageBitmap(), contentDescription = stringResource(R.string.ui_browser_pair_title),
+                        modifier = Modifier.size(216.dp))
+                }
+                Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = Ink.primary, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+                Text(if (left > 0) stringResource(R.string.ui_browser_pair_hint) else stringResource(R.string.ui_browser_pair_expired),
+                    style = MaterialTheme.typography.bodySmall, color = if (left > 0) Ink.secondary else StatusWarning,
+                    textAlign = TextAlign.Center)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                copy(context, url, R.string.ui_copied, sensitive = true)
+            }, enabled = left > 0) { Text(stringResource(R.string.ui_browser_pair_copy)) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_done)) }
+        },
+    )
 }
 
 @Composable
