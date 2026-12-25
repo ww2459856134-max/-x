@@ -15,7 +15,6 @@ public final class ActionHelp {
 
     static {
         SPECIFIC.put(ActionType.IF_LOGIC, R.string.help_if_logic);
-        SPECIFIC.put(ActionType.ELSE_IF_LOGIC, R.string.help_else_if_logic);
         SPECIFIC.put(ActionType.WAIT_IF_LOGIC, R.string.help_wait_if_logic);
         SPECIFIC.put(ActionType.SWITCH_LOGIC, R.string.help_switch_logic);
         SPECIFIC.put(ActionType.CHOICE_LOGIC, R.string.help_choice_logic);
@@ -24,7 +23,6 @@ public final class ActionHelp {
         SPECIFIC.put(ActionType.SEQUENCE_LOGIC, R.string.help_sequence_logic);
         SPECIFIC.put(ActionType.RANDOM_LOGIC, R.string.help_random_logic);
         SPECIFIC.put(ActionType.PARALLEL_LOGIC, R.string.parallel_action_help);
-        SPECIFIC.put(ActionType.TRY_CATCH_LOGIC, R.string.help_try_catch_logic);
         SPECIFIC.put(ActionType.DELAY, R.string.help_delay);
         SPECIFIC.put(ActionType.FIND_NODE, R.string.help_find_node);
         SPECIFIC.put(ActionType.GET_VARIABLE, R.string.help_get_variable);
@@ -60,7 +58,6 @@ public final class ActionHelp {
         SPECIFIC.put(ActionType.CHECK_IN_APPLICATION, R.string.help_check_in_app);
         SPECIFIC.put(ActionType.WAIT_IN_APPLICATION, R.string.help_wait_in_app);
         SPECIFIC.put(ActionType.STRING_TO_APP, R.string.help_string_to_app);
-        SPECIFIC.put(ActionType.WECHAT_MINI_PROGRAM, R.string.help_wechat_mini_program);
         SPECIFIC.put(ActionType.LIST_DIR, R.string.help_list_dir);
         SPECIFIC.put(ActionType.READ_FILE, R.string.help_read_file);
         SPECIFIC.put(ActionType.READ_FILE_LINES, R.string.help_read_file_lines);
