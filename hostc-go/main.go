@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -98,6 +99,11 @@ type stream struct {
 	pipeW  *io.PipeWriter
 	ws     *websocket.Conn
 
+	// 带请求体的 HTTP：先缓冲完整 body 再转发。手机的 HTTPS 服务只认 Content-Length、
+	// 显式拒绝 Transfer-Encoding: chunked，流式 pipe 会把它编码成 chunked 导致请求挂死。
+	bodyBuf  *bytes.Buffer
+	bodyDone bool
+
 	mu sync.Mutex
 }
 
@@ -193,6 +199,7 @@ func (s *session) run() error {
 				fmt.Fprintln(os.Stderr, "hostc open frame "+fmt.Sprint(id))
 				if err := json.Unmarshal(payload, &open); err != nil { fmt.Fprintln(os.Stderr, "hostc open json: "+err.Error()); continue }
 				st := &stream{s: s, id: id, open: open, credit: windowSize}
+				if open.Body && open.Websocket == nil { st.bodyBuf = &bytes.Buffer{} }
 				st.cond = sync.NewCond(&st.mu)
 				s.streamsMu.Lock()
 				if _, exists := s.streams[id]; exists { s.streamsMu.Unlock(); continue }
@@ -223,16 +230,14 @@ func (s *session) receive(st *stream, typ byte, payload []byte) {
 	}
 	switch typ {
 	case frameData:
-		if st.pipeW != nil {
-			if _, err := st.pipeW.Write(payload); err != nil {
-				s.sendFrame(frameReset, st.id, []byte("local request body write failed"))
-				s.finish(st)
-				return
-			}
+		if st.bodyBuf != nil {
+			st.bodyBuf.Write(payload)
 			if len(payload) > 0 { s.sendFrame(frameWindow, st.id, uint32Payload(uint32(len(payload)))) }
 		}
 	case frameEnd:
-		if st.pipeW != nil { st.pipeW.Close(); st.pipeW = nil }
+		if st.bodyBuf != nil {
+			st.mu.Lock(); st.bodyDone = true; st.mu.Unlock(); st.cond.Broadcast()
+		}
 	case frameReset:
 		s.finish(st)
 	case frameWindow:
@@ -272,10 +277,25 @@ func (s *session) startHTTP(st *stream) {
 	ctx, cancel := context.WithCancel(context.Background())
 	st.cancel = cancel
 	var body io.Reader
+	var bodyBytes []byte
 	if st.open.Body {
-		pr, pw := io.Pipe()
-		st.pipeW = pw
-		body = pr
+		// 缓冲完整请求体（上限 24MB，覆盖配对/快速指令/壁纸上传），带 Content-Length 转发。
+		const maxRequestBody = 24 << 20
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			st.mu.Lock()
+			done, size := st.bodyDone, st.bodyBuf.Len()
+			st.mu.Unlock()
+			if done || size > maxRequestBody || st.closed { break }
+			if time.Now().After(deadline) { s.failStream(st, "request body timeout"); return }
+			time.Sleep(20 * time.Millisecond)
+		}
+		st.mu.Lock()
+		bodyBytes = append([]byte(nil), st.bodyBuf.Bytes()...)
+		st.bodyBuf.Reset()
+		st.mu.Unlock()
+		if len(bodyBytes) > maxRequestBody { s.failStream(st, "request body too large"); return }
+		body = bytes.NewReader(bodyBytes)
 	}
 	fmt.Fprintln(os.Stderr, "hostc local request: "+st.open.Method+" "+st.open.Path+" -> "+reqURL.String()+" target="+s.target.String())
 	req, err := http.NewRequestWithContext(ctx, st.open.Method, reqURL.String(), body)
@@ -287,7 +307,7 @@ func (s *session) startHTTP(st *stream) {
 		if strings.EqualFold(k, "host") || strings.EqualFold(k, "content-length") || strings.EqualFold(k, "connection") || strings.EqualFold(k, "transfer-encoding") { continue }
 		req.Header.Add(k, kv[1])
 	}
-	if st.open.Body { req.ContentLength = -1 } else { req.ContentLength = 0 }
+	if st.open.Body { req.ContentLength = int64(len(bodyBytes)) } else { req.ContentLength = 0 }
 	client := &http.Client{Transport: transport}
 	resp, err := client.Do(req)
 	if err != nil { fmt.Fprintln(os.Stderr, "hostc local http: "+err.Error()); s.failStream(st, "local server: "+err.Error()); return }
