@@ -1,21 +1,21 @@
 {
-  "versionCode": 202612336,
-  "versionName": "261225_1831",
-  "sha256": "df5e5421dfc8c1246cdd6c9fde44b47e6afbd495ec6ec1f1bfca979e993b3727",
-  "size": 66917244,
+  "versionCode": 202612337,
+  "versionName": "261225_1915",
+  "sha256": "6d3cb8f1a518e25d7887006882c8ffa11be324ff296f23bb0895edd2462239cd",
+  "size": 66917532,
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "公网浏览器控制改用 hostc（免账号、支持 WebSocket）；内置自写 Go 客户端转发 HTTP/WebSocket，修复 OpenHole 页面能开但控制通道建不起来的问题。",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
+  "notes": "修复无障碍重连后不自动创建 KeepAliveFloatView 导致手动执行悬浮窗不显示；现在由无障碍服务直接创建，保留透明 Activity 防闪修复。",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1831/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1915/touchtool-b.apk"
   ],
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE4MzEvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE4MzEvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTgzMS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2doLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE4MzEvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naC5tb25sb3IuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTgzMS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTgzMS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2docHJveHkubW9ua2V5cmF5Lm5ldC9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE4MzEvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvdjI2MTIyNV8xODMxL3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWluVmVyc2lvbkNvZGUiOjAsIm5vdGVzIjoi5YWs572R5rWP6KeI5Zmo5o6n5Yi25pS555SoIGhvc3Rj77yI5YWN6LSm5Y+344CB5pSv5oyBIFdlYlNvY2tldO+8ie+8m+WGhee9ruiHquWGmSBHbyDlrqLmiLfnq6/ovazlj5EgSFRUUC9XZWJTb2NrZXTvvIzkv67lpI0gT3BlbkhvbGUg6aG16Z2i6IO95byA5L2G5o6n5Yi26YCa6YGT5bu65LiN6LW35p2l55qE6Zeu6aKY44CCIiwic2hhMjU2IjoiZGY1ZTU0MjFkZmM4YzEyNDZjZGQ2YzlmZGU0NGI0N2U2YWZiZDQ5NWVjNmVjMWYxYmZjYTk3OWU5OTNiMzcyNyIsInNpemUiOjY2OTE3MjQ0LCJ2ZXJzaW9uQ29kZSI6MjAyNjEyMzM2LCJ2ZXJzaW9uTmFtZSI6IjI2MTIyNV8xODMxIn0=",
-  "signature": "MEQCIGOIOcjQMaiF9kfXkLpME/kEVIBKS44jpJjHiR5r9nprAiARFBieDoLp+DAnCvReUElo7PbecNwMkk/rwSv/adGaow=="
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE5MTUvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE5MTUvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTkxNS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2doLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE5MTUvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naC5tb25sb3IuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTkxNS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTkxNS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2docHJveHkubW9ua2V5cmF5Lm5ldC9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzE5MTUvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvdjI2MTIyNV8xOTE1L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWluVmVyc2lvbkNvZGUiOjAsIm5vdGVzIjoi5L+u5aSN5peg6Zqc56KN6YeN6L+e5ZCO5LiN6Ieq5Yqo5Yib5bu6IEtlZXBBbGl2ZUZsb2F0VmlldyDlr7zoh7TmiYvliqjmiafooYzmgqzmta7nqpfkuI3mmL7npLrvvJvnjrDlnKjnlLHml6Dpmpznoo3mnI3liqHnm7TmjqXliJvlu7rvvIzkv53nlZnpgI/mmI4gQWN0aXZpdHkg6Ziy6Zeq5L+u5aSN44CCIiwic2hhMjU2IjoiNmQzY2I4ZjFhNTE4ZTI1ZDc4ODcwMDY4ODJjOGZmYTExYmUzMjRmZjI5NmYyM2JiMDg5NWVkZDI0NjIyMzljZCIsInNpemUiOjY2OTE3NTMyLCJ2ZXJzaW9uQ29kZSI6MjAyNjEyMzM3LCJ2ZXJzaW9uTmFtZSI6IjI2MTIyNV8xOTE1In0=",
+  "signature": "MEUCIDpixIVqskrdA114I1AAAiCsprvYsDsPhuK+RolytAL3AiEA4A2bldUqiC0CX3SxTr5hew+94itqFDWqtX2azmoTED4="
 }
