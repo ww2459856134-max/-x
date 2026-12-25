@@ -59,7 +59,6 @@ public final class ActionRecommend {
         put(ActionType.FIND_OCR_TEXT, ActionType.IF_LOGIC, ActionType.DELAY, ActionType.SET_VARIABLE);
         put(ActionType.DELAY, ActionType.FIND_NODE, ActionType.NODE_TOUCH, ActionType.IF_LOGIC, ActionType.EXECUTE_TASK);
         put(ActionType.IF_LOGIC, ActionType.DELAY, ActionType.SET_VARIABLE, ActionType.FIND_NODE, ActionType.EXECUTE_TASK);
-        put(ActionType.ELSE_IF_LOGIC, ActionType.DELAY, ActionType.FIND_NODE, ActionType.SET_VARIABLE);
         put(ActionType.WAIT_IF_LOGIC, ActionType.FIND_NODE, ActionType.NODE_TOUCH, ActionType.DELAY);
         put(ActionType.SWITCH_LOGIC, ActionType.DELAY, ActionType.FIND_NODE, ActionType.SET_VARIABLE);
         put(ActionType.CHOICE_LOGIC, ActionType.DELAY, ActionType.FIND_NODE);
@@ -69,7 +68,6 @@ public final class ActionRecommend {
         put(ActionType.SEQUENCE_LOGIC, ActionType.FIND_NODE, ActionType.DELAY, ActionType.NODE_TOUCH);
         put(ActionType.RANDOM_LOGIC, ActionType.DELAY, ActionType.FIND_NODE, ActionType.SET_VARIABLE);
         put(ActionType.PARALLEL_LOGIC, ActionType.FIND_NODE, ActionType.DELAY, ActionType.SET_VARIABLE, ActionType.NODE_TOUCH);
-        put(ActionType.TRY_CATCH_LOGIC, ActionType.DELAY, ActionType.FIND_NODE, ActionType.SET_VARIABLE);
         put(ActionType.SET_VARIABLE, ActionType.IF_LOGIC, ActionType.DELAY, ActionType.FIND_NODE, ActionType.EXECUTE_TASK);
         put(ActionType.GET_VARIABLE, ActionType.IF_LOGIC, ActionType.DELAY, ActionType.FIND_NODE);
         put(ActionType.GET_OR_SET_VARIABLE, ActionType.IF_LOGIC, ActionType.DELAY, ActionType.FIND_NODE);
@@ -86,7 +84,6 @@ public final class ActionRecommend {
         put(ActionType.CHECK_IN_APPLICATION, ActionType.IF_LOGIC, ActionType.OPEN_APP, ActionType.DELAY);
         put(ActionType.WAIT_IN_APPLICATION, ActionType.FIND_NODE, ActionType.DELAY);
         put(ActionType.STRING_TO_APP, ActionType.DELAY, ActionType.WAIT_IN_APPLICATION);
-        put(ActionType.WECHAT_MINI_PROGRAM, ActionType.DELAY, ActionType.FIND_NODE);
         put(ActionType.LIST_FOREACH, ActionType.SET_VARIABLE, ActionType.DELAY, ActionType.FIND_NODE, ActionType.IF_LOGIC);
         put(ActionType.MAP_FOREACH, ActionType.SET_VARIABLE, ActionType.DELAY, ActionType.IF_LOGIC);
         put(ActionType.LIST_GET, ActionType.SET_VARIABLE, ActionType.IF_LOGIC, ActionType.DELAY);
