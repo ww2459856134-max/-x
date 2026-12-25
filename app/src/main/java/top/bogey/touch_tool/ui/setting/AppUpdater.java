@@ -45,6 +45,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import top.bogey.touch_tool.service.super_user.CmdResult;
 import top.bogey.touch_tool.service.super_user.SuperUser;
@@ -66,6 +72,8 @@ public final class AppUpdater {
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static volatile boolean busy;
+    private static final AtomicLong CHECK_SEQ = new AtomicLong();
+    private static volatile AlertDialog checkingDialog;
     private static final String UPDATE_LOG = "点击助手更新日志.txt";
 
     private static void diag(Context context, String text) {
@@ -136,52 +144,57 @@ public final class AppUpdater {
     }
 
     public static void check(Activity activity, boolean manual) {
-        if (busy) {
-            if (manual) Toast.makeText(activity, "正在检查更新，请稍候", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        List<String> sources = resolveSources(activity);
+        if (!manual && busy) return;
+        long seq = CHECK_SEQ.incrementAndGet();
         busy = true;
+        List<String> sources = resolveSources(activity);
         Handler handler = new Handler(Looper.getMainLooper());
         AlertDialog progress = null;
         if (manual) {
+            if (checkingDialog != null) {
+                try { checkingDialog.dismiss(); } catch (Throwable ignored) {}
+                checkingDialog = null;
+            }
             ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
             bar.setIndeterminate(true);
             progress = new MaterialAlertDialogBuilder(activity)
                     .setTitle("检查更新")
-                    .setMessage("正在读取更新清单…")
+                    .setMessage("正在并行读取更新源…")
                     .setView(bar)
                     .setCancelable(false)
                     .show();
+            checkingDialog = progress;
         }
         final AlertDialog loading = progress;
         new Thread(() -> {
-            Exception lastError = null;
-            String source = sources.isEmpty() ? "" : sources.get(0);
-            Release release = null;
-            for (String candidate : sources) {
-                try {
-                    release = fetchRelease(activity, candidate);
-                    source = candidate;
-                    lastError = null;
-                    diag(activity, "update source ok: " + candidate + " version=" + release.versionName + " code=" + release.versionCode);
-                    break;
-                } catch (Exception error) {
-                    lastError = error;
-                    AppLog.e(error);
-                    diag(activity, "update source failed: " + candidate + " => " + error);
-                }
-            }
-            final String usedSource = source;
-            final Release found = release;
-            final Exception error = lastError;
+            Release result = null;
+            Exception failure = null;
             try {
-                if (found == null) throw error == null ? new Exception("没有可用的更新源") : error;
-                PackageInfo current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
-                long installed = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
-                handler.post(() -> {
-                    if (loading != null) loading.dismiss();
-                    busy = false;
+                result = fetchBest(activity, sources);
+            } catch (Exception error) {
+                failure = error;
+            }
+            final Release found = result;
+            final Exception error = failure;
+            handler.post(() -> {
+                if (seq != CHECK_SEQ.get()) return;
+                if (loading != null) loading.dismiss();
+                if (loading != null && checkingDialog == loading) checkingDialog = null;
+                busy = false;
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (found == null) {
+                    if (manual) {
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle("检查更新失败")
+                                .setMessage(error == null || error.getMessage() == null ? "没有可用的更新源" : error.getMessage())
+                                .setPositiveButton("确定", null)
+                                .show();
+                    }
+                    return;
+                }
+                try {
+                    PackageInfo current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+                    long installed = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
                     if (found.versionCode <= installed) {
                         if (manual) Toast.makeText(activity, "已是最新版本（" + current.versionName + "）", Toast.LENGTH_LONG).show();
                         return;
@@ -189,23 +202,50 @@ public final class AppUpdater {
                     SharedPreferences p = prefs(activity);
                     if (!manual && p.getString(KEY_ANNOUNCED, "").equals(String.valueOf(found.versionCode))) return;
                     p.edit().putString(KEY_ANNOUNCED, String.valueOf(found.versionCode)).apply();
-                    showUpdateDialog(activity, found, usedSource);
-                });
-            } catch (Exception failure) {
-                AppLog.e(failure);
-                handler.post(() -> {
-                    if (loading != null) loading.dismiss();
-                    busy = false;
-                    if (manual) {
-                        new MaterialAlertDialogBuilder(activity)
-                                .setTitle("检查更新失败")
-                                .setMessage(failure.getMessage() == null ? failure.toString() : failure.getMessage())
-                                .setPositiveButton("确定", null)
-                                .show();
-                    }
-                });
-            }
+                    showUpdateDialog(activity, found, found.apkUrl);
+                } catch (Exception error2) {
+                    if (manual) Toast.makeText(activity, "检查更新失败：" + error2, Toast.LENGTH_LONG).show();
+                }
+            });
         }, "app-update-check").start();
+    }
+
+    /** 并行读取所有清单源，取 versionCode 最高的那个，避免单个源缓存/超时导致误报已是最新。 */
+    private static Release fetchBest(Activity activity, List<String> sources) throws Exception {
+        if (sources.isEmpty()) throw new Exception("没有可用的更新源");
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, sources.size()));
+        List<Callable<Release>> tasks = new ArrayList<>();
+        for (String source : sources) {
+            tasks.add(() -> {
+                try {
+                    Release release = fetchRelease(activity, source);
+                    diag(activity, "manifest source ok: " + source + " version=" + release.versionName + " code=" + release.versionCode);
+                    return release;
+                } catch (Exception error) {
+                    diag(activity, "manifest source failed: " + source + " => " + error);
+                    throw error;
+                }
+            });
+        }
+        Exception lastError = null;
+        Release best = null;
+        try {
+            List<Future<Release>> futures = pool.invokeAll(tasks, 8, TimeUnit.SECONDS);
+            for (Future<Release> future : futures) {
+                if (future.isCancelled()) continue;
+                try {
+                    Release release = future.get();
+                    if (release != null && (best == null || release.versionCode > best.versionCode)) best = release;
+                } catch (Exception error) {
+                    lastError = error;
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        if (best == null) throw lastError == null ? new Exception("所有更新源均不可用") : lastError;
+        diag(activity, "manifest best: " + best.versionName + " code=" + best.versionCode + " url=" + best.apkUrl);
+        return best;
     }
 
     private static List<String> resolveSources(Context context) {
@@ -214,12 +254,13 @@ public final class AppUpdater {
         if (!url.isEmpty()) result.add(normalizeUrl(url));
         File local = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go/update.json");
         if (local.isFile()) result.add(local.getAbsolutePath());
-        for (String fallback : DEFAULT_SOURCES) {
-            if (!result.contains(fallback)) result.add(fallback);
-        }
         long now = System.currentTimeMillis();
         result.add("https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
         result.add("https://gh-proxy.com/https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
+        result.add("https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/latest/download/update.json?t=" + now);
+        for (String fallback : DEFAULT_SOURCES) {
+            if (!result.contains(fallback)) result.add(fallback);
+        }
         return result;
     }
 
@@ -272,8 +313,8 @@ public final class AppUpdater {
             stream = new BufferedInputStream(new java.io.FileInputStream(file));
         } else {
             URLConnection connection = new URL(source).openConnection();
-            connection.setConnectTimeout(10000);
-            connection.setReadTimeout(15000);
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
             if (connection instanceof HttpURLConnection) {
                 HttpURLConnection http = (HttpURLConnection) connection;
                 http.setInstanceFollowRedirects(true);
