@@ -1250,7 +1250,7 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
                     color = Ink.secondary, textAlign = TextAlign.Center)
                 if (tunnel.error != null) {
                     Text(tunnel.error.orEmpty(), style = MaterialTheme.typography.bodySmall,
-                        color = StatusWarning, textAlign = TextAlign.Start, maxLines = 6,
+                        color = StatusWarning, textAlign = TextAlign.Start, maxLines = 8,
                         modifier = Modifier.fillMaxWidth())
                 }
                 if (left > 0 && url.isNotEmpty()) {
