@@ -1,13 +1,13 @@
 {
-  "versionCode": 202612307,
-  "versionName": "261225_1241",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk",
+  "versionCode": 202612308,
+  "versionName": "261225_1244",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1241/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1244/touchtool-b.apk"
   ],
-  "sha256": "386a471573ea76f3a9aa8cb5d25a6df941278ffa5f9516ff3ae14f91ccaacc33",
-  "size": 62689173,
-  "notes": "用于测试优化后的检查更新：并行多源取最高版本、缓存绕过、手动检查抢占自动检查。"
+  "sha256": "abe4c1831110699780782bd2da53881027c706daa69baeed03fcc9463ed5e212",
+  "size": 62690569,
+  "notes": "安装更新时新增独立的 Shizuku 静默安装选项；并行多源检查、缓存绕过、Range 断点续传。"
 }
