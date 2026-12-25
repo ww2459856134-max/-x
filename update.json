@@ -1,0 +1,8 @@
+{
+  "versionCode": 202612298,
+  "versionName": "261225_1114",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/v261225_1114/touchtool-b.apk",
+  "sha256": "02726bc3e1499b38fb2f10231899d6839d00ac89d257bce326746d1c6c61528a",
+  "size": 62685929,
+  "notes": "修复快速滑动时的帧率观感；新增应用内更新：设置 → 检查更新。"
+}
