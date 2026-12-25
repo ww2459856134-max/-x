@@ -75,7 +75,7 @@ public final class AppUpdater {
     private static final long MANIFEST_LIMIT = 128L * 1024L;
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 15000;
-    private static final int PROBE_TIMEOUT_MS = 2000;
+    private static final int PROBE_TIMEOUT_MS = 3000;
     private static volatile boolean busy;
     private static final AtomicLong CHECK_SEQ = new AtomicLong();
     private static volatile AlertDialog checkingDialog;
@@ -423,9 +423,13 @@ public final class AppUpdater {
 
     private static class RankedSource {
         final String url;
-        final long latencyMs;
+        final long durationMs;
+        final long bytes;
         final boolean ok;
-        RankedSource(String url, long latencyMs, boolean ok) { this.url = url; this.latencyMs = latencyMs; this.ok = ok; }
+        RankedSource(String url, long durationMs, long bytes, boolean ok) {
+            this.url = url; this.durationMs = durationMs; this.bytes = bytes; this.ok = ok;
+        }
+        long speedScore() { return durationMs <= 0 ? Long.MAX_VALUE : bytes * 1000L / durationMs; }
     }
 
     /** 先用 1KB Range 请求快速探测各下载源，按可用性和延迟排序；本地文件优先。 */
@@ -449,12 +453,12 @@ public final class AppUpdater {
                     future.cancel(true);
                 }
             }
-            good.sort((a, b) -> Long.compare(a.latencyMs, b.latencyMs));
+            good.sort((a, b) -> Long.compare(b.speedScore(), a.speedScore()));
             List<String> ranked = new ArrayList<>();
             StringBuilder log = new StringBuilder();
             for (RankedSource source : good) {
                 ranked.add(source.url);
-                log.append(" ").append(source.latencyMs).append("ms");
+                log.append(" ").append(source.speedScore() / 1024L).append("KB/s");
             }
             for (RankedSource source : bad) ranked.add(source.url);
             for (String url : urls) if (!ranked.contains(url)) ranked.add(url);
@@ -470,33 +474,44 @@ public final class AppUpdater {
 
     private static RankedSource probeSource(String url) {
         long start = System.currentTimeMillis();
+        int totalRead = 0;
         try {
             if (url.startsWith("file:") || !url.contains("://")) {
                 File file = url.startsWith("file:") ? new File(URI.create(url)) : new File(url);
-                return new RankedSource(url, 0, file.isFile());
+                return new RankedSource(url, 1, file.isFile() ? 1 : 0, file.isFile());
             }
+            byte[] buffer = new byte[256 * 1024];
             URLConnection connection = new URL(url).openConnection();
             connection.setConnectTimeout(PROBE_TIMEOUT_MS);
             connection.setReadTimeout(PROBE_TIMEOUT_MS);
             if (connection instanceof HttpURLConnection) {
                 HttpURLConnection http = (HttpURLConnection) connection;
                 http.setInstanceFollowRedirects(true);
-                http.setRequestProperty("Range", "bytes=0-1023");
+                http.setRequestProperty("Range", "bytes=0-" + (buffer.length - 1));
                 http.setRequestProperty("Accept-Encoding", "identity");
                 http.setRequestProperty("User-Agent", "TouchtoolB-Updater/1.0");
                 int code = http.getResponseCode();
-                if (code != 200 && code != 206) return new RankedSource(url, Long.MAX_VALUE, false);
+                if (code != 200 && code != 206) return new RankedSource(url, 1, 0, false);
                 try (InputStream input = http.getInputStream()) {
-                    input.read(new byte[1024]);
+                    int n;
+                    while (totalRead < buffer.length && (n = input.read(buffer, totalRead, Math.min(8192, buffer.length - totalRead))) != -1) {
+                        totalRead += n;
+                    }
                 }
             } else {
                 connection.connect();
-                try (InputStream input = connection.getInputStream()) { input.read(new byte[1024]); }
+                try (InputStream input = connection.getInputStream()) {
+                    int n;
+                    while (totalRead < buffer.length && (n = input.read(buffer, totalRead, Math.min(8192, buffer.length - totalRead))) != -1) {
+                        totalRead += n;
+                    }
+                }
             }
-            return new RankedSource(url, System.currentTimeMillis() - start, true);
         } catch (Throwable ignored) {
-            return new RankedSource(url, Long.MAX_VALUE, false);
+            // 超时也保留已经读到的字节，按真实速度排序；读不到则视为不可用。
         }
+        long duration = Math.max(1L, System.currentTimeMillis() - start);
+        return new RankedSource(url, duration, totalRead, totalRead > 0);
     }
 
     private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress) throws Exception {
@@ -508,6 +523,7 @@ public final class AppUpdater {
             }
             part.delete();
         }
+        String sourceLabel = hostLabel(url);
         if (local) {
             File source = url.startsWith("file:") ? new File(URI.create(url)) : new File(url);
             if (!source.isFile()) throw new Exception("本地更新文件不存在：" + source);
@@ -515,7 +531,7 @@ public final class AppUpdater {
             long total = release.size > 0 ? release.size : source.length();
             InputStream input = new BufferedInputStream(new FileInputStream(source));
             OutputStream out = new BufferedOutputStream(new FileOutputStream(part));
-            copyWithProgress(input, out, 0, total, bar, handler, progress);
+            copyWithProgress(input, out, 0, total, bar, handler, progress, sourceLabel);
             if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确");
             moveToTarget(part, target);
             return;
@@ -561,12 +577,23 @@ public final class AppUpdater {
             append = false;
         }
         OutputStream out = new BufferedOutputStream(new FileOutputStream(part, append));
-        copyWithProgress(input, out, have, release.size, bar, handler, progress);
+        copyWithProgress(input, out, have, release.size, bar, handler, progress, sourceLabel);
         if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确，已下载 " + part.length() + "/" + release.size);
         moveToTarget(part, target);
     }
 
-    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress) throws Exception {
+    private static String hostLabel(String url) {
+        try {
+            if (url.startsWith("file:") || !url.contains("://")) return "本地文件";
+            String host = new URL(url).getHost();
+            if (host != null && host.startsWith("192.168.")) return "局域网 " + host;
+            return host == null ? url : host;
+        } catch (Throwable ignored) {
+            return url;
+        }
+    }
+
+    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress, String sourceLabel) throws Exception {
         long lastPosted = 0;
         long lastTime = System.currentTimeMillis();
         long sessionStart = lastTime;
@@ -589,7 +616,7 @@ public final class AppUpdater {
                     final double finalSpeed = speed;
                     handler.post(() -> {
                         bar.setProgress(finalPercent);
-                        progress.setMessage(String.format(Locale.ROOT, "%.1f / %.1f MB · %.2f MB/s", finalDone / 1048576.0, total / 1048576.0, finalSpeed));
+                        progress.setMessage(String.format(Locale.ROOT, "%s · %.1f / %.1f MB · %.2f MB/s", sourceLabel, finalDone / 1048576.0, total / 1048576.0, finalSpeed));
                     });
                 }
             }
