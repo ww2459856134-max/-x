@@ -1,17 +1,17 @@
 {
-  "versionCode": 202612314,
-  "versionName": "261225_1330",
-  "sha256": "f1efe5bf9059d05ab269b858154ee051415501fc6d590a976d560182973d20fc",
-  "size": 62695249,
+  "versionCode": 202612315,
+  "versionName": "261225_1337",
+  "sha256": "facdb22e168d18494dc405328b3a7ab13cdfb45d1b7c1b5d4e73c3fbcb07cf9c",
+  "size": 62696317,
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "Shizuku 安装增加 root 直装尝试和更多 pm/cmd 命令；Vivo 上显示系统安装限制说明。",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1330/touchtool-b.apk",
+  "notes": "下载进度框增加手动换源按钮，可选择源并保留断点继续；同时保留 Shizuku root 安装尝试。",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1337/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1330/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1330/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1330/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1337/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1337/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1337/touchtool-b.apk"
   ],
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzMzAvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzMzAvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTMzMC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzMzAvdG91Y2h0b29sLWIuYXBrIl0sImNoYW5uZWwiOiJzdGFibGUiLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiJTaGl6dWt1IOWuieijheWinuWKoCByb290IOebtOijheWwneivleWSjOabtOWkmiBwbS9jbWQg5ZG95Luk77ybVml2byDkuIrmmL7npLrns7vnu5/lronoo4XpmZDliLbor7TmmI7jgIIiLCJzaGEyNTYiOiJmMWVmZTViZjkwNTlkMDVhYjI2OWI4NTgxNTRlZTA1MTQxNTUwMWZjNmQ1OTBhOTc2ZDU2MDE4Mjk3M2QyMGZjIiwic2l6ZSI6NjI2OTUyNDksInZlcnNpb25Db2RlIjoyMDI2MTIzMTQsInZlcnNpb25OYW1lIjoiMjYxMjI1XzEzMzAifQ==",
-  "signature": "MEUCIQC90XH0o5H0hFQbQ0GfCml9URGDhr1Akrq7EjGIRTmWFgIgDW282PDj2LdVHy4Wyahs9T9DUcPPq4bmVJ7r3+ezXDw="
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzMzcvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzMzcvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTMzNy90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzMzcvdG91Y2h0b29sLWIuYXBrIl0sImNoYW5uZWwiOiJzdGFibGUiLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLkuIvovb3ov5vluqbmoYblop7liqDmiYvliqjmjaLmupDmjInpkq7vvIzlj6/pgInmi6nmupDlubbkv53nlZnmlq3ngrnnu6fnu63vvJvlkIzml7bkv53nlZkgU2hpenVrdSByb290IOWuieijheWwneivleOAgiIsInNoYTI1NiI6ImZhY2RiMjJlMTY4ZDE4NDk0ZGM0MDUzMjhiM2E3YWIxM2NkZmI0NWQxYjdjMWI1ZDRlNzNjM2ZiY2IwN2NmOWMiLCJzaXplIjo2MjY5NjMxNywidmVyc2lvbkNvZGUiOjIwMjYxMjMxNSwidmVyc2lvbk5hbWUiOiIyNjEyMjVfMTMzNyJ9",
+  "signature": "MEUCIAFtt7zLjd2EMKSKfjw0ZzAWgR2Jppk/Dlkh8UVI9R8jAiEAgg60ojiZQkZj44MuOL9HBcUnick10uIasHHntzDXF2Y="
 }
