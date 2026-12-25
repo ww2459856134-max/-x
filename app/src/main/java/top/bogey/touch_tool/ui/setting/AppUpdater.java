@@ -75,6 +75,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import top.bogey.touch_tool.service.super_user.CmdResult;
 import top.bogey.touch_tool.service.super_user.SuperUser;
@@ -496,18 +497,30 @@ public final class AppUpdater {
     }
 
     private static void downloadAndInstall(Activity activity, Release release) {
+        downloadAndInstall(activity, release, null);
+    }
+
+    private static void downloadAndInstall(Activity activity, Release release, String forcedSource) {
         File target = updateFile(activity, release);
         File part = new File(target.getParentFile(), target.getName() + ".part");
         ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicReference<String> forced = new AtomicReference<>();
+        final AtomicReference<String> currentSource = new AtomicReference<>("");
         AlertDialog progress = new MaterialAlertDialogBuilder(activity)
                 .setTitle("正在下载 " + release.versionName)
                 .setMessage("多源下载，失败自动切换")
                 .setView(bar)
                 .setNegativeButton("取消", (dialog, which) -> cancelled.set(true))
+                .setNeutralButton("换源", null)
                 .setCancelable(false)
                 .show();
+        try {
+            progress.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(
+                    v -> showSourcePicker(activity, release, forced, cancelled, currentSource.get()));
+        } catch (Throwable ignored) {
+        }
         Handler handler = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             try {
@@ -520,9 +533,17 @@ public final class AppUpdater {
                 handler.post(() -> progress.setMessage("正在检测优质下载源…"));
                 Exception lastError = null;
                 List<String> rawUrls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : release.apkUrls;
-                List<String> urls = rankSources(activity, rawUrls);
+                List<String> urls;
+                if (forcedSource != null) {
+                    urls = new ArrayList<>();
+                    urls.add(forcedSource);
+                    for (String raw : rawUrls) if (!urls.contains(raw)) urls.add(raw);
+                } else {
+                    urls = rankSources(activity, rawUrls);
+                }
                 for (int i = 0; i < urls.size(); i++) {
                     String url = urls.get(i);
+                    currentSource.set(url);
                     try {
                         diag(activity, "download source " + (i + 1) + "/" + urls.size() + ": " + url);
                         downloadSource(release, url, target, part, bar, handler, progress, cancelled);
@@ -534,6 +555,14 @@ public final class AppUpdater {
                         lastError = error;
                         AppLog.e(error);
                         diag(activity, "download source failed: " + url + " => " + error);
+                        if (cancelled.get() && forced.get() != null) {
+                            final String next = forced.get();
+                            forced.set(null);
+                            cancelled.set(false);
+                            handler.post(() -> { progress.dismiss(); downloadAndInstall(activity, release, next); });
+                            return;
+                        }
+                        if (cancelled.get()) throw error;
                     }
                 }
                 throw lastError == null ? new Exception("没有可用的下载地址") : lastError;
@@ -541,9 +570,12 @@ public final class AppUpdater {
                 AppLog.e(error);
                 diag(activity, "download all failed: " + error);
                 if (target.isFile() && !verifyFile(target, release)) target.delete();
+                final String next = forced.get();
                 handler.post(() -> {
                     progress.dismiss();
-                    if (cancelled.get()) {
+                    if (next != null) {
+                        downloadAndInstall(activity, release, next);
+                    } else if (cancelled.get()) {
                         Toast.makeText(activity, "已取消，断点已保留", Toast.LENGTH_SHORT).show();
                     } else {
                         new MaterialAlertDialogBuilder(activity)
@@ -555,6 +587,23 @@ public final class AppUpdater {
                 });
             }
         }, "app-update-download").start();
+    }
+
+    private static void showSourcePicker(Activity activity, Release release, AtomicReference<String> forced, AtomicBoolean cancelled, String current) {
+        List<String> urls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : new ArrayList<>(release.apkUrls);
+        String[] labels = new String[urls.size()];
+        for (int i = 0; i < urls.size(); i++) {
+            String url = urls.get(i);
+            labels[i] = hostLabel(url) + (url.equals(current) ? "（当前）" : "") + "\n" + url;
+        }
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("手动换源")
+                .setItems(labels, (dialog, which) -> {
+                    forced.set(urls.get(which));
+                    cancelled.set(true);
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private static class RankedSource {
