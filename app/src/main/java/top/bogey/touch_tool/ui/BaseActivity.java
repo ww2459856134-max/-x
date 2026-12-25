@@ -109,8 +109,6 @@ public class BaseActivity extends AppCompatActivity {
         super.onStart();
         Log.d("BaseActivity", "onStart: " + this.getClass().getName());
         restartAccessibilityServiceBySecurePermission();
-        // 定期间隔检查应用更新；未配置更新源时会直接跳过。
-        top.bogey.touch_tool.ui.setting.AppUpdater.autoCheck(this);
     }
 
     @Override
