@@ -23,12 +23,14 @@ import androidx.core.content.FileProvider;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -61,6 +63,8 @@ public final class AppUpdater {
     private static final String KEY_ANNOUNCED = "announced";
     private static final long AUTO_CHECK_INTERVAL = 6L * 60L * 60L * 1000L;
     private static final long MANIFEST_LIMIT = 128L * 1024L;
+    private static final int CONNECT_TIMEOUT_MS = 2000;
+    private static final int READ_TIMEOUT_MS = 15000;
     private static volatile boolean busy;
     private static final String UPDATE_LOG = "点击助手更新日志.txt";
 
@@ -97,6 +101,7 @@ public final class AppUpdater {
         long versionCode;
         String versionName;
         String apkUrl;
+        List<String> apkUrls = new ArrayList<>();
         String sha256;
         long size;
         String notes;
@@ -212,6 +217,9 @@ public final class AppUpdater {
         for (String fallback : DEFAULT_SOURCES) {
             if (!result.contains(fallback)) result.add(fallback);
         }
+        long now = System.currentTimeMillis();
+        result.add("https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
+        result.add("https://gh-proxy.com/https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
         return result;
     }
 
@@ -226,14 +234,25 @@ public final class AppUpdater {
         Release release = new Release();
         release.versionCode = json.getLong("versionCode");
         release.versionName = json.optString("versionName", String.valueOf(release.versionCode));
-        release.apkUrl = json.getString("apkUrl");
+        String primary = json.optString("apkUrl", "");
         release.sha256 = json.getString("sha256").toLowerCase(Locale.ROOT);
         release.size = json.optLong("size", 0L);
         release.notes = json.optString("notes", "");
-        if (release.versionCode <= 0 || release.apkUrl.isEmpty() || !release.sha256.matches("[0-9a-f]{64}")) {
+        if (release.versionCode <= 0 || primary.isEmpty() || !release.sha256.matches("[0-9a-f]{64}")) {
             throw new Exception("更新清单格式不正确");
         }
-        release.apkUrl = resolveUrl(source, release.apkUrl);
+        if (!primary.isEmpty()) release.apkUrls.add(resolveUrl(source, primary));
+        JSONArray list = json.optJSONArray("apkUrls");
+        if (list != null) {
+            for (int i = 0; i < list.length(); i++) {
+                String item = list.optString(i, "");
+                if (item.isEmpty()) continue;
+                String resolved = resolveUrl(source, item);
+                if (!release.apkUrls.contains(resolved)) release.apkUrls.add(resolved);
+            }
+        }
+        if (release.apkUrls.isEmpty()) throw new Exception("更新清单没有 APK 地址");
+        release.apkUrl = release.apkUrls.get(0);
         return release;
     }
 
@@ -302,11 +321,12 @@ public final class AppUpdater {
 
     private static void downloadAndInstall(Activity activity, Release release) {
         File target = updateFile(activity, release);
+        File part = new File(target.getParentFile(), target.getName() + ".part");
         ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         AlertDialog progress = new MaterialAlertDialogBuilder(activity)
                 .setTitle("正在下载 " + release.versionName)
-                .setMessage("请保持网络连接")
+                .setMessage("多源下载，失败自动切换")
                 .setView(bar)
                 .setCancelable(false)
                 .show();
@@ -314,65 +334,152 @@ public final class AppUpdater {
         new Thread(() -> {
             try {
                 if (target.isFile() && verifyFile(target, release)) {
-                    handler.post(() -> {
-                        progress.dismiss();
-                        confirmInstall(activity, release, target);
-                    });
+                    handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
                     return;
                 }
-                InputStream input;
-                long total = release.size;
-                if (release.apkUrl.startsWith("file:") || !release.apkUrl.contains("://")) {
-                    File file = release.apkUrl.startsWith("file:") ? new File(URI.create(release.apkUrl)) : new File(release.apkUrl);
-                    input = new BufferedInputStream(new java.io.FileInputStream(file));
-                } else {
-                    URLConnection connection = new URL(release.apkUrl).openConnection();
-                    connection.setConnectTimeout(15000);
-                    connection.setReadTimeout(30000);
-                    if (connection instanceof HttpURLConnection) {
-                        HttpURLConnection http = (HttpURLConnection) connection;
-                        http.setInstanceFollowRedirects(true);
-                        int code = http.getResponseCode();
-                        if (code < 200 || code >= 300) throw new Exception("APK 下载失败：HTTP " + code);
-                        if (total <= 0) total = http.getContentLengthLong();
-                    }
-                    input = new BufferedInputStream(connection.getInputStream());
-                }
-                OutputStream out = new BufferedOutputStream(new FileOutputStream(target));
-                long done = 0;
-                long lastPosted = 0;
-                try (input; out) {
-                    byte[] buffer = new byte[64 * 1024];
-                    int read;
-                    while ((read = input.read(buffer)) != -1) {
-                        out.write(buffer, 0, read);
-                        done += read;
-                        if (total > 0 && done - lastPosted > 256 * 1024) {
-                            lastPosted = done;
-                            int percent = (int) Math.min(100, done * 100 / total);
-                            handler.post(() -> bar.setProgress(percent));
-                        }
+                if (target.isFile()) target.delete();
+                diag(activity, "download start " + release.versionName + " urls=" + release.apkUrls.size());
+                Exception lastError = null;
+                List<String> urls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : release.apkUrls;
+                for (int i = 0; i < urls.size(); i++) {
+                    String url = urls.get(i);
+                    try {
+                        diag(activity, "download source " + (i + 1) + "/" + urls.size() + ": " + url);
+                        downloadSource(release, url, target, part, bar, handler, progress);
+                        if (release.size > 0 && target.length() != release.size) throw new Exception("APK 大小不正确");
+                        if (!verifyFile(target, release)) throw new Exception("APK SHA-256 校验失败");
+                        handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
+                        return;
+                    } catch (Exception error) {
+                        lastError = error;
+                        AppLog.e(error);
+                        diag(activity, "download source failed: " + url + " => " + error);
                     }
                 }
-                if (release.size > 0 && target.length() != release.size) throw new Exception("APK 大小不正确");
-                if (!verifyFile(target, release)) throw new Exception("APK SHA-256 校验失败");
-                handler.post(() -> {
-                    progress.dismiss();
-                    confirmInstall(activity, release, target);
-                });
+                throw lastError == null ? new Exception("没有可用的下载地址") : lastError;
             } catch (Exception error) {
                 AppLog.e(error);
-                if (target.isFile()) target.delete();
+                diag(activity, "download all failed: " + error);
+                if (target.isFile() && !verifyFile(target, release)) target.delete();
                 handler.post(() -> {
                     progress.dismiss();
                     new MaterialAlertDialogBuilder(activity)
                             .setTitle("下载失败")
-                            .setMessage(error.getMessage() == null ? error.toString() : error.getMessage())
+                            .setMessage((error.getMessage() == null ? error.toString() : error.getMessage()) + "\n\n已保留断点，下次重试会继续下载。")
                             .setPositiveButton("确定", null)
                             .show();
                 });
             }
         }, "app-update-download").start();
+    }
+
+    private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress) throws Exception {
+        boolean local = url.startsWith("file:") || !url.contains("://");
+        if (part.isFile() && release.size > 0 && part.length() >= release.size) {
+            if (verifyFile(part, release)) {
+                moveToTarget(part, target);
+                return;
+            }
+            part.delete();
+        }
+        if (local) {
+            File source = url.startsWith("file:") ? new File(URI.create(url)) : new File(url);
+            if (!source.isFile()) throw new Exception("本地更新文件不存在：" + source);
+            if (source.getCanonicalPath().equals(part.getCanonicalPath())) throw new Exception("本地更新文件路径冲突");
+            long total = release.size > 0 ? release.size : source.length();
+            InputStream input = new BufferedInputStream(new FileInputStream(source));
+            OutputStream out = new BufferedOutputStream(new FileOutputStream(part));
+            copyWithProgress(input, out, 0, total, bar, handler, progress);
+            if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确");
+            moveToTarget(part, target);
+            return;
+        }
+        long have = part.isFile() ? part.length() : 0L;
+        HttpURLConnection http = null;
+        InputStream input;
+        boolean append = false;
+        URLConnection connection = new URL(url).openConnection();
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        if (connection instanceof HttpURLConnection) {
+            http = (HttpURLConnection) connection;
+            http.setInstanceFollowRedirects(true);
+            http.setRequestProperty("Accept-Encoding", "identity");
+            http.setRequestProperty("User-Agent", "TouchtoolB-Updater/1.0");
+            if (have > 0) http.setRequestProperty("Range", "bytes=" + have + "-");
+            int code = http.getResponseCode();
+            if (code == 416) {
+                if (release.size > 0 && have == release.size) {
+                    if (verifyFile(part, release)) { moveToTarget(part, target); return; }
+                }
+                throw new Exception("断点范围无效 HTTP 416");
+            }
+            if (code == 206) {
+                String range = http.getHeaderField("Content-Range");
+                if (range == null || !range.startsWith("bytes " + have + "-")) {
+                    throw new Exception("断点范围不匹配：" + range);
+                }
+                append = true;
+            } else if (code == 200) {
+                // 服务端不支持 Range：丢弃旧断点，重新下载。
+                append = false;
+                have = 0L;
+            } else {
+                throw new Exception("APK 下载失败：HTTP " + code);
+            }
+            input = http.getInputStream();
+        } else {
+            connection.connect();
+            input = connection.getInputStream();
+            have = 0L;
+            append = false;
+        }
+        OutputStream out = new BufferedOutputStream(new FileOutputStream(part, append));
+        copyWithProgress(input, out, have, release.size, bar, handler, progress);
+        if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确，已下载 " + part.length() + "/" + release.size);
+        moveToTarget(part, target);
+    }
+
+    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress) throws Exception {
+        long lastPosted = 0;
+        long lastTime = System.currentTimeMillis();
+        long sessionStart = lastTime;
+        long startBytes = done;
+        try (input; output) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+                done += read;
+                long now = System.currentTimeMillis();
+                if (done - lastPosted >= 256 * 1024 || now - lastTime >= 600) {
+                    lastPosted = done;
+                    lastTime = now;
+                    int percent = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
+                    double seconds = Math.max(0.001, (now - sessionStart) / 1000.0);
+                    double speed = (done - startBytes) / 1048576.0 / seconds;
+                    final long finalDone = done;
+                    final int finalPercent = percent;
+                    final double finalSpeed = speed;
+                    handler.post(() -> {
+                        bar.setProgress(finalPercent);
+                        progress.setMessage(String.format(Locale.ROOT, "%.1f / %.1f MB · %.2f MB/s", finalDone / 1048576.0, total / 1048576.0, finalSpeed));
+                    });
+                }
+            }
+        }
+    }
+
+    private static void moveToTarget(File part, File target) throws Exception {
+        if (target.exists()) target.delete();
+        if (!part.renameTo(target)) {
+            try (InputStream input = new FileInputStream(part); OutputStream out = new FileOutputStream(target)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) out.write(buffer, 0, read);
+            }
+            part.delete();
+        }
     }
 
     private static boolean verifyFile(File file, Release release) {
