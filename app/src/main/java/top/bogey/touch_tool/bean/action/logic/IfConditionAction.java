@@ -14,7 +14,6 @@ import top.bogey.touch_tool.bean.pin.pin_objects.PinAdd;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBoolean;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_execute.PinExecute;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleSelect;
-import top.bogey.touch_tool.bean.pin.special_pin.AlwaysShowPin;
 import top.bogey.touch_tool.service.TaskRunnable;
 
 /**
@@ -29,12 +28,11 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
 
     private final transient Pin conditionPin = new Pin(new PinBoolean(), R.string.pin_boolean_condition);
     private final transient Pin modePin = new Pin(new PinSingleSelect(R.array.if_condition_mode, 0), R.string.if_action_condition_mode);
-    private final transient Pin addPin = new AlwaysShowPin(new PinAdd(morePin), R.string.pin_add_condition, true);
     private final transient Pin elsePin = new Pin(new PinExecute(), R.string.if_action_else, true);
 
     public IfConditionAction() {
         super(ActionType.IF_LOGIC);
-        addPins(conditionPin, modePin, addPin, elsePin);
+        addPins(conditionPin, modePin, elsePin);
     }
 
     public IfConditionAction(JsonObject jsonObject) {
@@ -44,15 +42,26 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
         if (!tmpPins.isEmpty() && tmpPins.get(0).getValue() instanceof PinSingleSelect) {
             // 新布局：[条件组合, 动态条件..., 添加, 未达成]
             reAddPin(modePin);
-            reAddPins(morePin);
-            reAddPin(addPin);
+            // 旧任务：[条件组合, 动态条件..., 添加, 未达成]
+            // 新任务：[条件组合, 动态条件..., 未达成]
+            while (!tmpPins.isEmpty()) {
+                Pin next = tmpPins.get(0);
+                if (next.getValue() instanceof PinExecute || next.getValue() instanceof PinAdd) break;
+                if (morePin.isSameClass(next)) {
+                    Pin copy = morePin.newCopy();
+                    reAddPin(copy);
+                } else {
+                    tmpPins.remove(0);
+                }
+            }
+            // 删除旧版“添加条件”针脚，只保留“未达成”输出
+            if (!tmpPins.isEmpty() && tmpPins.get(0).getValue() instanceof PinAdd) tmpPins.remove(0);
             reAddPin(elsePin);
         } else {
-            // 老布局：[未达成]（老任务无条件组针脚，模式与添加针脚补全新值）
+            // 老布局：[未达成]（老任务无条件组针脚，模式针脚补全新值）
             // 顺序敏感：必须先恢复未达成再补模式针脚，否则未达成的连线会被误消费
             reAddPin(elsePin);
             reAddPin(modePin);
-            reAddPin(addPin);
         }
     }
 
@@ -93,11 +102,19 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
         List<Pin> pins = new ArrayList<>();
         boolean start = false;
         for (Pin p : getPins()) {
-            if (p == addPin) start = false;
+            if (p == elsePin) start = false;
             if (start) pins.add(p);
             if (p == modePin) start = true;
         }
         return pins;
+    }
+
+    /** 顶部工具栏的加号按钮：在“未达成”输出前追加一个条件输入针脚。 */
+    public void addCondition() {
+        Pin pin = new Pin(new PinBoolean(), R.string.pin_boolean_condition, false, true);
+        int index = getPins().indexOf(elsePin);
+        if (index < 0) addPin(pin);
+        else addPin(index, pin);
     }
 
     private int getModeIndex() {
