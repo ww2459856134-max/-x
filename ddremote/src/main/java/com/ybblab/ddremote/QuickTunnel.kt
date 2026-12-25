@@ -29,7 +29,7 @@ object QuickTunnel {
     @Volatile internal var server: RemoteHttpServer? = null
     private var process: Process? = null
     private var targetUrl: String? = null
-    private val urlPattern = Pattern.compile("https://[a-zA-Z0-9-]+\\.trycloudflare\\.com")
+    private val urlPattern = Pattern.compile("https://([a-zA-Z0-9-]+)\\.trycloudflare\\.com")
 
     @Synchronized
     fun start(context: Context, target: String) {
@@ -76,8 +76,9 @@ object QuickTunnel {
                             val match = urlPattern.matcher(line)
                             if (match.find()) {
                                 val url = match.group()
-                                val host = runCatching { URI(url).host }.getOrNull()
-                                if (!host.isNullOrEmpty()) {
+                                val host = match.group(1)
+                                // cloudflared logs the provisioning API endpoint first; that is not the tunnel.
+                                if (!host.equals("api", ignoreCase = true) && !host.equals("www", ignoreCase = true)) {
                                     sawUrl = true
                                     RemoteHttpServer.publicHost = host
                                     _state.value = State(running = true, url = url, host = host)
