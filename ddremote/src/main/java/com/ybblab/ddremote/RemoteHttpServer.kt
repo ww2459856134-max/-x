@@ -887,6 +887,13 @@ class RemoteHttpServer(
         writeResponse(BufferedOutputStream(socket.outputStream), response, keepAlive = false)
     }
 
+    private fun lanHostAllowed(host: String?, entry: LanListener): Boolean {
+        val local = "${entry.socket.inetAddress.hostAddress}:$port"
+        if (host.equals(local, ignoreCase = true)) return true
+        val public = publicHost ?: return false
+        return host.equals(public, ignoreCase = true) || host.equals("$public:443", ignoreCase = true)
+    }
+
     private fun handle(socket: SSLSocket, peerAddress: InetAddress, viaTailnet: Boolean, admission: ConnectionAdmission, lanEntry: LanListener?) {
         socket.use { client ->
             client.soTimeout = UNAUTH_KEEPALIVE_TIMEOUT_MS
@@ -904,7 +911,7 @@ class RemoteHttpServer(
                     }
                     if (!running) break
                     if (lanEntry != null && (lan.get() !== lanEntry ||
-                            request.headers["host"] != "${lanEntry.socket.inetAddress.hostAddress}:$port")) break
+                            !lanHostAllowed(request.headers["host"], lanEntry))) break
                     if (isWebSocketUpgrade(request)) {
                         handleWebSocket(client, input, output, request, viaTailnet, admission, lanEntry)
                         return
@@ -1663,7 +1670,9 @@ class RemoteHttpServer(
             read += n
         }
         val origin = headers["origin"]
-        require(origin == null || origin.equals("https://${headers["host"]}", ignoreCase = true))
+        val publicOrigin = publicHost?.let { "https://$it" }
+        require(origin == null || origin.equals("https://${headers["host"]}", ignoreCase = true) ||
+                (publicOrigin != null && origin.equals(publicOrigin, ignoreCase = true)))
         return Request(first[0], first[1], headers, body)
     }
 
@@ -2727,6 +2736,8 @@ class RemoteHttpServer(
         private const val MAX_PAIR_PER_MIN_LAN = 12
         private const val MAX_PAIR_PER_MIN_LOOPBACK = 24
         const val PORT = 47820
+        /** Hostname of an active Cloudflare Quick Tunnel. Only this host may use the LAN listener while set. */
+        @Volatile internal var publicHost: String? = null
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val WS_OP_TEXT = 0x1
         private val MEDIA_PING = "ping".toByteArray(Charsets.UTF_8)
