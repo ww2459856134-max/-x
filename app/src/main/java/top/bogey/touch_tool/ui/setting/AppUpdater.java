@@ -698,46 +698,81 @@ public final class AppUpdater {
 
     private static void installViaShizuku(Activity activity, Release release, File file, ShizukuShell shell) {
         if (shell == null) {
-            installSystem(activity, file);
+            showShizukuFailure(activity, file, "Shizuku 通道不可用");
             return;
         }
         long before = installVersion(activity);
         new Thread(() -> {
             boolean ok = false;
-            String output = "";
+            StringBuilder log = new StringBuilder();
             try {
                 ShizukuState state = shell.refresh();
                 if (!state.getReady()) {
-                    output = "Shizuku 未授权或不可用";
+                    log.append("Shizuku 未授权或不可用");
                 } else {
                     String path = file.getAbsolutePath().replace("'", "'\\''");
-                    String cmd = "cp '" + path + "' /data/local/tmp/touchtool-update.apk && pm install -r /data/local/tmp/touchtool-update.apk";
-                    diag(activity, "shizuku install start before=" + before + " cmd=" + cmd);
-                    output = shell.shell(cmd, 120000L);
-                    diag(activity, "shizuku install result=" + output);
-                    Thread.sleep(1200L);
-                    long after = installVersion(activity);
-                    diag(activity, "shizuku install version before=" + before + " after=" + after);
-                    ok = after > before && !output.startsWith("[SHIZUKU_");
+                    String[] commands = {
+                            "cp '" + path + "' /data/local/tmp/touchtool-update.apk && pm install -r /data/local/tmp/touchtool-update.apk",
+                            "pm install -r '" + path + "'"
+                    };
+                    for (String cmd : commands) {
+                        diag(activity, "shizuku install start before=" + before + " cmd=" + cmd);
+                        String output = shell.shell(cmd, 120000L);
+                        log.append(output).append("\n");
+                        diag(activity, "shizuku install result=" + output);
+                        Thread.sleep(1000L);
+                        long shellVersion = installedVersionViaShell(activity, shell);
+                        long localVersion = installVersion(activity);
+                        diag(activity, "shizuku install version before=" + before + " shell=" + shellVersion + " local=" + localVersion + " outputSuccess=" + output.toLowerCase(Locale.ROOT).contains("success"));
+                        if (shellVersion > before || localVersion > before || (!output.startsWith("[SHIZUKU_") && output.toLowerCase(Locale.ROOT).contains("success"))) {
+                            ok = true;
+                            break;
+                        }
+                    }
                 }
             } catch (Throwable error) {
                 AppLog.e(error);
-                output = error.toString();
+                log.append(error).append("\n");
                 diag(activity, "shizuku install exception: " + error);
             }
             final boolean installed = ok;
-            final String message = output;
+            final String message = log.toString().trim();
             activity.runOnUiThread(() -> {
                 if (installed) {
                     Toast.makeText(activity, "Shizuku 安装成功，正在重启应用", Toast.LENGTH_LONG).show();
                     new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 1500L);
                 } else {
-                    Toast.makeText(activity, "Shizuku 安装未生效，改用系统安装器", Toast.LENGTH_LONG).show();
-                    diag(activity, "shizuku install failed, fallback system: " + message);
-                    installSystem(activity, file);
+                    showShizukuFailure(activity, file, message);
                 }
             });
         }, "app-update-shizuku").start();
+    }
+
+    private static long installedVersionViaShell(Activity activity, ShizukuShell shell) {
+        try {
+            String output = shell.shell("dumpsys package " + activity.getPackageName() + " | grep versionCode | head -1", 10000L);
+            int index = output.indexOf("versionCode=");
+            if (index < 0) return -1L;
+            int start = index + "versionCode=".length();
+            int end = start;
+            while (end < output.length() && Character.isDigit(output.charAt(end))) end++;
+            return Long.parseLong(output.substring(start, end));
+        } catch (Throwable error) {
+            return -1L;
+        }
+    }
+
+    private static void showShizukuFailure(Activity activity, File file, String message) {
+        String detail = message == null || message.trim().isEmpty() ? "系统没有完成安装。" : message.trim();
+        if (detail.length() > 3000) detail = detail.substring(0, 3000) + "…";
+        diag(activity, "shizuku install failed: " + detail);
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("Shizuku 安装未生效")
+                .setMessage(detail + "\n\n可以改用系统安装器继续。")
+                .setPositiveButton("系统安装", (dialog, which) -> installSystem(activity, file))
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private static boolean sameSignature(Context context, File apk) {
