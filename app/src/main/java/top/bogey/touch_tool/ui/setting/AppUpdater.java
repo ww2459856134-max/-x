@@ -114,7 +114,21 @@ public final class AppUpdater {
         try {
             File dir = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go");
             if (!dir.exists()) dir.mkdirs();
-            try (FileOutputStream out = new FileOutputStream(new File(dir, UPDATE_LOG), true)) {
+            File logFile = new File(dir, UPDATE_LOG);
+            // 轮转：超过 256KB 时只保留尾部 64KB，避免日志无限增长
+            if (logFile.isFile() && logFile.length() > 256L * 1024L) {
+                try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(logFile, "r")) {
+                    long keep = 64L * 1024L;
+                    raf.seek(Math.max(0L, logFile.length() - keep));
+                    byte[] tail = new byte[(int) Math.min(keep, logFile.length())];
+                    raf.readFully(tail);
+                    try (FileOutputStream out = new FileOutputStream(logFile, false)) {
+                        out.write(tail);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            try (FileOutputStream out = new FileOutputStream(logFile, true)) {
                 out.write((new java.text.SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new java.util.Date())
                         + " " + text + "\n").getBytes(StandardCharsets.UTF_8));
             }
@@ -226,6 +240,7 @@ public final class AppUpdater {
     }
 
     public static void check(Activity activity, boolean manual) {
+        // 自动检查被占时让路；手动检查可抢占（递增序号使旧检查结果作废）
         if (!manual && busy) return;
         long seq = CHECK_SEQ.incrementAndGet();
         busy = true;
@@ -281,6 +296,11 @@ public final class AppUpdater {
                         if (manual) Toast.makeText(activity, "已是最新版本（" + current.versionName + "）", Toast.LENGTH_LONG).show();
                         return;
                     }
+                    if (installed < found.minVersionCode) {
+                        // 强制升级：当前版本低于清单要求的最低版本，弹不可取消的升级框
+                        showForceUpdateDialog(activity, found);
+                        return;
+                    }
                     SharedPreferences p = prefs(activity);
                     if (!manual && p.getString(KEY_ANNOUNCED, "").equals(String.valueOf(found.versionCode))) return;
                     p.edit().putString(KEY_ANNOUNCED, String.valueOf(found.versionCode)).apply();
@@ -313,12 +333,18 @@ public final class AppUpdater {
         }
         Exception lastError = null;
         Release best = null;
+        String accepted = prefs(context).getString("update_channel", "stable");
         try {
             List<Future<Release>> futures = pool.invokeAll(tasks, 3, TimeUnit.SECONDS);
             for (Future<Release> future : futures) {
                 if (future.isCancelled()) continue;
                 try {
                     Release release = future.get();
+                    // channel 先过滤再比较：beta 源返回更高版本时不能挡住 stable 的可用更新
+                    if (release != null && !"stable".equals(release.channel) && !accepted.equals(release.channel)) {
+                        diag(context, "manifest skip channel=" + release.channel + " code=" + release.versionCode);
+                        continue;
+                    }
                     if (release != null && (best == null || release.versionCode > best.versionCode)) best = release;
                 } catch (Exception error) {
                     lastError = error;
@@ -327,11 +353,7 @@ public final class AppUpdater {
         } finally {
             pool.shutdownNow();
         }
-        if (best == null) throw lastError == null ? new Exception("所有更新源均不可用") : lastError;
-        String accepted = prefs(context).getString("update_channel", "stable");
-        if (!"stable".equals(best.channel) && !accepted.equals(best.channel)) {
-            throw new Exception("当前版本只接受稳定频道更新");
-        }
+        if (best == null) throw lastError == null ? new Exception("没有可接受的更新（检查更新频道设置）") : lastError;
         diag(context, "manifest best: " + best.versionName + " code=" + best.versionCode + " url=" + best.apkUrl);
         return best;
     }
@@ -356,7 +378,7 @@ public final class AppUpdater {
     private static List<String> resolveSources(Context context, boolean manual) {
         List<String> manualSources = new ArrayList<>();
         String configured = prefs(context).getString(KEY_URL, "").trim();
-        if (!configured.isEmpty()) manualSources.add(normalizeUrl(configured));
+        if (!configured.isEmpty()) manualSources.add(configured);
         File local = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go/update.json");
         if (local.isFile()) manualSources.add(local.getAbsolutePath());
         long now = System.currentTimeMillis();
@@ -369,7 +391,7 @@ public final class AppUpdater {
         if (manual) return manualSources;
         // 自动检查只取主源和一个备用源，减少请求和等待。
         List<String> automatic = new ArrayList<>();
-        if (!configured.isEmpty()) automatic.add(normalizeUrl(configured));
+        if (!configured.isEmpty()) automatic.add(configured);
         if (local.isFile()) automatic.add(local.getAbsolutePath());
         for (int i = 2; automatic.size() < 2 && i < manualSources.size(); i++) {
             String candidate = manualSources.get(i);
@@ -379,11 +401,6 @@ public final class AppUpdater {
         for (String source : automatic) if (!sourceBlacklisted(context, source)) filtered.add(source);
         if (filtered.isEmpty()) filtered = automatic;
         return filtered;
-    }
-
-    private static String normalizeUrl(String value) {
-        if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("file:")) return value;
-        return value;
     }
 
     private static Release fetchRelease(Context context, String source) throws Exception {
@@ -483,6 +500,17 @@ public final class AppUpdater {
                 .setPositiveButton("立即更新", (dialog, which) -> downloadAndInstall(activity, release))
                 .setNeutralButton("更新源", (dialog, which) -> showSourceDialog(activity))
                 .setNegativeButton("稍后", null)
+                .show();
+    }
+
+    /** 强制升级：当前版本低于清单 minVersionCode 时弹不可取消的升级框。 */
+    private static void showForceUpdateDialog(Activity activity, Release release) {
+        String notes = release.notes.isEmpty() ? "当前版本过低，必须更新后才能继续使用。" : release.notes;
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("必须更新到 " + release.versionName)
+                .setMessage(notes + "\n\n当前版本低于最低支持版本（" + release.minVersionCode + "），此更新无法跳过。")
+                .setCancelable(false)
+                .setPositiveButton("立即更新", (dialog, which) -> downloadAndInstall(activity, release))
                 .show();
     }
 
@@ -1067,7 +1095,6 @@ public final class AppUpdater {
                             "cp '" + path + "' '" + tmp + "' && pm install -r --user 0 '" + tmp + "'",
                             "pm install -r --user 0 '" + path + "'",
                             "cp '" + path + "' '" + tmp + "' && cmd package install -r --user 0 '" + tmp + "'",
-                            "pm install -r -d --user 0 '" + tmp + "'"
                     };
                     if (state.getRoot()) {
                         log.append("Shizuku root mode: ").append("yes").append("\n");
