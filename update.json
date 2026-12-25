@@ -1,8 +1,8 @@
 {
-  "versionCode": 202612301,
-  "versionName": "261225_1148",
-  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/v261225_1148/touchtool-b.apk",
-  "sha256": "10ad83c51d4e1fb0aefa135e120211ffe657c7a1f033a10fd26625e53a0fe9a6",
+  "versionCode": 202612302,
+  "versionName": "261225_1151",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/v261225_1151/touchtool-b.apk",
+  "sha256": "26ccb2d1b80acf67f743b4ca17bdf062143ba0514738091bbc14fddf0f96e16a",
   "size": 62686945,
-  "notes": "用于验证修复后的自动更新：先手动安装 261225_1145，再从设置检查更新到本版本。"
+  "notes": "用于继续验证自动更新的新版本。升级到 1148 后，在设置检查更新应出现本版本。"
 }
