@@ -540,4 +540,9 @@
     <string name="ui_browser_pair_hint">链接含临时配对码，请勿转发。</string>
     <string name="ui_browser_pair_copy">复制链接</string>
     <string name="ui_browser_pair_expired">配对码已过期，请点“换一个”重新生成。</string>
+    <string name="ui_browser_pair_public_ready">Cloudflare 临时隧道已开启，这个链接可在任意网络打开。</string>
+    <string name="ui_browser_pair_public_starting">正在启动 Cloudflare 临时隧道…</string>
+    <string name="ui_browser_pair_public_failed">公网隧道启动失败，仍可使用局域网链接。</string>
+    <string name="ui_browser_pair_public_hint">随机 trycloudflare.com 地址会保持到远控关闭或你停止公网隧道。</string>
+    <string name="ui_browser_pair_stop">停止公网隧道</string>
 </resources>
