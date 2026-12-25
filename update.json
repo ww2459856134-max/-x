@@ -1,13 +1,13 @@
 {
-  "versionCode": 202612304,
-  "versionName": "261225_1226",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1226/touchtool-b.apk",
+  "versionCode": 202612305,
+  "versionName": "261225_1230",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1230/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1226/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1226/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1226/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1230/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1230/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1230/touchtool-b.apk"
   ],
-  "sha256": "0ac364e2a6e8d0d8257ce86e60dcd6f65e33d5fd2ea2e55e584e32eb1e553f4c",
+  "sha256": "b485bdc2d2b66c95f71d2a5dab49298d7af66ed675df9dd6778c22d9c12ef0a5",
   "size": 62688833,
-  "notes": "新增多源自动回退、2 秒连接超时切换、HTTP Range 断点续传与下载速度显示。"
+  "notes": "用于测试多源自动回退、2 秒连接超时切换、HTTP Range 断点续传。"
 }
