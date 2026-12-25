@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
@@ -63,6 +64,7 @@ object QuickTunnel {
                 }
                 localProxy = TlsProxy(uri.host, if (uri.port > 0) uri.port else 443, PROXY_PORT)
                 localProxy.start()
+                localProxy.selfTest()
                 proxy = localProxy
                 val resolvDir = File("/data/data/${appContext.packageName}/f").also { it.mkdirs() }
                 val resolv = File(resolvDir, "resolv.conf")
@@ -169,7 +171,10 @@ object QuickTunnel {
         private fun bridge(client: Socket) {
             var upstream: SSLSocket? = null
             try {
-                upstream = ssl.socketFactory.createSocket(targetHost, targetPort) as SSLSocket
+                upstream = ssl.socketFactory.createSocket() as SSLSocket
+                upstream.useClientMode = true
+                upstream.sslParameters = upstream.sslParameters.also { it.endpointIdentificationAlgorithm = null }
+                upstream.connect(InetSocketAddress(targetHost, targetPort), 10_000)
                 upstream.soTimeout = 30_000
                 upstream.startHandshake()
                 clients.add(upstream)
@@ -191,6 +196,24 @@ object QuickTunnel {
                 runCatching { client.close() }
                 clients.remove(client)
                 upstream?.let { clients.remove(it) }
+            }
+        }
+
+        fun selfTest() {
+            val probe = Socket("127.0.0.1", listenPort)
+            try {
+                probe.soTimeout = 10_000
+                probe.getOutputStream().write(
+                    "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII)
+                )
+                probe.getOutputStream().flush()
+                val reader = probe.getInputStream().bufferedReader(Charsets.UTF_8)
+                val line = reader.readLine()
+                if (line == null || !line.startsWith("HTTP/1.1 200")) {
+                    throw IllegalStateException("TLS proxy self-test failed: ${line ?: "no response"}")
+                }
+            } finally {
+                runCatching { probe.close() }
             }
         }
 
