@@ -1209,13 +1209,30 @@ private fun browserPairingUrl(address: String, invitation: Sessions.Invitation):
 @Composable
 private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, left: Long, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val url = remember(address, invitation) { browserPairingUrl(address, invitation) }
+    val tunnel by com.ybblab.ddremote.QuickTunnel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(address) {
+        if (left > 0) {
+            val host = if (address.contains(':') && !address.startsWith("[")) "[$address]" else address
+            com.ybblab.ddremote.QuickTunnel.start(context, "https://$host:${com.ybblab.ddremote.RemoteHttpServer.PORT}")
+        }
+    }
+    val publicHost = tunnel.host
+    val url = remember(address, invitation, publicHost) {
+        if (publicHost != null) "https://$publicHost/#pin=${invitation.fingerprint}&code=${invitation.code}"
+        else browserPairingUrl(address, invitation)
+    }
+    val status = when {
+        tunnel.host != null -> stringResource(R.string.ui_browser_pair_public_ready)
+        tunnel.starting -> stringResource(R.string.ui_browser_pair_public_starting)
+        tunnel.error != null -> stringResource(R.string.ui_browser_pair_public_failed)
+        else -> stringResource(R.string.ui_browser_pair_desc)
+    }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_browser_pair_title)) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.ui_browser_pair_desc), style = MaterialTheme.typography.bodySmall,
+                Text(status, style = MaterialTheme.typography.bodySmall,
                     color = Ink.secondary, textAlign = TextAlign.Center)
                 if (left > 0) {
                     Image(generateQrBitmap(url).asImageBitmap(), contentDescription = stringResource(R.string.ui_browser_pair_title),
@@ -1226,6 +1243,10 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
                 Text(if (left > 0) stringResource(R.string.ui_browser_pair_hint) else stringResource(R.string.ui_browser_pair_expired),
                     style = MaterialTheme.typography.bodySmall, color = if (left > 0) Ink.secondary else StatusWarning,
                     textAlign = TextAlign.Center)
+                if (tunnel.host != null) {
+                    Text(stringResource(R.string.ui_browser_pair_public_hint), style = MaterialTheme.typography.bodySmall,
+                        color = Ink.secondary, textAlign = TextAlign.Center)
+                }
             }
         },
         confirmButton = {
@@ -1234,7 +1255,14 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
             }, enabled = left > 0) { Text(stringResource(R.string.ui_browser_pair_copy)) }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_done)) }
+            Row {
+                if (tunnel.host != null || tunnel.starting) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        com.ybblab.ddremote.QuickTunnel.stop()
+                    }) { Text(stringResource(R.string.ui_browser_pair_stop)) }
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_done)) }
+            }
         },
     )
 }
