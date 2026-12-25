@@ -14,6 +14,7 @@
       pairExpired: '配对码已过期。请在 Android 设备上点“换一个”。', pairNoCode: 'Android 设备上没有打开的配对码。请先点“添加设备”。',
       pairKeyLabel: '安全校验码', pairKeyHint: '配对前请确认与 Android 设备屏幕显示一致，防止连接被劫持。',
       pairKeyMismatch: 'Android 设备安全校验码不匹配，已阻止配对。请确认连接的是你本人的设备。',
+      pairTimeout: '连接超时：手机端的公网隧道可能已断开或手机息屏。请在手机上重新打开“浏览器配对”，用新的链接刷新本页面后重试。',
       pinVerifiedNote: '已确认是你的 Android 设备',
       quickTitle: '本机验证', quickEnable: '开启本机验证', quickSkip: '暂不开启', quickOn: '已开启', quickOff: '已关闭',
       quickExplain: '下次连接时，用这台控制端的系统身份验证解锁。指纹和面容信息只留在本机。',
@@ -116,6 +117,7 @@
       pairExpired: 'This code has expired. Tap New code on the Android device.', pairNoCode: 'There is no open pairing code. Tap Add a device on your Android device.',
       pairKeyLabel: 'Verification code', pairKeyHint: 'Confirm this code matches your Android device before entering the pairing code.',
       pairKeyMismatch: 'Android device verification code mismatch — pairing was blocked.',
+      pairTimeout: 'Timed out: the phone may have dropped the public tunnel or gone to sleep. Reopen browser pairing on the phone and refresh this page with the new link.',
       pinVerifiedNote: 'Confirmed as your Android device',
       quickTitle: 'Device authentication', quickEnable: 'Enable device authentication', quickSkip: 'Not now', quickOn: 'On', quickOff: 'Off',
       quickExplain: 'Use system authentication on this controller next time. Your biometric data stays on this device.',
@@ -1370,6 +1372,13 @@
     return response;
   }
 
+  // 配对等一次性请求：超时后明确报错，避免隧道断掉时按钮永远停在“配对中…”。
+  function fetchWithTimeout(url, init = {}, ms = 20000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    return fetch(url, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+  }
+
   async function pair(code, via = 'code') {
     code = String(code || '').replace(/\D/g, '');
     if (!code) return;
@@ -1385,12 +1394,12 @@
         throw error;
       }
       const body = { code, via, expectedKey: serverPin, device: await describeDevice() };
-      const response = await fetch('/api/pair', {
+      const response = await fetchWithTimeout('/api/pair', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         cache: 'no-store'
-      });
+      }, 20000);
       if (!response.ok) {
         let refusal = {};
         try { refusal = await response.json(); } catch (_) {}
@@ -1410,7 +1419,8 @@
     } catch (error) {
       console.error('pairing failed', error);
       showPair();
-      $('pair-error').textContent = error.status === 429 ? words.tooManyRequests
+      $('pair-error').textContent = error.name === 'AbortError' ? words.pairTimeout
+        : error.status === 429 ? words.tooManyRequests
         : error.reason === 'wrong_code' ? words.pairWrong(error.triesLeft)
         : error.reason === 'key_mismatch' ? words.pairKeyMismatch
         : error.reason === 'used_up' ? words.pairUsedUp

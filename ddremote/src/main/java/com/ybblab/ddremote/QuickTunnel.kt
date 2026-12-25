@@ -30,88 +30,103 @@ object QuickTunnel {
     private var process: Process? = null
     private var targetUrl: String? = null
 
+    /** 重连代数：start/stop 各推进一代，旧守护线程发现自己过代就退出。 */
+    @Volatile private var generation = 0
+
     @Synchronized
     fun start(context: Context, target: String) {
         if (process?.isAlive == true && targetUrl == target) return
         stopLocked(clearState = false)
         targetUrl = target
+        generation += 1
+        val myGen = generation
         _state.value = State(starting = true)
         val appContext = context.applicationContext
         Thread({
-            try {
-                val binary = File(appContext.applicationInfo.nativeLibraryDir, "libhostc.so")
-                if (!binary.isFile) throw IllegalStateException("hostc binary is missing")
-                if (target.startsWith("https://127.0.0.1:${RemoteHttpServer.PUBLIC_PORT}")) {
-                    val currentServer = server ?: throw IllegalStateException("remote control is not running")
-                    if (!currentServer.openPublicLoopback()) throw IllegalStateException("loopback tunnel listener is unavailable")
-                }
-                val resolvDir = File("/data/data/${appContext.packageName}/f").also { it.mkdirs() }
-                val resolv = File(resolvDir, "resolv.conf")
-                resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
-                val builder = ProcessBuilder(binary.absolutePath, target)
-                builder.environment()["GODEBUG"] = "netdns=go"
-                builder.environment()["HOME"] = appContext.filesDir.absolutePath
-                builder.redirectInput(resolv)
-                builder.redirectErrorStream(true)
-                val child = builder.start()
-                synchronized(this@QuickTunnel) {
-                    process = child
-                    if (targetUrl != target) {
-                        child.destroy()
-                        return@Thread
-                    }
-                }
-                val recent = ArrayDeque<String>()
-                var lastError: String? = null
-                var sawUrl = false
-                child.inputStream.bufferedReader().useLines { lines ->
-                    for (line in lines) {
-                        Log.i("DDRemoteTunnel", line)
-                        if (line.startsWith("TOUCHTOOL_TUNNEL_ERROR=")) {
-                            lastError = line.substringAfter("=").trim()
-                            recent.addLast(lastError ?: "")
-                            while (recent.size > 8) recent.removeFirst()
-                        } else if (line.startsWith("TOUCHTOOL_TUNNEL_URL=")) {
-                            val url = line.substringAfter("=").trim()
-                            val uri = runCatching { URI(url) }.getOrNull()
-                            val host = uri?.host
-                            if (host != null && host.endsWith(".hostc.app")) {
-                                sawUrl = true
-                                RemoteHttpServer.publicHost = host
-                                _state.value = State(running = true, url = url, host = host)
-                            }
-                        } else {
-                            recent.addLast(line)
-                            while (recent.size > 8) recent.removeFirst()
-                        }
-                    }
-                }
-                val exit = child.waitFor()
-                if (!sawUrl) {
-                    val detail = lastError ?: recent.takeLast(2).joinToString(" | ").ifBlank { "exit $exit" }
-                    throw IllegalStateException("hostc tunnel did not publish an address: $detail")
-                }
-                if (!_state.value.running) {
-                    throw IllegalStateException("hostc tunnel did not publish an address")
-                }
-                synchronized(this@QuickTunnel) {
-                    if (targetUrl == target) {
+            var backoff = 5_000L
+            while (generation == myGen) {
+                var published = false
+                try {
+                    published = runAttempt(appContext, target, myGen)
+                    if (generation != myGen) return@Thread
+                    // 进程退出＝隧道掉线：清掉发布状态后走下面的退避重连
+                    synchronized(this@QuickTunnel) {
                         process = null
                         RemoteHttpServer.publicHost = null
-                        _state.value = State(error = "hostc tunnel closed (exit $exit): ${lastError ?: "no details"}")
                     }
+                } catch (error: Throwable) {
+                    Log.w("DDRemoteTunnel", "Public tunnel failed", error)
+                    if (generation != myGen) return@Thread
+                    _state.value = State(error = error.message ?: error.javaClass.simpleName)
                 }
-            } catch (error: Throwable) {
-                Log.w("DDRemoteTunnel", "Public tunnel failed", error)
-                synchronized(this@QuickTunnel) {
-                    if (targetUrl == target) {
-                        process = null
-                        RemoteHttpServer.publicHost = null
-                        _state.value = State(error = error.message ?: error.javaClass.simpleName)
-                    }
+                try {
+                    Thread.sleep(backoff)
+                } catch (_: InterruptedException) {
+                    return@Thread
                 }
+                if (generation != myGen) return@Thread
+                backoff = (backoff * 2).coerceAtMost(30_000L)
+                // 发布过地址的属于掉线重连（显示“启动中”）；从未成功的保留 error 文案供诊断
+                _state.value = if (published) State(starting = true) else _state.value.copy(starting = true)
             }
         }, "hostc-tunnel").apply { isDaemon = true }.start()
+    }
+
+    /** 起一次 hostc 进程并阻塞到它退出；返回是否成功发布过公网地址。 */
+    private fun runAttempt(appContext: Context, target: String, myGen: Int): Boolean {
+        val binary = File(appContext.applicationInfo.nativeLibraryDir, "libhostc.so")
+        if (!binary.isFile) throw IllegalStateException("hostc binary is missing")
+        if (target.startsWith("https://127.0.0.1:${RemoteHttpServer.PUBLIC_PORT}")) {
+            val currentServer = server ?: throw IllegalStateException("remote control is not running")
+            if (!currentServer.openPublicLoopback()) throw IllegalStateException("loopback tunnel listener is unavailable")
+        }
+        val resolvDir = File("/data/data/${appContext.packageName}/f").also { it.mkdirs() }
+        val resolv = File(resolvDir, "resolv.conf")
+        resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        val builder = ProcessBuilder(binary.absolutePath, target)
+        builder.environment()["GODEBUG"] = "netdns=go"
+        builder.environment()["HOME"] = appContext.filesDir.absolutePath
+        builder.redirectInput(resolv)
+        builder.redirectErrorStream(true)
+        val child = builder.start()
+        synchronized(this@QuickTunnel) {
+            if (generation != myGen) {
+                child.destroy()
+                throw InterruptedException("superseded")
+            }
+            process = child
+        }
+        var sawUrl = false
+        var lastError: String? = null
+        val recent = ArrayDeque<String>()
+        child.inputStream.bufferedReader().useLines { lines ->
+            for (line in lines) {
+                Log.i("DDRemoteTunnel", line)
+                if (line.startsWith("TOUCHTOOL_TUNNEL_ERROR=")) {
+                    lastError = line.substringAfter("=").trim()
+                    recent.addLast(lastError ?: "")
+                    while (recent.size > 8) recent.removeFirst()
+                } else if (line.startsWith("TOUCHTOOL_TUNNEL_URL=")) {
+                    val url = line.substringAfter("=").trim()
+                    val uri = runCatching { URI(url) }.getOrNull()
+                    val host = uri?.host
+                    if (host != null && host.endsWith(".hostc.app")) {
+                        sawUrl = true
+                        RemoteHttpServer.publicHost = host
+                        _state.value = State(running = true, url = url, host = host)
+                    }
+                } else {
+                    recent.addLast(line)
+                    while (recent.size > 8) recent.removeFirst()
+                }
+            }
+        }
+        child.waitFor()
+        if (!sawUrl) {
+            val detail = lastError ?: recent.takeLast(2).joinToString(" | ").ifBlank { "exit" }
+            throw IllegalStateException("hostc tunnel did not publish an address: $detail")
+        }
+        return true
     }
 
     @Synchronized
@@ -120,6 +135,7 @@ object QuickTunnel {
     }
 
     private fun stopLocked(clearState: Boolean) {
+        generation += 1
         targetUrl = null
         process?.let { runCatching { it.destroy() } }
         process = null
