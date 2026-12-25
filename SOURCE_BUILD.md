@@ -7,3 +7,13 @@
 - 需要自行准备 `local.properties`（sdk.dir、签名信息）和 release keystore，签名密钥没有上传到仓库。
 - 构建：`./gradlew :app:assembleRelease`。
 - 远程更新清单：`update.json`，默认会尝试 `main/master` 的 raw 地址以及 Releases 的 latest 清单。
+
+## hostc 公网隧道客户端
+
+- 源码：`hostc-go/main.go`，依赖 `cacert.pem`（已随源码提供）。
+- 编译（在 Linux 构建机）：
+  ```sh
+  cd hostc-go
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o libhostc.so .
+  ```
+- Android 需要把二进制里的 `/etc/resolv.conf` 改成 `//proc/self/fd/0`；App 启动客户端时会通过 stdin 提供 DNS 配置，并把二进制放到 `jniLibs/arm64-v8a/libhostc.so`。仓库不包含编译后的 `.so`。
