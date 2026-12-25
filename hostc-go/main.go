@@ -16,6 +16,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -155,6 +156,8 @@ type stream struct {
 	// 显式拒绝 Transfer-Encoding: chunked，流式 pipe 会把它编码成 chunked 导致请求挂死。
 	bodyBuf  *bytes.Buffer
 	bodyDone bool
+	// 本流已缓冲的请求体字节数（由 st.mu 保护），用于会话级总量统计。
+	buffered int64
 
 	mu sync.Mutex
 }
@@ -191,7 +194,13 @@ type session struct {
 	streamsMu sync.Mutex
 	streams   map[uint32]*stream
 	closed    chan struct{}
+	// 会话级请求体缓冲总量：公网 URL 知晓者可并发开流，
+	// 没有总量上限时每流 24MB 足以打满手机内存。
+	bodyBufBytes atomic.Int64
 }
+
+// maxTotalBodyBuffer：整个隧道同时缓冲的请求体上限。
+const maxTotalBodyBuffer = 64 << 20
 
 func (s *session) sendFrame(typ byte, id uint32, payload []byte) {
 	buf := make([]byte, 5+len(payload))
@@ -282,8 +291,18 @@ func (s *session) receive(st *stream, typ byte, payload []byte) {
 	}
 	switch typ {
 	case frameData:
+		st.mu.Lock()
 		if st.bodyBuf != nil {
+			// 与 startHTTP 的加锁读并发，写同样必须持锁（原实现存在数据竞争）。
 			st.bodyBuf.Write(payload)
+			st.buffered += int64(len(payload))
+		}
+		st.mu.Unlock()
+		if st.bodyBuf != nil {
+			if s.bodyBufBytes.Add(int64(len(payload))) > maxTotalBodyBuffer {
+				s.failStream(st, "global request-body buffer limit exceeded")
+				return
+			}
 			if len(payload) > 0 { s.sendFrame(frameWindow, st.id, uint32Payload(uint32(len(payload)))) }
 		}
 	case frameEnd:
@@ -298,6 +317,9 @@ func (s *session) receive(st *stream, typ byte, payload []byte) {
 }
 
 func (s *session) finish(st *stream) {
+	st.mu.Lock()
+	if st.buffered > 0 { s.bodyBufBytes.Add(-st.buffered); st.buffered = 0 }
+	st.mu.Unlock()
 	s.streamsMu.Lock()
 	delete(s.streams, st.id)
 	s.streamsMu.Unlock()
@@ -332,19 +354,19 @@ func (s *session) startHTTP(st *stream) {
 	var bodyBytes []byte
 	if st.open.Body {
 		// 缓冲完整请求体（上限 24MB，覆盖配对/快速指令/壁纸上传），带 Content-Length 转发。
+		// 用 cond 等待收齐，不再轮询。
 		const maxRequestBody = 24 << 20
 		deadline := time.Now().Add(30 * time.Second)
-		for {
-			st.mu.Lock()
-			done, size := st.bodyDone, st.bodyBuf.Len()
-			st.mu.Unlock()
-			if done || size > maxRequestBody || st.closed { break }
-			if time.Now().After(deadline) { s.failStream(st, "request body timeout"); return }
-			time.Sleep(20 * time.Millisecond)
-		}
 		st.mu.Lock()
+		for {
+			done, size := st.bodyDone, st.bodyBuf.Len()
+			if done || size > maxRequestBody || st.closed { break }
+			if time.Now().After(deadline) { st.mu.Unlock(); s.failStream(st, "request body timeout"); return }
+			st.cond.Wait()
+		}
 		bodyBytes = append([]byte(nil), st.bodyBuf.Bytes()...)
 		st.bodyBuf.Reset()
+		if st.buffered > 0 { s.bodyBufBytes.Add(-st.buffered); st.buffered = 0 }
 		st.mu.Unlock()
 		if len(bodyBytes) > maxRequestBody { s.failStream(st, "request body too large"); return }
 		body = bytes.NewReader(bodyBytes)
@@ -497,7 +519,10 @@ func connect(info *tunnelInfo, target string) (*session, int, error) {
 	conn, resp, err := dialer.Dial(info.ConnectURL, header)
 	if err != nil {
 		code := 0
-		if resp != nil { code = resp.StatusCode }
+		if resp != nil {
+			code = resp.StatusCode
+			resp.Body.Close() // 重连循环长期运行，不关会累积 fd
+		}
 		return nil, code, err
 	}
 	s := &session{ws: conn, target: targetURL, publicURL: info.URL, streams: map[uint32]*stream{}, closed: make(chan struct{})}
