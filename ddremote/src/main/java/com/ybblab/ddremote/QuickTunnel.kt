@@ -92,7 +92,7 @@ object QuickTunnel {
                 }
                 if (!sawUrl) {
                     throw IllegalStateException("cloudflared did not publish a trycloudflare.com URL: " +
-                        recent.joinToString(" | "))
+                        recent.takeLast(3).joinToString(" | "))
                 }
             } catch (error: Throwable) {
                 Log.w("DDRemoteTunnel", "Quick tunnel failed", error)
