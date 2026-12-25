@@ -23,6 +23,10 @@ import androidx.core.content.FileProvider;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import com.ybblab.ddremote.RemoteApp;
+import com.ybblab.ddremote.access.ShizukuShell;
+import com.ybblab.ddremote.access.ShizukuState;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -569,16 +573,90 @@ public final class AppUpdater {
             return;
         }
         boolean silent = SuperUser.getInstance().isValid();
-        String mode = silent ? "将尝试通过 Shizuku/Root 静默安装，失败时改用系统安装器。" : "将打开系统安装界面，请确认安装。";
-        new MaterialAlertDialogBuilder(activity)
+        ShizukuShell shizuku = getShizukuShell(activity);
+        ShizukuState shizukuState = shizuku == null ? null : shizuku.refresh();
+        boolean shizukuReady = shizukuState != null && shizukuState.getReady();
+        String notes = release.notes.isEmpty() ? "" : release.notes + "\n\n";
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity)
                 .setTitle("安装 " + release.versionName)
-                .setMessage((release.notes.isEmpty() ? "" : release.notes + "\n\n") + mode)
-                .setPositiveButton("安装", (dialog, which) -> {
-                    if (silent) installSilent(activity, release, file);
-                    else installSystem(activity, file);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                .setNegativeButton("取消", null);
+        if (shizukuReady) {
+            builder.setMessage(notes + "可通过 Shizuku 静默安装（推荐），也可以打开系统安装器。");
+            builder.setPositiveButton("Shizuku 安装", (dialog, which) -> installViaShizuku(activity, release, file, shizuku));
+            builder.setNeutralButton("系统安装", (dialog, which) -> installSystem(activity, file));
+        } else if (silent) {
+            builder.setMessage(notes + "可通过超级用户（Shizuku/Root）静默安装，失败时自动回退系统安装器。");
+            builder.setPositiveButton("静默安装", (dialog, which) -> installSilent(activity, release, file));
+            builder.setNeutralButton("系统安装", (dialog, which) -> installSystem(activity, file));
+        } else {
+            String hint = shizukuState != null && shizukuState.getInstalled()
+                    ? "\n\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。"
+                    : "";
+            builder.setMessage(notes + "将打开系统安装界面，请确认安装。" + hint);
+            builder.setPositiveButton("系统安装", (dialog, which) -> installSystem(activity, file));
+        }
+        builder.show();
+    }
+
+    private static ShizukuShell getShizukuShell(Activity activity) {
+        try {
+            Context app = activity.getApplicationContext();
+            if (app instanceof RemoteApp) {
+                com.ybblab.ddremote.access.Access access = ((RemoteApp) app).getAccess();
+                if (access != null) return access.getShizuku();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            return new ShizukuShell(activity.getApplicationContext());
+        } catch (Throwable error) {
+            AppLog.e(error);
+            return null;
+        }
+    }
+
+    private static void installViaShizuku(Activity activity, Release release, File file, ShizukuShell shell) {
+        if (shell == null) {
+            installSystem(activity, file);
+            return;
+        }
+        long before = installVersion(activity);
+        new Thread(() -> {
+            boolean ok = false;
+            String output = "";
+            try {
+                ShizukuState state = shell.refresh();
+                if (!state.getReady()) {
+                    output = "Shizuku 未授权或不可用";
+                } else {
+                    String path = file.getAbsolutePath().replace("'", "'\\''");
+                    String cmd = "cp '" + path + "' /data/local/tmp/touchtool-update.apk && pm install -r /data/local/tmp/touchtool-update.apk";
+                    diag(activity, "shizuku install start before=" + before + " cmd=" + cmd);
+                    output = shell.shell(cmd, 120000L);
+                    diag(activity, "shizuku install result=" + output);
+                    Thread.sleep(1200L);
+                    long after = installVersion(activity);
+                    diag(activity, "shizuku install version before=" + before + " after=" + after);
+                    ok = after > before && !output.startsWith("[SHIZUKU_");
+                }
+            } catch (Throwable error) {
+                AppLog.e(error);
+                output = error.toString();
+                diag(activity, "shizuku install exception: " + error);
+            }
+            final boolean installed = ok;
+            final String message = output;
+            activity.runOnUiThread(() -> {
+                if (installed) {
+                    Toast.makeText(activity, "Shizuku 安装成功，正在重启应用", Toast.LENGTH_LONG).show();
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 1500L);
+                } else {
+                    Toast.makeText(activity, "Shizuku 安装未生效，改用系统安装器", Toast.LENGTH_LONG).show();
+                    diag(activity, "shizuku install failed, fallback system: " + message);
+                    installSystem(activity, file);
+                }
+            });
+        }, "app-update-shizuku").start();
     }
 
     private static boolean sameSignature(Context context, File apk) {
