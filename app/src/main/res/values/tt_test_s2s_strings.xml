@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tt_test_s2s_service_name">随选朗读</string>
+    <string name="tt_test_s2s_service_summary">朗读所选文字</string>
+    <string name="tt_test_s2s_service_description">"开启“随选朗读”功能后，只需点按或点击屏幕上的特定内容，系统就会为您大声朗读。\n\n启动“随选朗读”功能。接下来，您可以：\n\n• 点按或点击特定内容，例如文字或图片\n• 在屏幕上拖动以选择多项内容\n• 点按或点击“播放”按钮，让系统读出屏幕上的所有内容\n• 选择相机取景框内显示的文字"</string>
+</resources>
