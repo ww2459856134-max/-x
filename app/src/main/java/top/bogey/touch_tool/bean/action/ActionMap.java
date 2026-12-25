@@ -36,14 +36,12 @@ public class ActionMap {
 
             case LOGIC -> list.addAll(Arrays.asList(
                     ActionType.IF_LOGIC,
-                    ActionType.ELSE_IF_LOGIC,
                     ActionType.WAIT_IF_LOGIC,
                     ActionType.FOR_LOGIC,
                     ActionType.WHILE_LOGIC,
                     ActionType.RANDOM_LOGIC,
                     ActionType.SEQUENCE_LOGIC,
                     ActionType.PARALLEL_LOGIC,
-                    ActionType.TRY_CATCH_LOGIC,
                     ActionType.SWITCH_LOGIC,
                     ActionType.CHOICE_LOGIC,
                     ActionType.BRANCH_REDIRECT
@@ -76,15 +74,12 @@ public class ActionMap {
                     ActionType.NODE_TOUCH,
                     ActionType.TOUCH_IMAGE,
                     ActionType.TOUCH_IMAGE1,
-                    ActionType.IMAGE_DIAGNOSIS,
-                    ActionType.DRAG_IMAGE,
                     ActionType.TOUCH_COLOR
             ));
 
             case APP -> list.addAll(Arrays.asList(
                     ActionType.OPEN_APP,
                     ActionType.OPEN_URI_SCHEME,
-                    ActionType.WECHAT_MINI_PROGRAM,
                     ActionType.CLOSE_APP,
                     ActionType.RESTART_APP,
                     ActionType.OPEN_SHORTCUT,
@@ -239,7 +234,6 @@ public class ActionMap {
                     ActionType.IS_IMAGE_EXIST,
                     ActionType.TOUCH_IMAGE,
                     ActionType.TOUCH_IMAGE1,
-                    ActionType.DRAG_IMAGE,
                     ActionType.CREATE_QRCODE,
                     ActionType.PARSE_QRCODE,
                     ActionType.YOLO_DETECT,
@@ -319,12 +313,6 @@ public class ActionMap {
                     ActionType.VD_GET_ALL
             ));
 
-            case CONTROLLER -> list.addAll(Arrays.asList(
-                    ActionType.JOYSTICK_CONTROL,
-                    ActionType.JOYSTICK_HOLD,
-                    ActionType.JOYSTICK_RELEASE
-            ));
-
             case API -> list.addAll(Arrays.asList(
                     ActionType.HTTP_REQUEST,
                     ActionType.JSON_GET_VALUE,
@@ -377,7 +365,7 @@ public class ActionMap {
     }
 
     public enum ActionGroupType {
-        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, CONTROLLER, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
+        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
 
         public String getName() {
             String[] strings = MainApplication.getInstance().getResources().getStringArray(R.array.action_group);
