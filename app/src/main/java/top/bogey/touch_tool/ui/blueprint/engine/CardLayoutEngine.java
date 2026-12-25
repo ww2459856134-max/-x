@@ -474,7 +474,7 @@ public final class CardLayoutEngine {
         CardLayoutEngine cardLayoutEngine = this;
         Action action = node.action;
         float f8 = gridSize * 0.55f;
-        float f9 = gridSize * 3.0f;
+        float f9 = gridSize * 2.7f;
         float f10 = gridSize * 1.5f;
         float f11 = gridSize * 2.0f;
         float f12 = gridSize * 1.33f;
