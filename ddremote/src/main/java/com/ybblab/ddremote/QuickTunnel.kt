@@ -69,10 +69,13 @@ object QuickTunnel {
                 }
                 val reader = child.inputStream.bufferedReader()
                 var sawUrl = false
+                val recent = ArrayDeque<String>()
                 reader.useLines { lines ->
                     for (line in lines) {
                         Log.i("DDRemoteTunnel", line)
                         if (!sawUrl) {
+                            recent.addLast(line)
+                            while (recent.size > 8) recent.removeFirst()
                             val match = urlPattern.matcher(line)
                             if (match.find()) {
                                 val url = match.group()
@@ -88,7 +91,8 @@ object QuickTunnel {
                     }
                 }
                 if (!sawUrl) {
-                    throw IllegalStateException("cloudflared did not publish a trycloudflare.com URL")
+                    throw IllegalStateException("cloudflared did not publish a trycloudflare.com URL: " +
+                        recent.joinToString(" | "))
                 }
             } catch (error: Throwable) {
                 Log.w("DDRemoteTunnel", "Quick tunnel failed", error)
