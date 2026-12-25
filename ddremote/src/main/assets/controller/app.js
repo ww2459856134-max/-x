@@ -4712,8 +4712,16 @@
         : browserPairing.code;
     }
   };
-  if (!framed) begin();
-  else {
+  if (!framed) {
+    begin();
+    // A browser link from the phone's pairing page already carries the one-time code and certificate pin.
+    // Pair automatically so the other device only has to open the link; without them it still asks for a code.
+    if (browserPairing && browserPairing.code) {
+      setTimeout(() => {
+        if (!token) pair(browserPairing.code);
+      }, 250);
+    }
+  } else {
     // Wait for the app's page to hand over this phone's token; without one, ask for a pairing code.
     let begun = false;
     const go = () => { if (!begun) { begun = true; begin(); } };
