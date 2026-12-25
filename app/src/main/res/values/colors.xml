@@ -20,13 +20,6 @@
     <color name="SelectedPinAdd">#222222</color>
 
     <color name="launcherBackgroundColor">#FFFAFAFA</color>
-
-    <!-- 日志时间线视图（_66d）：动作分类配色 -->
-    <color name="timeline_app">#FF4A6FB5</color>
-    <color name="timeline_detect">#FF3E8F7C</color>
-    <color name="timeline_touch">#FFB58A3E</color>
-    <color name="timeline_flow">#FF8D8B94</color>
-    <color name="timeline_fail">#FFB0403A</color>
     <color name="HalfAlpha">#66000000</color>
     <color name="HalfAlphaRed">#66110000</color>
     <color name="HalfAlphaGreen">#66001100</color>

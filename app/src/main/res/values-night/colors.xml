@@ -2,13 +2,6 @@
 <resources>
     <color name="AppPinColor">#CCCCCC</color>
 
-    <!-- 日志时间线视图（_66d）：深色模式配色 -->
-    <color name="timeline_app">#FF8AB0F0</color>
-    <color name="timeline_detect">#FF7FC7B2</color>
-    <color name="timeline_touch">#FFD9B678</color>
-    <color name="timeline_flow">#FF7A7580</color>
-    <color name="timeline_fail">#FFE08A84</color>
-
     <!-- 桌面小组件深色配色 -->
     <color name="widget_bg_color">#FF2C2C2E</color>
     <color name="widget_stroke_color">#14FFFFFF</color>

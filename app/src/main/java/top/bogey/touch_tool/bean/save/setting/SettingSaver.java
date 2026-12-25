@@ -109,11 +109,6 @@ public class SettingSaver {
     /// 等待重试场景识别段 ~0ms。只有完整执行完的轮次才写缓存（限流/中断/0分异常命中不写），
     /// learnKey/相似度/策略/帧尺寸变化即失效，连续复用≤100次且≤10s。关掉用于 A/B 对比缓存贡献
     public final static SettingSave<Boolean> IMAGE_RETRY_CACHE = new SettingSave<>("IMAGE_RETRY_CACHE", true);
-    /// 跟踪代替识别（默认开）：识图卡记住上次命中位置，本轮先只在「上次命中区 2 倍扩展」的
-    /// 小 ROI 里匹配（毫秒级），未命中再升级全图扫。UI 元素位置相对固定的任务单卡可从
-    /// 10~70ms 降到 <5ms；元素会大幅移动的场景首轮全图、次轮即跟踪上。
-    /// 关闭用于 A/B 对比跟踪贡献（改 prefs IMAGE_TRACK_LAST_HIT=false）
-    public final static SettingSave<Boolean> IMAGE_TRACK_LAST_HIT = new SettingSave<>("IMAGE_TRACK_LAST_HIT", true);
     /// 热度快扫子开关（默认开）：只关「命中位置热度 ROI 先扫」这一段，负样本学习保留——
     /// A/B 分清学习器贡献结构：热度快扫省的时间 vs 负样本防误点（学习器主开关全关）
     public final static SettingSave<Boolean> IMAGE_LEARNER_HOTROI = new SettingSave<>("IMAGE_LEARNER_HOTROI", true);

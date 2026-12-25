@@ -428,8 +428,6 @@ public class TaskRunnable implements Runnable {
                     }
                     LogInfo info = logStack.pop();
                     info.syncLog(logInfo.getLogObject());
-                    // 动作结束时补记结束时间（_66e），时间线视图用真实起止画色块
-                    info.setEndTime(System.currentTimeMillis());
                     addLogLocked(info);
                 }
                 case 0 -> addLogLocked(logInfo);
@@ -473,25 +471,9 @@ public class TaskRunnable implements Runnable {
         cacheLogList.add(logInfo);
     }
 
-    /** 计算型动作日志（_66l）：起止时间由调用方以局部变量传入（纳秒时钟），不再走共享成员——
-     *  旧实现 markCalcDebugStart 存在共享状态里，异常/嵌套取值时残留会污染下一条日志的起点，
-     *  导致时间线父子动作衔接错位（开始时间相同甚至倒退）、耗时被夸大 */
-    public void addDebugLog(Action action, int stackOption, long calcStartMillis, long calcStartNanos) {
-        if (action instanceof InnerStartAction) return;
-        if (!debug) return;
-        LogInfo logInfo = new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0));
-        logInfo.setTime(calcStartMillis);
-        logInfo.setStartNanos(calcStartNanos);
-        logInfo.setEndTime(System.currentTimeMillis());
-        addLog(logInfo, stackOption);
-    }
-
     public void addDebugLog(Action action, int stackOption) {
         if (action instanceof InnerStartAction) return;
-        if (debug) {
-            LogInfo logInfo = new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0));
-            addLog(logInfo, stackOption);
-        }
+        if (debug) addLog(new LogInfo(new ActionLog(progress + 1, getTask(), action, stackOption != 0)), stackOption);
     }
 
     /** 返回快照：调用方（并行分支汇总）会遍历，直接给内部 list 会触发并发修改异常 */

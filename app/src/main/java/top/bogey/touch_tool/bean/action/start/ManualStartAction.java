@@ -6,7 +6,6 @@ import android.util.Size;
 import com.google.gson.JsonObject;
 
 import java.util.Collections;
-import java.util.List;
 
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
@@ -80,13 +79,6 @@ public class ManualStartAction extends StartAction {
 
     public boolean isSingleShow() {
         return showTypePin.getValue(PinSingleSelect.class).getIndex() == 1;
-    }
-
-    /** 悬浮窗诊断（_65l）：返回「应用或界面」pin 当前配置的包名列表，供过滤日志输出 */
-    public List<String> getConfiguredAppPackages() {
-        PinApplications apps = appsPin.getValue(PinApplications.class);
-        if (apps == null) return Collections.emptyList();
-        return apps.getPackageNames();
     }
 
     public boolean isExpand() {

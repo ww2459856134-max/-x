@@ -81,11 +81,6 @@ public class LogFloatViewAdapter extends TreeAdapter {
         return getLogs(treeNodes);
     }
 
-    /** 返回根节点列表，供时间线视图按树结构（带层级）遍历（_66g） */
-    public List<TreeNode> getRootNodes() {
-        return treeNodes;
-    }
-
     private List<LogInfo> getLogs(List<TreeNode> treeNodes) {
         List<LogInfo> logs = new ArrayList<>();
         for (TreeNode treeNode : treeNodes) {

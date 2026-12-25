@@ -8,7 +8,6 @@ import com.google.gson.JsonObject;
 
 import java.util.List;
 
-import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
@@ -67,8 +66,6 @@ public class FindColorsAction extends FindExecuteAction {
             int minArea = template.getValue().getMinArea();
             int maxArea = template.getValue().getMaxArea();
             for (Rect rect : rectList) {
-                // 图片目标标记（_65r）
-                MarkTargetFloatView.showTargetArea(rect);
                 int size = rect.width() * rect.height();
                 if (size >= minArea && size <= maxArea) {
                     list.add(new PinArea(rect));

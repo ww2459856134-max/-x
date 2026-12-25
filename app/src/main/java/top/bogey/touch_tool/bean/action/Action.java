@@ -413,9 +413,6 @@ public abstract class Action extends Identity implements PinListener {
             // 先打运行中标记（角标实时蓝点），算完记成功/失败+耗时（叶子语义 own=总耗时）
             String taskId = runnable.getStartTask().getId();
             long calcStartTime = System.currentTimeMillis();
-            // 计算型动作日志（_66l）：起止时间用局部变量记录，算完直接传给日志系统，
-            // 不再经由 TaskRunnable 的共享成员传递（异常/嵌套时会残留污染下一条日志）
-            long calcStartNanos = android.os.SystemClock.elapsedRealtimeNanos();
             RunResultSaver.getInstance().markRunning(this, taskId);
             try {
                 calculate(runnable, pin);
@@ -431,7 +428,7 @@ public abstract class Action extends Identity implements PinListener {
                         System.currentTimeMillis() - calcStartTime);
                 throw e;
             }
-            runnable.addDebugLog(this, 0, calcStartTime, calcStartNanos);
+            runnable.addDebugLog(this, 0);
             runnable.addCalculateProgress(this);
             pin.recordRunValue(pin.getValue());
             return returnValue(pin.getValue());

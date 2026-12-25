@@ -16,6 +16,10 @@
         android:title="@string/task_run_badge" />
 
     <item
+        android:id="@+id/taskRunStats"
+        android:title="@string/task_run_stats" />
+
+    <item
         android:id="@+id/taskCapture"
         android:title="@string/task_capture" />
 

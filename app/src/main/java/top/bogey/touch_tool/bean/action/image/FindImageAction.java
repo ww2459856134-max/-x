@@ -9,7 +9,6 @@ import com.google.gson.JsonObject;
 
 import java.util.List;
 
-import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
@@ -104,12 +103,11 @@ public class FindImageAction extends FindExecuteAction implements TestRunAble {
             }
         }
 
-        // 动态 ROI：上次命中附近（IMAGE_TRACK_LAST_HIT 开关，默认开；关闭用于 A/B 对比跟踪贡献）。
+        // 动态 ROI：上次命中附近。
         // 合并策略（图片动作性能建议 #2）：热度区与上次命中区高度重叠，
         // 热度区已尝试未命中时不再重复试上次命中区——避免"两次小 ROI 扑空 + 一次全图"
         // 比直接全图更慢的最坏情况。
-        if (top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_TRACK_LAST_HIT.get()
-                && !lastMatchArea.isEmpty() && bitmap != null && hotRoiTried == null) {
+        if (!lastMatchArea.isEmpty() && bitmap != null && hotRoiTried == null) {
             Rect roi = DisplayUtil.expandRoi(lastMatchArea, 2f, bitmap.getWidth(), bitmap.getHeight());
             MatchResult quick = DisplayUtil.matchTemplateResult(bitmap, template.getImage(), roi, similarity.intValue(), scale.getIndex(), canny.getValue());
             if (quick != null) {
@@ -133,8 +131,6 @@ public class FindImageAction extends FindExecuteAction implements TestRunAble {
 
     private void applyResult(MatchResult matchResult, String learnKey, top.bogey.touch_tool.utils.RecognitionLearner learner, Bitmap frame) {
         lastMatchArea.set(matchResult.area);
-        // 图片目标标记（_65r）：识图命中后框出目标区域
-        MarkTargetFloatView.showTargetArea(matchResult.area);
         if (learnKey != null && frame != null) {
             learner.recordHit(learnKey, matchResult, frame.getWidth(), frame.getHeight());
             learner.recordScore(learnKey, matchResult.value * 100);

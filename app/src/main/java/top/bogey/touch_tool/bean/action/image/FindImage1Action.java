@@ -6,7 +6,6 @@ import android.graphics.Rect;
 
 import com.google.gson.JsonObject;
 
-import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.ActionType;
@@ -274,8 +273,6 @@ public class FindImage1Action extends FindExecuteAction {
 
     private void applyResult(MatchResult matchResult, String learnKey, RecognitionLearner learner, Bitmap frame) {
         lastMatchArea.set(matchResult.area);
-        // 图片目标标记（_65r）
-        MarkTargetFloatView.showTargetArea(matchResult.area);
         // 相似度 0 的"命中"是异常结果（常见于匹配引擎失败时返回的全屏占位区域），
         // 只写结果针脚让分支走未达逻辑，不进学习器——否则 0 分污染阈值统计、全屏格子污染热度图
         if (learnKey != null && frame != null && matchResult.value > 0) {

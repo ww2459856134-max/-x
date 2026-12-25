@@ -36,7 +36,7 @@
             android:orientation="vertical"
             android:paddingHorizontal="?attr/defaultPadding">
 
-            <LinearLayout
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="?attr/iconButtonSize"
                 android:orientation="horizontal">
@@ -48,39 +48,35 @@
                     app:icon="@drawable/icon_upload" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/copyAllButton"
-                    style="?attr/iconButton"
-                    app:icon="@drawable/icon_content_copy" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/timelineButton"
-                    style="?attr/iconButton"
-                    app:icon="@drawable/icon_line_curve" />
-
-                <com.google.android.material.button.MaterialButton
                     android:id="@+id/title"
                     style="?attr/iconButtonOutlined"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical"
-                    android:layout_marginHorizontal="6dp"
-                    android:layout_weight="1"
+                    android:layout_gravity="center"
+                    android:layout_marginHorizontal="72dp"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/clearButton"
-                    style="?attr/iconButton"
-                    app:icon="@drawable/icon_delete" />
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/closeButton"
-                    style="?attr/iconButton"
-                    app:icon="@drawable/icon_close" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/clearButton"
+                        style="?attr/iconButton"
+                        app:icon="@drawable/icon_delete" />
 
-            </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/closeButton"
+                        style="?attr/iconButton"
+                        app:icon="@drawable/icon_close" />
+
+                </LinearLayout>
+
+            </FrameLayout>
 
             <com.google.android.material.card.MaterialCardView
                 style="?attr/materialCardViewFilledStyle"
@@ -90,70 +86,13 @@
                 app:cardBackgroundColor="?attr/colorSurface"
                 app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Large">
 
-                <FrameLayout
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerView"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent">
-
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/recyclerView"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:layout_margin="?attr/defaultPadding"
-                        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-                        tools:listitem="@layout/float_log_normal_item" />
-
-                    <ScrollView
-                        android:id="@+id/timelineScroll"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:layout_margin="?attr/defaultPadding"
-                        android:visibility="gone">
-
-                        <top.bogey.touch_tool.ui.tool.log.LogTimelineView
-                            android:id="@+id/timelineView"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content" />
-
-                    </ScrollView>
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/timelineDetail"
-                        style="?attr/materialCardViewFilledStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="bottom"
-                        android:layout_margin="?attr/defaultPadding"
-                        android:visibility="gone"
-                        app:cardBackgroundColor="?attr/colorSurfaceContainerHighest"
-                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Medium">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-
-                            <com.google.android.material.textview.MaterialTextView
-                                android:id="@+id/timelineDetailTitle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
-
-                            <com.google.android.material.textview.MaterialTextView
-                                android:id="@+id/timelineDetailText"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:alpha="0.8"
-                                android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-
-                        </LinearLayout>
-
-                    </com.google.android.material.card.MaterialCardView>
-
-                </FrameLayout>
+                    android:layout_height="match_parent"
+                    android:layout_margin="?attr/defaultPadding"
+                    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+                    tools:listitem="@layout/float_log_normal_item" />
 
             </com.google.android.material.card.MaterialCardView>
 

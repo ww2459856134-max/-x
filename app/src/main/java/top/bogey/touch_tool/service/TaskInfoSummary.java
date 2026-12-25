@@ -41,9 +41,6 @@ import top.bogey.touch_tool.bean.action.start.ScreenStartAction;
 import top.bogey.touch_tool.bean.action.start.StartAction;
 import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
-import top.bogey.touch_tool.bean.other.log.LogInfo;
-import top.bogey.touch_tool.bean.other.log.NormalLog;
-import top.bogey.touch_tool.bean.save.log.LogSaver;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.save.task.TaskSaver;
 import top.bogey.touch_tool.bean.task.Task;
@@ -370,9 +367,7 @@ public class TaskInfoSummary {
             for (Task task : TaskSaver.getInstance().getOrderTasks(ManualStartAction.class)) {
                 for (Action action : task.getActions(ManualStartAction.class)) {
                     ManualStartAction startAction = (ManualStartAction) action;
-                    boolean enable = startAction.isEnable();
-                    boolean ready = startAction.ready();
-                    if (enable && ready) {
+                    if (startAction.isEnable() && startAction.ready()) {
                         if (startAction.isSingleShow()) {
                             singleShowList.add(new ManualExecuteInfo(task, startAction));
                         } else {

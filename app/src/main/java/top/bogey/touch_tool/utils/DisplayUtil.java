@@ -604,11 +604,6 @@ public class DisplayUtil {
     // 匹配结果，一次像素匹配都不做。指纹取 1/16 缩略图哈希（约 1~3ms），远低于一次完整匹配；
     // 画面变化指纹变 → 自动失效重算，无陈旧风险。只缓存成功命中结果。
     private static final Object frameLock = new Object();
-    // P0 升级（261222）：单目标路径从「全帧单槽指纹」升级为「每 key 的 ROI 级指纹」——
-    // 每个 模板+参数+ROI 组合各自记录自己搜索区域的缩略图，ROI 内像素没变就直接复用
-    // 上轮结论（含负缓存 null），屏幕其他区域的变动不再击穿缓存。
-    // 多目标 matchAll 仍用全帧 lastThumb（其搜索域就是全帧，语义一致）。
-    private static final HashMap<String, int[]> roiThumbs = new HashMap<>();
     private static int[] lastThumb = null;
     private static final HashMap<String, MatchResult> frameResults = new HashMap<>();
     // 同一帧内多尺度/多次调用复用同一份缩略图（截屏 bitmap 每帧新对象，按对象身份缓存）
@@ -635,25 +630,6 @@ public class DisplayUtil {
                 if (thumbCache.size() >= 16) thumbCache.clear();
                 thumbCache.put(b, px);
             }
-            return px;
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    // ROI 级指纹：只对本次搜索区域（area）采样缩略图，与 frameThumb 同样的 1/16 下采样 +
-    // 16 级量化。area 为空的全图扫描退化为全帧指纹。失败返回 null（视为指纹不可用，跳过缓存）。
-    private static int[] roiThumb(Bitmap b, Rect area) {
-        if (b == null) return null;
-        if (area == null || area.isEmpty()) return frameThumb(b);
-        try {
-            int w = Math.max(1, area.width() / 16);
-            int h = Math.max(1, area.height() / 16);
-            Bitmap s = Bitmap.createScaledBitmap(Bitmap.createBitmap(b, area.left, area.top, area.width(), area.height()), w, h, false);
-            int[] px = new int[w * h];
-            s.getPixels(px, 0, w, 0, 0, w, h);
-            s.recycle();
-            for (int i = 0; i < px.length; i++) px[i] &= 0x00F0F0F0;
             return px;
         } catch (Throwable t) {
             return null;
@@ -813,32 +789,26 @@ public class DisplayUtil {
 
         if (area == null) area = new Rect();
 
-        // 帧复用（P0：ROI 级指纹）：该 key 的搜索区域像素没变 → 直接复用上次结论（含负缓存）
-        int[] thumb = roiThumb(bitmap, area);
+        // 帧复用：画面没变且上次该模板命中过 → 直接复用结果
+        int[] thumb = frameThumb(bitmap);
         String key = (thumb != null) ? frameKey(template, speed, canny, gray, automask, area) : null;
-        boolean roiFresh = false;
+        boolean frameFresh = false;
         synchronized (frameLock) {
-            if (thumb != null) {
-                int[] prev = roiThumbs.get(key);
-                if (prev != null && Arrays.equals(prev, thumb)) {
-                    roiFresh = true;
-                    if (frameResults.containsKey(key)) {
-                        MatchResult cached = frameResults.get(key);
-                        if (cached == null) return null; // 上次该 ROI 下未命中 → 本帧直接跳过
-                        // 识别路径诊断：本次命中没做像素计算，是帧缓存回放
-                        markMatchDetail("帧缓存复用");
-                        MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
-                        r.area.offset(area.left, area.top);
-                        return r;
-                    }
-                } else {
-                    // 容量驱逐：指纹表与结果表成对清理，防止 key 无限增长
-                    if (roiThumbs.size() >= 64) {
-                        roiThumbs.clear();
-                        frameResults.clear();
-                    }
-                    roiThumbs.put(key, thumb);
+            if (thumb != null && Arrays.equals(thumb, lastThumb)) {
+                frameFresh = true;
+                if (frameResults.containsKey(key)) {
+                    MatchResult cached = frameResults.get(key);
+                    if (cached == null) return null; // 上次该 ROI 下未命中 → 本帧直接跳过
+                    // 识别路径诊断：本次命中没做像素计算，是帧缓存回放
+                    markMatchDetail("帧缓存复用");
+                    MatchResult r = new MatchResult(cached.value, cached.area.left, cached.area.top, cached.area.width(), cached.area.height());
+                    r.area.offset(area.left, area.top);
+                    return r;
                 }
+            } else {
+                lastThumb = thumb;
+                frameResults.clear();
+                frameAllResults.clear();
             }
         }
 
@@ -870,12 +840,12 @@ public class DisplayUtil {
                     matchResult.area.offset(area.left, area.top);
                     noteRejected(matchResult);
                 }
-                cacheFrameMiss(roiFresh, key, matchResult == null);
+                cacheFrameMiss(frameFresh, key, matchResult == null);
                 return null;
             }
             // 帧复用：缓存本次命中（存未偏移的局部坐标）
             synchronized (frameLock) {
-                if (roiFresh && key != null) {
+                if (frameFresh && key != null) {
                     frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
                 }
             }
@@ -904,12 +874,12 @@ public class DisplayUtil {
                 matchResult.area.offset(area.left, area.top); // 局部坐标转回全帧坐标再记录落选候选
                 noteRejected(matchResult);
             }
-            cacheFrameMiss(roiFresh, key, matchResult == null);
+            cacheFrameMiss(frameFresh, key, matchResult == null);
             return null;
         }
         // 帧复用：缓存本次命中（存未偏移的局部坐标）
         synchronized (frameLock) {
-            if (roiFresh && key != null) {
+            if (frameFresh && key != null) {
                 frameResults.put(key, new MatchResult(matchResult.value, matchResult.area.left, matchResult.area.top, matchResult.area.width(), matchResult.area.height()));
             }
         }
@@ -1003,9 +973,8 @@ public class DisplayUtil {
                     }
                 } else {
                     lastThumb = thumb;
+                    frameResults.clear();
                     frameAllResults.clear();
-                    // frameResults 不再随全帧清空：单目标路径已升级为每 key ROI 级指纹，
-                    // 自带失效判定，其他区域变动不该击穿它
                 }
             }
         }
