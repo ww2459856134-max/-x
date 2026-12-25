@@ -112,7 +112,6 @@
     <string name="if_action_desc">条件满足时执行，支持多条件组合</string>
     <string name="if_action_else">未达成</string>
     <string name="if_action_condition_mode">组合</string>
-    <string name="pin_add_condition">加条件</string>
 
     <string name="pin_add_if">加分支</string>
 
