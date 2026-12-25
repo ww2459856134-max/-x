@@ -73,7 +73,7 @@ configure<ApplicationExtension> {
         //   设备上"覆盖安装"会因版本未升而被拒；乘 10 后每天留 10 个号的余量。
         //   注意：*10 后到 2099 年仍在上限 2100000000 之内。
         versionCode = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")).toInt() * 10 +
-                ((localProps.getProperty("tt.buildNo") ?: "0").toIntOrNull()?.coerceIn(0, 99) ?: 0)
+                ((localProps.getProperty("tt.buildNo") ?: "0").toIntOrNull()?.coerceIn(0, 999) ?: 0)
         versionName = now + (if (singleTask) "-task" else if (coexistSuffix.isNotEmpty()) "-coexist" else "")
 
         @Suppress("UnstableApiUsage")

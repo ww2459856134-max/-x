@@ -37,8 +37,46 @@ const (
 	frameWindow = 7
 )
 
+// Android 上 Go 的纯解析器拿不到系统 DNS 配置，会兜底去问 [::1]:53 被拒；
+// 系统解析失败时改走公共 DNS 兜底（阿里/腾讯/谷歌），解析出 A 记录后按 IP 直连。
+var fallbackDNS = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+
+func lookupIP4(ctx context.Context, host string) (string, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil { return v4.String(), nil }
+		return "", fmt.Errorf("%s 无 IPv4 地址", host)
+	}
+	if addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host); err == nil {
+		for _, a := range addrs {
+			if v4 := a.IP.To4(); v4 != nil { return v4.String(), nil }
+		}
+	}
+	var lastErr error
+	for _, server := range fallbackDNS {
+		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", server+":53")
+		}}
+		addrs, err := r.LookupIPAddr(ctx, host)
+		if err == nil {
+			for _, a := range addrs {
+				if v4 := a.IP.To4(); v4 != nil { return v4.String(), nil }
+			}
+			lastErr = fmt.Errorf("%s 无 A 记录", host)
+		} else {
+			lastErr = err
+		}
+	}
+	return "", lastErr
+}
+
 func dial4(ctx context.Context, network, addr string) (net.Conn, error) {
-	return (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", addr)
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", addr)
+	}
+	ip, err := lookupIP4(ctx, host)
+	if err != nil { return nil, err }
+	return (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", net.JoinHostPort(ip, port))
 }
 
 func roots() *x509.CertPool {
