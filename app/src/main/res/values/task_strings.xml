@@ -111,19 +111,19 @@
     <string name="if_action">如果…就…</string>
     <string name="if_action_desc">条件满足时执行，支持多条件组合</string>
     <string name="if_action_else">未达成</string>
-    <string name="if_action_condition_mode">条件组合</string>
-    <string name="pin_add_condition">添加条件</string>
+    <string name="if_action_condition_mode">组合</string>
+    <string name="pin_add_condition">加条件</string>
 
-    <string name="pin_add_if">添加分支</string>
+    <string name="pin_add_if">加分支</string>
 
     <string name="wait_if_action">等待条件成立</string>
     <string name="wait_if_action_desc">等待条件成立，超时走否</string>
-    <string name="wait_if_action_timeout">超时(ms)</string>
+    <string name="wait_if_action_timeout">超时</string>
     <string name="wait_if_action_else">未达成</string>
 
     <string name="find_execute_action">搜索查找</string>
-    <string name="find_execute_action_timeout">超时(ms)"</string>
-    <string name="find_execute_action_interval">检查间隔(ms)"</string>
+    <string name="find_execute_action_timeout">超时</string>
+    <string name="find_execute_action_interval">检查间隔</string>
 
     <string name="switch_action">选择执行</string>
     <string name="switch_action_desc">根据文本值执行对应针脚</string>
@@ -366,7 +366,7 @@
     <string name="delay_action_desc">等待一段时间后再继续执行</string>
     <string name="delay_action_help">任务执行到该节点时，等待配置的时间后再继续执行之后的节点</string>
     <string name="delay_action_time">时长(ms)</string>
-    <string name="execute_before_delay">执行前延迟（毫秒）</string>
+    <string name="execute_before_delay">执行前延迟</string>
 
     <string name="hid_relay_action">HID中继</string>
     <string name="hid_relay_action_desc">控制 ESP32 HID 设备点击/滑动</string>
