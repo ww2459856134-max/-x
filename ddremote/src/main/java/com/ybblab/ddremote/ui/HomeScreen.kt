@@ -1248,6 +1248,11 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(status, style = MaterialTheme.typography.bodySmall,
                     color = Ink.secondary, textAlign = TextAlign.Center)
+                if (tunnel.error != null) {
+                    Text(tunnel.error.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning, textAlign = TextAlign.Start, maxLines = 6,
+                        modifier = Modifier.fillMaxWidth())
+                }
                 if (left > 0 && url.isNotEmpty()) {
                     Image(generateQrBitmap(url).asImageBitmap(), contentDescription = stringResource(R.string.ui_browser_pair_title),
                         modifier = Modifier.size(216.dp))
