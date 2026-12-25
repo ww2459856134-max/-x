@@ -18,6 +18,7 @@ import kotlin.jvm.internal.Intrinsics;
 import kotlin.ranges.RangesKt;
 import kotlin.text.StringsKt;
 import top.bogey.touch_tool.bean.action.Action;
+import top.bogey.touch_tool.bean.action.logic.IfConditionAction;
 import top.bogey.touch_tool.bean.action.list.MakeListAction;
 import top.bogey.touch_tool.bean.action.map.MakeMapAction;
 import top.bogey.touch_tool.bean.action.normal.ShowTextAction;
@@ -1095,6 +1096,9 @@ public final class CardLayoutEngine {
 
     final ArrayList<CardButtonHit> buildToolbarButtons(Task task, CardNode node, Action action) {
         ArrayList<CardButtonHit> arrayList = new ArrayList<>(8);
+        if (action instanceof IfConditionAction) {
+            arrayList.add(new CardButtonHit(CardButtonKind.ADD_PARAM, null, null, false, false, 30, null));
+        }
         switch (WhenMappings.$EnumSwitchMapping$2[node.kind.ordinal()]) {
             case 1:
                 arrayList.add(new CardButtonHit(CardButtonKind.ADD_PARAM, null, null, false, false, 30, null));
