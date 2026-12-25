@@ -473,7 +473,7 @@ public final class CardLayoutEngine {
         float f7;
         CardLayoutEngine cardLayoutEngine = this;
         Action action = node.action;
-        float f8 = gridSize * 0.67f;
+        float f8 = gridSize * 0.55f;
         float f9 = gridSize * 3.0f;
         float f10 = gridSize * 1.5f;
         float f11 = gridSize * 2.0f;
@@ -599,10 +599,8 @@ public final class CardLayoutEngine {
             i8 = i9 + 1;
             size4 = i10;
         }
-        float f26 = (f20 <= 0.0f || f25 <= 0.0f) ? 0.0f : f8;
-        float fCeil = ((float) Math.ceil(Math.max(14 * gridSize, Math.max(Math.max(fMeasureWidth, f23), Math.max(Math.max(fComputeVerticalStripWidth, f24), Math.max((f20 + f26) + f25, Math.max(node.description.length() == 0 ? 0.0f : cardLayoutEngine.measurer.measureWidth(node.description, f16, false) + (f8 * 2.5f), (node.errorSeverity <= 0 || node.errorText.length() == 0) ? 0.0f : cardLayoutEngine.measurer.measureWidth(node.errorText, f16, false) + (2.5f * f8)))))) / gridSize)) * gridSize;
-        // 防止长针脚标题/描述/报错把动作卡片无限撑宽，手机上只保留紧凑的 16 格上限。
-        fCeil = Math.min(fCeil, 16.0f * gridSize);
+        float f26 = (f20 <= 0.0f || f25 <= 0.0f) ? 0.0f : (gridSize * 0.45f);
+        float fCeil = ((float) Math.ceil(Math.max(13 * gridSize, Math.max(Math.max(fMeasureWidth, f23), Math.max(Math.max(fComputeVerticalStripWidth, f24), Math.max((f20 + f26) + f25, Math.max(node.description.length() == 0 ? 0.0f : cardLayoutEngine.measurer.measureWidth(node.description, f16, false) + (f8 * 2.5f), (node.errorSeverity <= 0 || node.errorText.length() == 0) ? 0.0f : cardLayoutEngine.measurer.measureWidth(node.errorText, f16, false) + (2.5f * f8)))))) / gridSize)) * gridSize;
         node.ellipsizedTitle = cardLayoutEngine.ellipsizeText(node.title, Math.max(f9, ((fCeil - f8) - f9) - (0.25f * gridSize)), f12, false);
         node.lod1EllipsizedTitle = cardLayoutEngine.ellipsizeText(node.title, Math.max(10.0f, fCeil - f10), 1.95f * gridSize, false);
         String strEllipsizeText = "";
