@@ -41,32 +41,34 @@ const (
 // 系统解析失败时改走公共 DNS 兜底（阿里/腾讯/谷歌），解析出 A 记录后按 IP 直连。
 var fallbackDNS = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
 
-func lookupIP4(ctx context.Context, host string) (string, error) {
+func resolveIP4(ctx context.Context, host string) ([]string, error) {
 	if ip := net.ParseIP(host); ip != nil {
-		if v4 := ip.To4(); v4 != nil { return v4.String(), nil }
-		return "", fmt.Errorf("%s 无 IPv4 地址", host)
+		if v4 := ip.To4(); v4 != nil { return []string{v4.String()}, nil }
+		return nil, fmt.Errorf("%s 无 IPv4 地址", host)
 	}
+	var ips []string
 	if addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host); err == nil {
 		for _, a := range addrs {
-			if v4 := a.IP.To4(); v4 != nil { return v4.String(), nil }
+			if v4 := a.IP.To4(); v4 != nil { ips = append(ips, v4.String()) }
 		}
 	}
-	var lastErr error
-	for _, server := range fallbackDNS {
-		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", server+":53")
-		}}
-		addrs, err := r.LookupIPAddr(ctx, host)
-		if err == nil {
-			for _, a := range addrs {
-				if v4 := a.IP.To4(); v4 != nil { return v4.String(), nil }
+	// Android 上 Go 的纯解析器拿不到系统 DNS 配置，会兜底去问 [::1]:53 被拒；
+	// 系统解析失败时改走公共 DNS 兜底（阿里/腾讯/谷歌）。
+	if len(ips) == 0 {
+		for _, server := range fallbackDNS {
+			r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", server+":53")
+			}}
+			addrs, err := r.LookupIPAddr(ctx, host)
+			if err == nil {
+				for _, a := range addrs {
+					if v4 := a.IP.To4(); v4 != nil { ips = append(ips, v4.String()) }
+				}
+				if len(ips) > 0 { break }
 			}
-			lastErr = fmt.Errorf("%s 无 A 记录", host)
-		} else {
-			lastErr = err
 		}
 	}
-	return "", lastErr
+	return ips, nil
 }
 
 func dial4(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -74,9 +76,17 @@ func dial4(ctx context.Context, network, addr string) (net.Conn, error) {
 	if err != nil {
 		return (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", addr)
 	}
-	ip, err := lookupIP4(ctx, host)
+	ips, err := resolveIP4(ctx, host)
 	if err != nil { return nil, err }
-	return (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", net.JoinHostPort(ip, port))
+	if len(ips) > 4 { ips = ips[:4] }
+	var lastErr error
+	for _, ip := range ips {
+		c, derr := (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", net.JoinHostPort(ip, port))
+		if derr == nil { return c, nil }
+		lastErr = derr
+	}
+	if lastErr == nil { lastErr = fmt.Errorf("%s 无可用 IPv4 地址", host) }
+	return nil, lastErr
 }
 
 func roots() *x509.CertPool {
@@ -94,7 +104,7 @@ type tunnelInfo struct {
 
 func createTunnel() (*tunnelInfo, error) {
 	client := &http.Client{
-		Timeout: 20 * time.Second,
+		Timeout: 35 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots()}, DialContext: dial4},
 	}
 	req, err := http.NewRequest("POST", apiTunnels, nil)
@@ -475,7 +485,7 @@ func connect(info *tunnelInfo, target string) (*session, int, error) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+info.Token)
 	header.Set("hostc-protocol", protocol)
-	dialer := websocket.Dialer{TLSClientConfig: &tls.Config{RootCAs: roots()}, HandshakeTimeout: 20 * time.Second, NetDialContext: dial4}
+	dialer := websocket.Dialer{TLSClientConfig: &tls.Config{RootCAs: roots()}, HandshakeTimeout: 35 * time.Second, NetDialContext: dial4}
 	conn, resp, err := dialer.Dial(info.ConnectURL, header)
 	if err != nil {
 		code := 0
