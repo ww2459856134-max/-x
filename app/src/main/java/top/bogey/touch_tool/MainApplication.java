@@ -41,6 +41,10 @@ public class MainApplication extends com.ybblab.ddremote.RemoteApp implements Th
         appName = getString(R.string.app_name);
 
         MMKV.initialize(this);
+        try {
+            top.bogey.touch_tool.ui.setting.AppUpdater.scheduleBackgroundCheck(this);
+        } catch (Throwable ignored) {
+        }
         // 在任何设置读取前，把旧明文实例的设置项迁移进加密存储（P0-3）
         top.bogey.touch_tool.bean.save.setting.SettingSecureStore.migrateFromLegacy();
         SettingSaver.APP_RUN_TIMES.add();
