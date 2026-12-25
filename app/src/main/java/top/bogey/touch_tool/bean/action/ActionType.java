@@ -33,7 +33,6 @@ public enum ActionType {
 
     // 逻辑
     IF_LOGIC,
-    ELSE_IF_LOGIC,
     WAIT_IF_LOGIC,
     SWITCH_LOGIC,
     CHOICE_LOGIC,
@@ -43,7 +42,6 @@ public enum ActionType {
     SEQUENCE_LOGIC,
     RANDOM_LOGIC,
     PARALLEL_LOGIC,
-    TRY_CATCH_LOGIC,
 
     // 通用任务
     DELAY,
@@ -67,7 +65,6 @@ public enum ActionType {
     // 应用相关
     OPEN_APP,
     OPEN_URI_SCHEME,
-    WECHAT_MINI_PROGRAM,
     CLOSE_APP,
     RESTART_APP,
     OPEN_SHORTCUT,
@@ -228,8 +225,6 @@ public enum ActionType {
     TOUCH_IMAGE,
     TOUCH_IMAGE1,
     TOUCH_IMAGE_ALL,
-    IMAGE_DIAGNOSIS,
-    DRAG_IMAGE,
     CREATE_QRCODE,
     PARSE_QRCODE,
     YOLO_DETECT,
@@ -312,7 +307,4 @@ public enum ActionType {
     VD_GET_ALL,
 
     // 手柄
-    JOYSTICK_CONTROL,
-    JOYSTICK_HOLD,
-    JOYSTICK_RELEASE,
 }
