@@ -577,7 +577,8 @@ private fun QuickTile(icon: ImageVector, title: String, value: String?, modifier
 }
 
 private enum class PairingView(val title: Int) {
-    LAN(R.string.lan_title), TAILCAT(R.string.ui_pair_tailcat_title), TAILSCALE(R.string.ui_pair_account_title)
+    LAN(R.string.lan_title), PUBLIC(R.string.ui_public_browser_title),
+    TAILCAT(R.string.ui_pair_tailcat_title), TAILSCALE(R.string.ui_pair_account_title)
 }
 
 /** Select a connection method before verifying the owner and preparing its pairing invitation. */
@@ -636,6 +637,7 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
     val view = pairingView
     val address = when (view) {
         PairingView.LAN -> lan.address
+        PairingView.PUBLIC -> "127.0.0.1"
         PairingView.TAILSCALE -> tailnet.address.takeIf { tailnet.status == TailnetState.Status.RUNNING }
         else -> null
     }
@@ -754,7 +756,7 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
         }
         var showCode by remember(view) { mutableStateOf(false) }
         var showBrowser by remember(view) { mutableStateOf(false) }
-        val qrAvailable = address != null && current?.fingerprint?.isNotEmpty() == true
+        val qrAvailable = view != PairingView.PUBLIC && address != null && current?.fingerprint?.isNotEmpty() == true
         key(view) {
             PairingPage(pageModifier, actions = {
                 when {
@@ -776,6 +778,11 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                         ListRow(stringResource(R.string.lan_title), stringResource(R.string.ui_pair_lan_desc),
                             leading = { IconTile(RemoteIcons.Wifi) }, minHeight = 64.dp,
                             onClick = { pairingView = PairingView.LAN }) { Chevron() }
+                    }
+                    Card {
+                        ListRow(stringResource(R.string.ui_public_browser_title), stringResource(R.string.ui_public_browser_desc),
+                            leading = { IconTile(RemoteIcons.Globe) }, minHeight = 64.dp,
+                            onClick = { pairingView = PairingView.PUBLIC }) { Chevron() }
                     }
                     GroupTitle(stringResource(R.string.ui_network_cross_group), Modifier.padding(top = 22.dp))
                     Card {
@@ -831,12 +838,16 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                     return@content
                 }
                 current ?: return@content
-                if (qrAvailable) PairingFormat(showCode, { showCode = it })
-                if (showCode || !qrAvailable) {
-                    PairingCodeCard(current, left)
-                    GroupFooter(stringResource(R.string.ui_pair_code_instruction))
+                if (view == PairingView.PUBLIC) {
+                    GroupFooter(stringResource(R.string.ui_public_browser_hint))
                 } else {
-                    PairingQrCard(current, address, left)
+                    if (qrAvailable) PairingFormat(showCode, { showCode = it })
+                    if (showCode || !qrAvailable) {
+                        PairingCodeCard(current, left)
+                        GroupFooter(stringResource(R.string.ui_pair_code_instruction))
+                    } else {
+                        PairingQrCard(current, address, left)
+                    }
                 }
                 if (left > 0) {
                     Box(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -844,7 +855,7 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                     }
                 }
                 if (showBrowser && left > 0) {
-                    BrowserPairDialog(current, address, left) { showBrowser = false }
+                    BrowserPairDialog(current, address, left, view == PairingView.PUBLIC) { showBrowser = false }
                 }
                 if (left > 0) {
                     Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
@@ -1207,24 +1218,27 @@ private fun browserPairingUrl(address: String, invitation: Sessions.Invitation):
 }
 
 @Composable
-private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, left: Long, onDismiss: () -> Unit) {
+private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, left: Long, publicMode: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val tunnel by com.ybblab.ddremote.QuickTunnel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(address) {
+    LaunchedEffect(address, publicMode) {
         if (left > 0) {
             val host = if (address.contains(':') && !address.startsWith("[")) "[$address]" else address
-            com.ybblab.ddremote.QuickTunnel.start(context, "https://$host:${com.ybblab.ddremote.RemoteHttpServer.PORT}")
+            val target = if (publicMode) "https://127.0.0.1:${com.ybblab.ddremote.RemoteHttpServer.PUBLIC_PORT}"
+            else "https://$host:${com.ybblab.ddremote.RemoteHttpServer.PORT}"
+            com.ybblab.ddremote.QuickTunnel.start(context, target)
         }
     }
     val publicHost = tunnel.host
-    val url = remember(address, invitation, publicHost) {
+    val url = remember(address, invitation, publicHost, publicMode) {
         if (publicHost != null) "https://$publicHost/#pin=${invitation.fingerprint}&code=${invitation.code}"
-        else browserPairingUrl(address, invitation)
+        else if (publicMode) "" else browserPairingUrl(address, invitation)
     }
     val status = when {
         tunnel.host != null -> stringResource(R.string.ui_browser_pair_public_ready)
         tunnel.starting -> stringResource(R.string.ui_browser_pair_public_starting)
         tunnel.error != null -> stringResource(R.string.ui_browser_pair_public_failed)
+        publicMode -> stringResource(R.string.ui_browser_pair_public_starting)
         else -> stringResource(R.string.ui_browser_pair_desc)
     }
     androidx.compose.material3.AlertDialog(
@@ -1234,12 +1248,14 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(status, style = MaterialTheme.typography.bodySmall,
                     color = Ink.secondary, textAlign = TextAlign.Center)
-                if (left > 0) {
+                if (left > 0 && url.isNotEmpty()) {
                     Image(generateQrBitmap(url).asImageBitmap(), contentDescription = stringResource(R.string.ui_browser_pair_title),
                         modifier = Modifier.size(216.dp))
                 }
-                Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = Ink.primary, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+                if (url.isNotEmpty()) {
+                    Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = Ink.primary, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+                }
                 Text(if (left > 0) stringResource(R.string.ui_browser_pair_hint) else stringResource(R.string.ui_browser_pair_expired),
                     style = MaterialTheme.typography.bodySmall, color = if (left > 0) Ink.secondary else StatusWarning,
                     textAlign = TextAlign.Center)
@@ -1252,7 +1268,7 @@ private fun BrowserPairDialog(invitation: Sessions.Invitation, address: String, 
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = {
                 copy(context, url, R.string.ui_copied, sensitive = true)
-            }, enabled = left > 0) { Text(stringResource(R.string.ui_browser_pair_copy)) }
+            }, enabled = left > 0 && url.isNotEmpty()) { Text(stringResource(R.string.ui_browser_pair_copy)) }
         },
         dismissButton = {
             Row {
