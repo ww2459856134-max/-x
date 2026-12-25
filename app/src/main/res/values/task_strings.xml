@@ -33,10 +33,10 @@
     <string name="time_start_action_date">日期</string>
     <string name="time_start_action_time">时间</string>
     <string name="time_start_action_periodic">间隔</string>
-    <string name="time_start_action_times">多时间点（每天，如 08:00,12:30,21:00 或带秒 08:00:30）</string>
-    <string name="time_start_action_countdown">倒计时（数值，配合下方单位，到点执行一次，仅一次）</string>
+    <string name="time_start_action_times">多时间点</string>
+    <string name="time_start_action_countdown">倒计时</string>
     <string name="time_start_action_unit">倒计时单位</string>
-    <string name="time_start_action_countdown_seq">倒计时序列（支持 {变量}；填 10,30,60 则逐轮递进循环，单个值则循环重计；留空用上方数值，仅一次）</string>
+    <string name="time_start_action_countdown_seq">倒计时序列</string>
     <string name="time_start_action_seq_step">阶梯步进（内部）</string>
     <string name="countdown_notification_channel">倒计时进度</string>
     <string name="countdown_notification_title">%1$s（剩余时间见倒计时）</string>
@@ -45,8 +45,8 @@
     <string name="timer_control_paused">定时执行：已全局暂停（配置保留）</string>
     <string name="timer_control_pause">暂停全部定时</string>
     <string name="timer_control_resume">恢复全部定时</string>
-    <string name="time_start_action_days">星期过滤（可选，仅多时间点生效）：1~7 为周一~周日，逗号分隔，如 1,2,3,4,5，留空=每天</string>
-    <string name="time_start_action_mode">生效模式（多针脚同时填写时谁说了算）</string>
+    <string name="time_start_action_days">星期过滤</string>
+    <string name="time_start_action_mode">生效模式</string>
     <string name="time_start_action_next">下次执行：%s</string>
 
     <!-- 卡片组合库 -->
@@ -92,7 +92,7 @@
     <string name="bluetooth_start_action_state">连接或断开</string>
 
     <string name="received_share_start_action">收到分享时执行</string>
-    <string name="received_share_start_action_desc">接受分享行为，分享的内容将自动转换为对应参数</string>
+    <string name="received_share_start_action_desc">接收分享内容触发</string>
 
     <string name="broadcast_start_action">收到广播时执行</string>
     <string name="broadcast_start_action_desc">收到指定广播时自动执行</string>
@@ -103,13 +103,13 @@
     <string name="broadcast_start_action_extra">参数</string>
 
     <string name="out_call_start_action">外部调用</string>
-    <string name="out_call_start_action_desc">外部调用任务，能自动将传入的参数转换到任务内同名变量中去</string>
+    <string name="out_call_start_action_desc">外部调用任务并传参</string>
     <string name="out_call_start_action_url">链接</string>
     <string name="out_call_start_action_shortcut">快捷方式</string>
 
     <!-- 动作-Logic -->
     <string name="if_action">如果…就…</string>
-    <string name="if_action_desc">满足条件时执行，否则执行未达成节点。可点加号添加多个条件，按「条件组合」选择全部满足或任一满足</string>
+    <string name="if_action_desc">条件满足时执行，支持多条件组合</string>
     <string name="if_action_else">未达成</string>
     <string name="if_action_condition_mode">条件组合</string>
     <string name="pin_add_condition">添加条件</string>
@@ -117,7 +117,7 @@
     <string name="pin_add_if">添加分支</string>
 
     <string name="wait_if_action">等待条件成立</string>
-    <string name="wait_if_action_desc">在一定时间内满足条件就执行，否则执行未达成节点</string>
+    <string name="wait_if_action_desc">等待条件成立，超时走否</string>
     <string name="wait_if_action_timeout">超时(ms)</string>
     <string name="wait_if_action_else">未达成</string>
 
@@ -135,7 +135,7 @@
     <string name="choice_action_timeout">超时(ms)</string>
 
     <string name="branch_action">分流跳转</string>
-    <string name="branch_action_desc">逐条识别屏幕条件，命中即走对应分支出线</string>
+    <string name="branch_action_desc">按屏幕条件走分支</string>
     <string name="branch_action_add">添加分支</string>
     <string name="branch_action_no_match">未命中</string>
     <string name="branch_rule_edit">编辑条件</string>
@@ -185,10 +185,10 @@
     <string name="random_action_times">执行次数</string>
     <string name="random_action_allow_repeat">允许重复</string>
     <string name="random_action_complete">完成</string>
-    <string name="random_action_weight">分支权重（按顺序逗号分隔，如 7,3,1；留空则平均随机）</string>
+    <string name="random_action_weight">分支权重</string>
 
     <string name="parallel_action">并行执行</string>
-    <string name="parallel_action_desc">多条执行并行执行，直到超时或者达成指定完成数量</string>
+    <string name="parallel_action_desc">并行执行多个分支</string>
     <string name="parallel_action_count">完成数</string>
     <string name="parallel_action_timeout">超时(ms)</string>
     <string name="parallel_action_result">结果</string>
@@ -336,7 +336,7 @@
     <string name="stop_task_action_task_all">除自身所有任务</string>
 
     <string name="switch_task_action">开关任务</string>
-    <string name="switch_task_action_desc">打开或关闭对应任务，关闭任务后手动执行悬浮窗会刷新</string>
+    <string name="switch_task_action_desc">打开或关闭任务</string>
     <string name="switch_task_action_task_id">任务</string>
     <string name="switch_task_action_switch">关/开</string>
 
@@ -349,7 +349,7 @@
     <string name="get_all_running_task_action_result">所有任务</string>
 
     <string name="custom_start_action">自定义开始</string>
-    <string name="custom_start_action_desc">任务内有自定义开始才能被其他任务调用</string>
+    <string name="custom_start_action_desc">供其他任务调用</string>
     <string name="custom_end_action">自定义结束</string>
     <string name="custom_end_action_desc">返回自定义任务结果</string>
     <string name="custom_pin_name">针脚名</string>
@@ -369,7 +369,7 @@
     <string name="execute_before_delay">执行前延迟（毫秒）</string>
 
     <string name="hid_relay_action">HID中继</string>
-    <string name="hid_relay_action_desc">通过局域网控制 ESP32 蓝牙 HID 设备点击/滑动本机屏幕（AutoJS HID 固件）</string>
+    <string name="hid_relay_action_desc">控制 ESP32 HID 设备点击/滑动</string>
     <string name="hid_relay_ip">设备IP</string>
     <string name="hid_relay_port">端口</string>
     <string name="hid_relay_type">动作类型</string>
@@ -379,18 +379,18 @@
     <string name="hid_relay_repeat">重复次数（连点用）</string>
     <string name="hid_relay_interval">重复间隔(ms)</string>
     <string name="hid_key_action">HID按键</string>
-    <string name="hid_key_action_desc">通过 ESP32 蓝牙 HID 发送返回/主页/电源/音量等系统按键，无障碍做不到的按键用它</string>
+    <string name="hid_key_action_desc">HID 发送系统按键</string>
     <string name="hid_key_action_key">按键</string>
     <string name="hid_key_action_repeat">重复次数</string>
     <string name="hid_key_action_interval">间隔(ms)</string>
     <string name="hid_wheel_action">HID滚轮</string>
-    <string name="hid_wheel_action_desc">通过 ESP32 蓝牙 HID 发送鼠标滚轮（上/下/左/右滚动），翻页、缩放列表用，固件 v1.5.0+ 支持</string>
+    <string name="hid_wheel_action_desc">HID 鼠标滚轮，翻页/缩放</string>
     <string name="page_scroll_action">页面滚动</string>
-    <string name="page_scroll_action_desc">对页面上的可滚动控件（列表/ScrollView/ViewPager）直接执行系统滚动动作：本机执行、不依赖坐标，找不到控件时可用滑动手势兜底</string>
+    <string name="page_scroll_action_desc">滚动页面控件，无控件时用手势</string>
     <string name="page_scroll_action_count">滚动次数</string>
     <string name="page_scroll_action_mode">滚动方式</string>
     <string name="page_scroll_action_duration">滑动时长(毫秒)</string>
-    <string name="page_scroll_action_ratio">滑动距离(%屏，100=一屏)</string>
+    <string name="page_scroll_action_ratio">滑动距离(%屏)</string>
     <string name="page_scroll_action_fallback">找不到控件时滑动手势兜底</string>
     <string name="help_page_scroll">两种滚动方式：\n1) 手势滑动（推荐，也是"自动"的首选）：在屏幕中部按设定距离和时长做本机滑动，由系统在拖拽瞬间判定命中哪个控件，桌面、抖音、自绘 View 都适用；"滑动距离(%屏)"填 100 即滑一整屏，填 200 自动连滑两屏；时长越短越像"甩"，短视频翻页更容易成功（建议 150~300ms）\n2) 控件滚动：对屏幕中心命中的可滚动控件执行系统方向 Action（ACTION_SCROLL_UP/DOWN 等），每次滚系统的"一页"，精确但幅度不可控，所以"滑动距离"对它无效\n自动模式 = 先手势，手势没滚成再退回控件；"仅控件"用于手势被系统拦截的极少数页面</string>
     <string name="hid_wheel_action_dir">滚动方向</string>
@@ -404,10 +404,10 @@
     <string name="hid_wheel_action_off_y">随机偏移Y(px)</string>
     <string name="hid_wheel_action_strength">滚动力度(刻度/格)</string>
     <string name="hid_wheel_action_dist_type">每格滑动距离</string>
-    <string name="hid_wheel_action_dist_px">每格距离(像素，20-500)</string>
+    <string name="hid_wheel_action_dist_px">每格距离</string>
     <string name="hid_wheel_action_dist_pct">每格距离(屏%,1-50)</string>
     <string name="hid_input_action">HID键盘输入</string>
-    <string name="hid_input_action_desc">通过 ESP32 蓝牙 HID 逐字打字（仅英文数字符号），用于屏蔽无障碍写入的输入框</string>
+    <string name="hid_input_action_desc">HID 逐字输入英文数字符号</string>
     <string name="hid_input_action_text">输入内容（仅英文数字符号）</string>
     <string name="hid_input_action_interval">按键间隔(ms)</string>
     <string name="log_action">输出日志</string>
@@ -580,15 +580,15 @@
     <string name="switch_screen_action">开关屏幕</string>
     <string name="switch_screen_action_desc">打开或关闭屏幕</string>
     <string name="unlock_screen_action">解锁屏幕</string>
-    <string name="unlock_screen_action_desc">解锁流程：亮屏 → 上滑进入密码界面 → 画图案/等待，三步都有开关可单独关闭，每步失败会自动重试直到超时。指纹人脸密码无法代解，选"等用户解锁"模式时请手动解锁。注意：部分厂商锁屏禁止无障碍在锁屏界面执行手势（防扒手设计），若重试仍无法解锁请换"等用户解锁"模式</string>
-    <string name="unlock_screen_action_pattern">图案点位（如 159 = 左中→中→右下）</string>
-    <string name="unlock_screen_action_center_y">图案中心位置（屏幕高度百分比）</string>
+    <string name="unlock_screen_action_desc">解锁：亮屏、上滑、图案</string>
+    <string name="unlock_screen_action_pattern">图案点位</string>
+    <string name="unlock_screen_action_center_y">图案中心Y</string>
     <string name="unlock_screen_action_mode">解锁方式</string>
-    <string name="unlock_screen_action_wake">先亮屏（熄屏时自动点亮屏幕）</string>
-    <string name="unlock_screen_action_swipe">先上滑（从时钟锁屏页滑到密码输入界面）</string>
+    <string name="unlock_screen_action_wake">先亮屏</string>
+    <string name="unlock_screen_action_swipe">先上滑</string>
     <string name="unlock_screen_action_tips">请解锁屏幕，任务将在解锁后继续</string>
     <string name="keyguard_check_action">是否锁屏</string>
-    <string name="keyguard_check_action_desc">输出当前屏幕是否处于锁屏状态，连线给条件判断走不同分支</string>
+    <string name="keyguard_check_action_desc">判断是否处于锁屏</string>
     <string name="keyguard_check_action_result">是否锁屏</string>
     <string name="switch_screen_action_switch">开关</string>
 
@@ -818,11 +818,11 @@
     <string name="boolean_not_action_desc">取与条件相反的结果</string>
 
     <string name="boolean_and_short_action">短路所有条件达成</string>
-    <string name="boolean_and_short_action_desc">短路所有条件达成结果才是达成（遇到false则停止）</string>
+    <string name="boolean_and_short_action_desc">所有条件都满足才成立</string>
     <string name="boolean_and_short_action_index">短路索引</string>
 
     <string name="boolean_or_short_action">短路任意条件达成</string>
-    <string name="boolean_or_short_action_desc">短路任意条件达成结果就能达成（遇到true则停止）</string>
+    <string name="boolean_or_short_action_desc">任一条件满足即成立</string>
     <string name="boolean_or_short_action_index">短路索引</string>
 
 
@@ -875,7 +875,7 @@
     <string name="check_node_valid_action_desc">检查控件是否有效</string>
 
     <string name="node_touch_action">点击控件</string>
-    <string name="node_touch_action_desc">点击传入的控件(非精确点击会自动查找上层可点击控件)</string>
+    <string name="node_touch_action_desc">点击传入的控件节点</string>
     <string name="node_touch_action_long">长按</string>
     <string name="node_touch_action_precise">精确点击</string>
     <string name="node_touch_action_else">未达成</string>
@@ -930,12 +930,12 @@
     <string name="find_image_action_result_similarity">匹配相似度</string>
 
     <string name="find_image1_action">识别图片1（灰度多尺度）</string>
-    <string name="find_image1_action_desc">灰度引擎提速约3倍，多尺度链对分辨率/缩放差异更鲁棒</string>
+    <string name="find_image1_action_desc">灰度多尺度识别并点击</string>
     <string name="touch_image1_action">点击图片1（灰度多尺度）</string>
-    <string name="touch_image1_action_desc">灰度多尺度识别后点击，支持点击后复核未生效自动重试</string>
-    <string name="touch_image1_verify">点击后复核（未生效自动重试）</string>
+    <string name="touch_image1_action_desc">找图并点击，可点击后复核</string>
+    <string name="touch_image1_verify">点击后复核</string>
     <string name="image_action_strategy">识别策略</string>
-    <string name="image_action_auto_mask">自动蒙版（剔除模板易变区域）</string>
+    <string name="image_action_auto_mask">自动蒙版</string>
     <string-array name="match_image_strategy">
         <item>智能链（模板→多尺度→特征点）</item>
         <item>仅模板（灰度多尺度）</item>
@@ -1121,14 +1121,14 @@
 
 
     <string name="file_start_action">文件变更</string>
-    <string name="file_start_action_desc">当监控目录中的文件发生新建、修改、删除或移动时执行任务</string>
+    <string name="file_start_action_desc">监控目录文件变化触发</string>
     <string name="file_start_action_path">监控目录</string>
     <string name="file_start_action_event">监控事件</string>
     <string name="file_start_action_changed_path">变更路径</string>
     <string name="file_start_action_changed_event">变更事件</string>
 
     <string name="quick_tile_start_action">任务磁贴</string>
-    <string name="quick_tile_start_action_desc">点击下拉通知栏中绑定的任务磁贴时执行任务，有 4 个磁贴可选，需先在快捷设置中添加对应磁贴</string>
+    <string name="quick_tile_start_action_desc">点击快捷设置磁贴执行任务</string>
     <string name="quick_tile_start_action_slot">磁贴编号</string>
     <string name="quick_tile_start_action_name">备注名称</string>
     <string name="quick_tile_1">任务磁贴1</string>
@@ -1139,7 +1139,7 @@
     <string name="quick_tile_start_no_task">没有绑定此磁贴的任务</string>
 
     <string name="geofence_start_action">地理围栏</string>
-    <string name="geofence_start_action_desc">进入或离开指定圆形区域时执行任务，需授予精确定位权限</string>
+    <string name="geofence_start_action_desc">进入/离开区域触发</string>
     <string name="geofence_start_action_lat">中心纬度</string>
     <string name="geofence_start_action_lng">中心经度</string>
     <string name="geofence_start_action_radius">半径（米）</string>
@@ -1151,14 +1151,14 @@
     <string name="geofence_type_exit">离开区域</string>
 
     <string name="node_appear_start_action">控件出现</string>
-    <string name="node_appear_start_action_desc">指定应用的界面上出现包含指定文本的控件时执行任务</string>
+    <string name="node_appear_start_action_desc">控件出现时触发</string>
     <string name="node_appear_start_action_package">应用包名（可留空）</string>
     <string name="node_appear_start_action_text">控件文本</string>
     <string name="node_appear_start_action_found_text">匹配文本</string>
     <string name="node_appear_start_action_found_package">来源应用</string>
 
     <string name="notification_button_start_action">通知栏按钮</string>
-    <string name="notification_button_start_action_desc">在常驻通知上生成按钮，点击按钮执行任务（最多三个）</string>
+    <string name="notification_button_start_action_desc">通知按钮触发任务</string>
     <string name="notification_button_start_action_name">按钮名称</string>
     <string name="notification_button_start_title">任务按钮</string>
 
@@ -1183,10 +1183,10 @@
 
     <string name="write_file_action">写入文件</string>
     <string name="write_file_action_desc">将文本内容写入文件，自动创建父目录</string>
-    <string name="write_file_action_append">追加写入（不勾选则覆盖原内容）</string>
+    <string name="write_file_action_append">追加写入</string>
 
     <string name="delete_file_action">删除文件</string>
-    <string name="delete_file_action_desc">删除文件或目录，目录需开启递归删除，拒绝删除根目录</string>
+    <string name="delete_file_action_desc">删除文件或目录</string>
     <string name="delete_file_action_recursive">递归删除目录</string>
     <string name="delete_file_action_count">删除数量</string>
 
@@ -1197,7 +1197,7 @@
     <string name="move_file_action_desc">移动文件或目录到目标路径</string>
 
     <string name="get_file_info_action">获取文件信息</string>
-    <string name="get_file_info_action_desc">获取文件是否存在、是否目录、大小与修改时间</string>
+    <string name="get_file_info_action_desc">获取文件信息</string>
     <string name="get_file_info_action_exist">是否存在</string>
     <string name="get_file_info_action_is_dir">是否目录</string>
     <string name="get_file_info_action_size">大小（字节）</string>
@@ -1207,17 +1207,17 @@
     <string name="create_dir_action_desc">创建目录，自动创建缺失的父目录</string>
 
     <string name="create_file_action">创建文件</string>
-    <string name="create_file_action_desc">创建空文件，自动创建父目录，已存在则成功</string>
+    <string name="create_file_action_desc">创建空文件</string>
 
     <string name="rename_file_action">重命名</string>
-    <string name="rename_file_action_desc">重命名文件或目录，目标名已存在则失败</string>
+    <string name="rename_file_action_desc">重命名文件或目录</string>
     <string name="rename_file_action_new_name">新名称</string>
 
     <string name="zip_create_action">压缩 ZIP</string>
-    <string name="zip_create_action_desc">把文件或整个目录压缩为 ZIP 文件</string>
+    <string name="zip_create_action_desc">压缩文件或目录为 ZIP</string>
 
     <string name="zip_extract_action">ZIP 压缩/解压</string>
-    <string name="zip_extract_action_desc">用模式针脚切换：把文件或目录压缩为 ZIP，或把 ZIP 解压到目标目录</string>
+    <string name="zip_extract_action_desc">压缩或解压 ZIP</string>
     <string name="zip_extract_action_target_dir">目标目录</string>
 
     <string name="read_file_lines_action">按行读取</string>
@@ -1225,11 +1225,11 @@
     <string name="read_file_lines_action_lines">行列表</string>
 
     <string name="append_line_action">追加一行</string>
-    <string name="append_line_action_desc">在文本文件末尾追加一行，自动补换行符</string>
+    <string name="append_line_action_desc">追加一行到文本文件</string>
     <string name="append_line_action_line">行内容</string>
 
     <string name="search_file_content_action">搜索文件内容</string>
-    <string name="search_file_content_action_desc">在文本文件中搜索关键字，输出首次出现的行号与内容</string>
+    <string name="search_file_content_action_desc">搜索文件内容</string>
     <string name="search_file_content_action_keyword">关键字</string>
     <string name="search_file_content_action_found">是否找到</string>
     <string name="search_file_content_action_line_number">行号</string>
@@ -1237,7 +1237,7 @@
     <string name="search_file_content_action_count">匹配次数</string>
 
     <string name="write_image_file_action">写图片到文件</string>
-    <string name="write_image_file_action_desc">把图片针脚保存为 PNG 或 JPEG 文件</string>
+    <string name="write_image_file_action_desc">保存图片为 PNG/JPEG</string>
     <string name="write_image_file_action_format">格式</string>
     <string name="write_image_file_action_quality">质量</string>
 
@@ -1245,7 +1245,7 @@
     <string name="read_image_file_action_desc">读取图片文件到图片针脚</string>
 
     <string name="string_contain_action">文本包含</string>
-    <string name="string_contain_action_desc">查找文本中是否包含指定内容，输出首次位置与出现次数</string>
+    <string name="string_contain_action_desc">判断文本是否包含内容</string>
     <string name="string_contain_action_find">查找内容</string>
     <string name="string_contain_action_contain">是否包含</string>
     <string name="string_contain_action_position">首次位置</string>
@@ -1256,7 +1256,7 @@
     <string name="string_join_action_separator">分隔符</string>
 
     <string name="string_regex_extract_action">正则提取</string>
-    <string name="string_regex_extract_action_desc">按正则表达式提取捕获组内容，组号 0 为整个匹配</string>
+    <string name="string_regex_extract_action_desc">正则提取捕获组</string>
     <string name="string_regex_extract_action_pattern">正则表达式</string>
     <string name="string_regex_extract_action_group">组号</string>
     <string name="string_regex_extract_action_match">是否匹配</string>
@@ -1266,7 +1266,7 @@
     <string name="string_length_action_length">长度</string>
 
     <string name="string_cut_action">前后截取</string>
-    <string name="string_cut_action_desc">按前部与后部标记夹取中间文本，标记留空表示到开头或末尾，可选保留标记本身</string>
+    <string name="string_cut_action_desc">按标记夹取中间文本</string>
     <string name="string_cut_action_help">如“我是点击器啊”，前部填“我是”、后部填“啊”，提取出“点击”；后部留空则截取到末尾；开启保留标记则结果包含标记本身</string>
     <string name="string_cut_action_start">前部标记（可留空）</string>
     <string name="string_cut_action_end">后部标记（可留空）</string>
@@ -1281,7 +1281,7 @@
 
 
     <string name="image_preprocess_action">图像预处理</string>
-    <string name="image_preprocess_action_desc">对图像做灰度化、二值化或反色处理，找图前对模板图和屏幕图应用相同处理可大幅提升匹配稳定性</string>
+    <string name="image_preprocess_action_desc">图像灰度/二值化/反色预处理</string>
     <string name="image_preprocess_action_help">使用方法：截图后先接本动作处理屏幕图，模板图也用本动作做相同处理，再把两张图交给找图。深色模式、壁纸变化导致的找图失败大多可以靠二值化解决</string>
     <string name="image_preprocess_action_mode">处理方式</string>
     <string name="image_preprocess_action_threshold">二值化阈值（0-255）</string>
@@ -1300,56 +1300,56 @@
     <string name="touch_image_action_offset_y">点击偏移 Y</string>
 
     <string name="touch_image_all_action">多图点击</string>
-    <string name="touch_image_all_action_desc">对多张不同的模板图依次查找并点击，每张点击前重新截图，输出成功点击的模板数量</string>
+    <string name="touch_image_all_action_desc">多模板依次查找并点击</string>
     <string name="touch_image_all_action_templates">模板图列表</string>
     <string name="touch_image_all_action_count">点击数量</string>
 
     <string name="http_request_action">HTTP 请求</string>
-    <string name="http_request_action_desc">向指定 URL 发起 HTTP 请求，输出状态码与响应体，支持 GET/POST/PUT/DELETE</string>
+    <string name="http_request_action_desc">发送 HTTP 请求并输出响应</string>
     <string name="http_request_action_url">URL</string>
     <string name="http_request_action_method">请求方式</string>
-    <string name="http_request_action_headers">请求头（每行一条"键: 值"）</string>
+    <string name="http_request_action_headers">请求头</string>
     <string name="http_request_action_body">请求体（POST/PUT）</string>
     <string name="http_request_action_timeout">超时（毫秒）</string>
     <string name="http_request_action_status">状态码</string>
     <string name="http_request_action_response">响应体</string>
 
     <string name="json_get_value_action">JSON 取值</string>
-    <string name="json_get_value_action_desc">按路径从 JSON 文本取值，如 data.user.name 或 list[0].price</string>
+    <string name="json_get_value_action_desc">按路径读取 JSON 值</string>
     <string name="json_get_value_action_path">取值路径</string>
     <string name="download_file_action">下载文件</string>
-    <string name="download_file_action_desc">从 URL 下载文件保存到本地，输出保存路径与文件大小，支持 {变量} 插值</string>
-    <string name="download_file_action_path">保存路径（留空=下载目录/点击助手）</string>
+    <string name="download_file_action_desc">下载 URL 文件到本地</string>
+    <string name="download_file_action_path">保存路径</string>
     <string name="download_file_action_saved_path">保存路径</string>
     <string name="download_file_action_size">文件大小（字节）</string>
     <string name="download_file_action_conflict">重名文件</string>
     <string name="install_apk_action">安装 APK</string>
-    <string name="install_apk_action_desc">唤起系统安装界面安装指定 APK 文件，常接在下载文件之后实现自动更新</string>
+    <string name="install_apk_action_desc">安装指定 APK 文件</string>
     <string name="install_apk_need_permission">需要"安装未知应用"权限，请在接下来的页面开启后重试</string>
     <string name="help_install_apk">【功能】唤起系统安装界面安装指定 APK 文件，接在"下载文件"后可实现自动更新。\n【针脚】\n· 入"保存路径"：APK 文件路径（支持 {变量}，可直接连"下载文件"的保存路径输出）\n· 出"成功"/"否则"：是否成功唤起安装\n【用法】下载文件(URL=最新版地址) → 安装APK(路径=保存路径输出) → 用户点确认安装。\n【避坑】\n· 首次使用需授予"安装未知应用"权限，未授权时自动跳转设置页\n· 只接受 .apk 文件；误传 .part 临时文件会自动找同名正式文件\n· 安装本身需要用户手动确认，动作只是唤起界面\n· 应用市场渠道包或系统签名校验失败的包会安装失败</string>
     <string name="help_download_file">【功能】从 URL 下载文件保存到本地（APK/图片/模板等），配合接口动作可做模板热更新、自动更新。\n【针脚】\n· 入"URL"：下载地址，支持 {变量} 插值\n· 入"保存路径"：完整文件路径或目录；留空=系统下载目录/点击助手/URL文件名\n· 出"成功"/"否则"：下载结果分支\n· 出"保存路径"：实际保存位置（留空路径时尤其有用）\n· 出"文件大小"：字节数，可用于校验\n【参数】（第二页）\n· 重名文件：覆盖 / 自动重命名 / 跳过(已存在不下载，秒回)\n· 超时（毫秒）：默认 30 秒\n【机制】先写 .part 临时文件，下载完成才改名——"成功"输出的文件保证完整；默认带浏览器 UA 不易被服务器拒绝\n【用法】下载APK → 安装APK(路径=保存路径输出) 实现自动更新；下载模板图 → 加载图片 → 找图。\n【避坑】\n· 需要存储权限；写系统下载目录失败时改存应用私有目录\n· URL 无文件名时自动生成临时名，建议显式填保存路径\n· 大文件下载会阻塞任务流程，超大文件建议放并行块</string>
 
     <string name="json_array_action">JSON 数组</string>
-    <string name="json_array_action_desc">取 JSON 数组的长度或按下标取元素，下标 -1 为最后一个</string>
+    <string name="json_array_action_desc">JSON 数组长度或按下标取值</string>
     <string name="json_array_action_mode">操作</string>
     <string name="json_array_action_index">元素下标</string>
     <string name="json_array_action_length">数组长度</string>
 
     <string name="js_code_action">JS 代码运行</string>
-    <string name="js_code_action_desc">使用 Rhino 引擎运行 JavaScript 代码，输出最后一个表达式的值，出错时走失败分支</string>
+    <string name="js_code_action_desc">运行 JavaScript 代码</string>
     <string name="js_code_action_code">代码</string>
     <string name="js_code_action_result">运行结果</string>
     <string name="js_code_action_error">错误信息</string>
-    <string name="js_code_action_input">输入数据（赋值给 input 变量）</string>
+    <string name="js_code_action_input">输入数据</string>
     <string name="js_code_action_logs">运行日志</string>
     <string name="js_code_action_max_time">最长运行时间（毫秒）</string>
     <string name="pin_string_code">代码文本</string>
 
     <string name="notification_action_package">包名过滤（留空为全部）</string>
     <string name="notification_read_action">读取最新通知</string>
-    <string name="notification_read_action_desc">读取最新一条匹配通知的来源应用、标题与内容</string>
+    <string name="notification_read_action_desc">读取最新匹配通知</string>
     <string name="notification_read_all_action">读取全部通知</string>
-    <string name="notification_read_all_action_desc">读取所有匹配通知，按行输出"包名 标题: 内容"</string>
+    <string name="notification_read_all_action_desc">读取全部匹配通知</string>
     <string name="notification_remove_action">移除通知</string>
     <string name="notification_remove_action_desc">移除所有匹配的通知，输出移除数量</string>
     <string name="notification_action_from">来源应用</string>
@@ -1362,16 +1362,16 @@
 
 
     <string name="close_app_action">关闭应用</string>
-    <string name="close_app_action_desc">强制停止目标应用：已配置 Root/Shizuku 时完整关闭，否则仅结束后台进程</string>
+    <string name="close_app_action_desc">强制停止目标应用</string>
     <string name="restart_app_action">重启应用</string>
     <string name="restart_app_action_desc">关闭应用后等待片刻再重新打开</string>
     <string name="restart_app_action_delay">重启间隔（毫秒）</string>
 
     <string name="excel_read_action">读取 Excel</string>
-    <string name="excel_read_action_desc">读取 xlsx 表格：读指定单元格或读全表文本（全表列间用制表符分隔、行间用换行分隔）</string>
+    <string name="excel_read_action_desc">读取 xlsx 单元格或整表</string>
     <string name="excel_write_action">写入 Excel</string>
-    <string name="excel_write_action_desc">写入 xlsx 表格：写指定单元格或按英文逗号分隔追加一行，文件不存在自动创建；所有值按文本写入并保存为单工作表</string>
-    <string name="excel_action_path">文件路径（.xlsx / .csv）</string>
+    <string name="excel_write_action_desc">写入 xlsx 单元格或整行</string>
+    <string name="excel_action_path">文件路径</string>
     <string name="excel_action_col_sep">列分隔符（留空用默认）</string>
     <string name="excel_action_list">输出列表</string>
     <string name="excel_action_error">错误信息</string>
@@ -1384,26 +1384,26 @@
     <string name="excel_action_value">内容</string>
 
     <!-- 虚拟屏动作 -->
-    <string name="excel_action_a1">A1 记法（如 B3，填了优先于行/列号）</string>
-    <string name="excel_action_sheet_name">工作表名称（填了优先于序号）</string>
+    <string name="excel_action_a1">A1 单元格</string>
+    <string name="excel_action_sheet_name">工作表名称</string>
     <string name="excel_action_max_row">输出：总行数</string>
     <string name="excel_action_max_col">输出：总列数</string>
-    <string name="excel_action_formula">按公式写入（内容以 = 开头）</string>
+    <string name="excel_action_formula">按公式写入</string>
 
     <string name="find_image_action_search_area">输入位置（留空为全屏）</string>
     <string name="find_image_action_point">图片位置</string>
 
     <string name="cloud_ocr_text_action">云端OCR识别文本</string>
-    <string name="cloud_ocr_text_action_desc">调用百度智能云识别屏幕或图片中的文字（需在设置中配置密钥）</string>
+    <string name="cloud_ocr_text_action_desc">百度云 OCR 识别文字</string>
     <string name="cloud_ocr_text">全部文本</string>
     <string name="cloud_ocr_texts">文本列表</string>
     <string name="cloud_ocr_areas">区域列表</string>
     <string name="cloud_ocr_platform">识别平台</string>
     <string name="zip_action_mode">模式</string>
     <string name="zip_action_overwrite">覆盖已存在的文件</string>
-    <string name="zip_action_max_size">最大解压大小（MB，0 为不限）</string>
-    <string name="zip_action_filter">只解压匹配的文件（通配，逗号分隔，空为全部）</string>
-    <string name="zip_action_exclude">压缩时排除（通配，逗号分隔，空为不排除）</string>
+    <string name="zip_action_max_size">最大解压(MB)</string>
+    <string name="zip_action_filter">解压过滤</string>
+    <string name="zip_action_exclude">压缩排除</string>
     <string name="zip_action_progress">进度（%）</string>
     <string name="zip_action_list">文件清单</string>
     <string name="cloud_ocr_error">错误信息</string>
@@ -1454,7 +1454,7 @@
     <string name="run_result_no_output">无输出数据</string>
 
     <string name="sql_action">SQL 执行</string>
-    <string name="sql_action_desc">对 SQLite 数据库执行 SQL：SELECT 返回查询结果，其他语句自动建库执行，支持分号分隔多条</string>
+    <string name="sql_action_desc">执行 SQLite SQL 语句</string>
     <string name="sql_action_path">数据库文件路径</string>
     <string name="sql_action_sql">SQL 语句</string>
     <string name="sql_action_count">行数</string>
@@ -1470,13 +1470,13 @@
     <string name="execute_shell_action_dir">工作目录（留空不切换）</string>
     <string name="execute_shell_action_exit_code">输出：退出码</string>
     <string name="execute_shell_action_async">后台执行（不等待结果）</string>
-    <string name="execute_shell_action_template">命令模板（命令框留空时生效）</string>
+    <string name="execute_shell_action_template">命令模板</string>
 
     <string name="while_loop_action_max_count">最大迭代次数（0 为不限）</string>
-    <string name="continuous_tap_action_offset">随机偏移（像素，0 为固定坐标）</string>
+    <string name="continuous_tap_action_offset">随机偏移</string>
 
     <string name="multi_finger_swipe_action">多指滑动</string>
-    <string name="multi_finger_swipe_action_desc">多根手指同时滑动，支持张开(放大)、捏合(缩小)与同向滑动</string>
+    <string name="multi_finger_swipe_action_desc">多指滑动、张合</string>
     <string name="continuous_tap_action">连续点击</string>
     <string name="continuous_tap_action_desc">对指定坐标连续点击多次</string>
     <string name="multi_finger_action_x">中心坐标 X</string>
@@ -1500,7 +1500,7 @@
     <string name="favorite_remove">移出常用</string>
 
     <string name="node_touch_action_pos">点击位置（控件内九宫格）</string>
-    <string name="node_touch_action_hold">按住时长（毫秒，0 为自动）</string>
+    <string name="node_touch_action_hold">按住时长</string>
     <string name="node_touch_action_interval">连点间隔（毫秒）</string>
     <string name="node_touch_action_repeat">点击次数</string>
 
@@ -1569,14 +1569,14 @@
     <string name="vd_create_action_desc">创建一块虚拟副屏，输出屏幕编号</string>
     <string name="vd_create_action_help">【功能】创建一块虚拟副屏（分辨率/DPI/竖横屏格式：宽x高/DPI）。\\n【针脚】\\n· 入\"执行\"：上一张卡片\\n· 入\"分辨率配置\"：如 1080x1920/320（竖屏）、1600x900/300（横屏）\\n· 出\"虚拟屏编号\"：新建屏的 displayId，接变量保存\\n· 出\"未达成\"：Shizuku 未连接或创建失败时走\\n【用法】创建虚拟屏→取编号→往虚拟屏启动应用→设置任务目标屏，之后找图/点击都在副屏上跑。\\n【避坑】创建耗时约1~3秒；每次重建编号都会变，不要写死。需要 Shizuku 或 Root。</string>
     <string name="vd_close_action">关闭虚拟屏</string>
-    <string name="vd_close_action_desc">关闭一块虚拟副屏；若它是任务目标屏则目标切回主屏</string>
+    <string name="vd_close_action_desc">关闭虚拟副屏</string>
     <string name="vd_launch_app_action">往虚拟屏启动应用</string>
     <string name="vd_launch_app_action_desc">在指定虚拟屏上启动应用</string>
     <string name="vd_set_target_action">设置任务目标屏</string>
-    <string name="vd_set_target_action_desc">把任务的识别/点击/截图路由到指定屏；0=主屏</string>
+    <string name="vd_set_target_action_desc">设置任务目标屏</string>
     <string name="vd_get_all_action">获取虚拟屏列表</string>
     <string name="vd_get_all_action_desc">输出当前运行中的虚拟屏文本列表</string>
-    <string name="vd_pin_preset">分辨率配置（宽x高/DPI）</string>
+    <string name="vd_pin_preset">分辨率配置</string>
     <string name="vd_pin_preset_mode">分辨率模式</string>
     <string name="vd_pin_launch_app">启动应用</string>
     <string name="vd_pin_display_id">虚拟屏编号</string>
