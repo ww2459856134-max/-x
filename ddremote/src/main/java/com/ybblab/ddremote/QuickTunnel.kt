@@ -71,6 +71,9 @@ object QuickTunnel {
                 builder.environment()["GODEBUG"] = "netdns=go"
                 builder.environment()["SSL_CERT_DIR"] =
                     "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+                val configHome = File(appContext.filesDir, ".config").also { it.mkdirs() }
+                builder.environment()["HOME"] = appContext.filesDir.absolutePath
+                builder.environment()["XDG_CONFIG_HOME"] = configHome.absolutePath
                 builder.redirectInput(resolv)
                 builder.redirectErrorStream(true)
                 val child = builder.start()
