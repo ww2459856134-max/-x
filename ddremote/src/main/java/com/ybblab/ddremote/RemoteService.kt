@@ -326,6 +326,7 @@ class RemoteService : Service() {
             return null
         }
         server = replacement
+        QuickTunnel.server = replacement
         mainHandler.post {
             if (!destroyed && !intentionalStop) {
                 app.lan.attach(replacement)
@@ -376,6 +377,7 @@ class RemoteService : Service() {
         intentionalStop = true
         server?.stopAccepting()
         QuickTunnel.stop()
+        QuickTunnel.server = null
         try {
             if (fromNotification) app.sessions.markDisabledFromNotification()
             app.accountless.stop()
