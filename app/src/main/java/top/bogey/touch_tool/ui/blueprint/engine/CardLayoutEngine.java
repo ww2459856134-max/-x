@@ -601,6 +601,8 @@ public final class CardLayoutEngine {
         }
         float f26 = (f20 <= 0.0f || f25 <= 0.0f) ? 0.0f : f8;
         float fCeil = ((float) Math.ceil(Math.max(14 * gridSize, Math.max(Math.max(fMeasureWidth, f23), Math.max(Math.max(fComputeVerticalStripWidth, f24), Math.max((f20 + f26) + f25, Math.max(node.description.length() == 0 ? 0.0f : cardLayoutEngine.measurer.measureWidth(node.description, f16, false) + (f8 * 2.5f), (node.errorSeverity <= 0 || node.errorText.length() == 0) ? 0.0f : cardLayoutEngine.measurer.measureWidth(node.errorText, f16, false) + (2.5f * f8)))))) / gridSize)) * gridSize;
+        // 防止长针脚标题/描述/报错把动作卡片无限撑宽，手机上只保留紧凑的 16 格上限。
+        fCeil = Math.min(fCeil, 16.0f * gridSize);
         node.ellipsizedTitle = cardLayoutEngine.ellipsizeText(node.title, Math.max(f9, ((fCeil - f8) - f9) - (0.25f * gridSize)), f12, false);
         node.lod1EllipsizedTitle = cardLayoutEngine.ellipsizeText(node.title, Math.max(10.0f, fCeil - f10), 1.95f * gridSize, false);
         String strEllipsizeText = "";
@@ -1538,7 +1540,10 @@ public final class CardLayoutEngine {
             pinNode2.netFlagWorldRect.setEmpty();
             pinNode2.netFlagEllipsized = "";
         }
-        // 无线连接功能已移除（_65s）：不再计算/显示任何网络旗帜
+        updateNetFlagsForVisibleList(task, node, node.topPins, gridSize);
+        updateNetFlagsForVisibleList(task, node, node.bottomPins, gridSize);
+        updateNetFlagsForVisibleList(task, node, node.leftPins, gridSize);
+        updateNetFlagsForVisibleList(task, node, node.rightPins, gridSize);
     }
 
     /* JADX WARN: Code duplicated, block: B:65:0x0108  */
