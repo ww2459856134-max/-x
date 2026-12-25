@@ -1096,9 +1096,6 @@ public final class CardLayoutEngine {
 
     final ArrayList<CardButtonHit> buildToolbarButtons(Task task, CardNode node, Action action) {
         ArrayList<CardButtonHit> arrayList = new ArrayList<>(8);
-        if (action instanceof IfConditionAction) {
-            arrayList.add(new CardButtonHit(CardButtonKind.ADD_PARAM, null, null, false, false, 30, null));
-        }
         switch (WhenMappings.$EnumSwitchMapping$2[node.kind.ordinal()]) {
             case 1:
                 arrayList.add(new CardButtonHit(CardButtonKind.ADD_PARAM, null, null, false, false, 30, null));
@@ -1150,6 +1147,10 @@ public final class CardLayoutEngine {
                     arrayList.add(new CardButtonHit(CardButtonKind.TRIAL, null, null, false, false, 30, null));
                 }
                 break;
+        }
+        // 如果卡片的加号放在工具栏中间，不占第一个位置
+        if (action instanceof IfConditionAction) {
+            arrayList.add(new CardButtonHit(CardButtonKind.ADD_PARAM, null, null, false, false, 30, null));
         }
         arrayList.add(new CardButtonHit(CardButtonKind.LOCK, null, null, node.locked, false, 22, null));
         if (!(action instanceof CustomStartAction)) {
