@@ -1,10 +1,18 @@
 package top.bogey.touch_tool.ui.setting;
 
 import android.app.Activity;
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
@@ -19,6 +27,14 @@ import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -43,7 +59,10 @@ import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -54,6 +73,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import top.bogey.touch_tool.service.super_user.CmdResult;
@@ -76,6 +96,10 @@ public final class AppUpdater {
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int PROBE_TIMEOUT_MS = 3000;
+    private static final String UPDATE_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmxFM5tzV16ROr1OM28sgxvIFrgs/zTyV5X5V06PiWUb7AxTgb10eeYAbshieZC8Uqu5RJI2KlTnrstLDxBETQA==";
+    private static final long PROBE_CACHE_MS = 6L * 60L * 60L * 1000L;
+    private static final long PROBE_FAIL_MS = 30L * 60L * 1000L;
+    private static final long SOURCE_FAIL_MS = 10L * 60L * 1000L;
     private static volatile boolean busy;
     private static final AtomicLong CHECK_SEQ = new AtomicLong();
     private static volatile AlertDialog checkingDialog;
@@ -118,6 +142,8 @@ public final class AppUpdater {
         String sha256;
         long size;
         String notes;
+        String channel = "stable";
+        long minVersionCode = 0L;
     }
 
     public static void showSourceDialog(Activity activity) {
@@ -139,6 +165,56 @@ public final class AppUpdater {
                 .show();
     }
 
+    public static void scheduleBackgroundCheck(Context context) {
+        try {
+            Constraints constraints = new Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build();
+            PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(UpdateCheckWorker.class, 12, TimeUnit.HOURS)
+                    .setConstraints(constraints)
+                    .build();
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    "app_update_check", ExistingPeriodicWorkPolicy.KEEP, request);
+        } catch (Throwable error) {
+            AppLog.e(error);
+        }
+    }
+
+    public static void backgroundCheck(Context context) {
+        try {
+            List<String> sources = resolveSources(context, false);
+            Release release = fetchBest(context, sources, false);
+            PackageInfo current = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            long installed = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
+            if (release.versionCode <= installed) return;
+            SharedPreferences p = prefs(context);
+            if (p.getString(KEY_ANNOUNCED, "").equals(String.valueOf(release.versionCode))) return;
+            p.edit().putString(KEY_ANNOUNCED, String.valueOf(release.versionCode)).apply();
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) return;
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager != null && Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(new NotificationChannel("app_update", "软件更新", NotificationManager.IMPORTANCE_DEFAULT));
+            }
+            Intent intent = new Intent(context, top.bogey.touch_tool.ui.MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pending = PendingIntent.getActivity(context, 1001, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            android.app.Notification notification = new NotificationCompat.Builder(context, "app_update")
+                    .setSmallIcon(top.bogey.touch_tool.R.drawable.icon_download)
+                    .setContentTitle("点击助手B 有新版本")
+                    .setContentText(release.versionName + " 可更新")
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .build();
+            NotificationManagerCompat.from(context).notify(1001, notification);
+            diag(context, "background check found " + release.versionName + " " + release.versionCode);
+        } catch (Throwable error) {
+            AppLog.e(error);
+            diag(context, "background check failed: " + error);
+        }
+    }
+
     public static void autoCheck(Activity activity) {
         if (busy || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         long now = System.currentTimeMillis();
@@ -152,7 +228,7 @@ public final class AppUpdater {
         if (!manual && busy) return;
         long seq = CHECK_SEQ.incrementAndGet();
         busy = true;
-        List<String> sources = resolveSources(activity);
+        List<String> sources = resolveSources(activity, manual);
         Handler handler = new Handler(Looper.getMainLooper());
         AlertDialog progress = null;
         if (manual) {
@@ -175,7 +251,7 @@ public final class AppUpdater {
             Release result = null;
             Exception failure = null;
             try {
-                result = fetchBest(activity, sources);
+                result = fetchBest(activity, sources, manual);
             } catch (Exception error) {
                 failure = error;
             }
@@ -215,19 +291,21 @@ public final class AppUpdater {
         }, "app-update-check").start();
     }
 
-    /** 并行读取所有清单源，取 versionCode 最高的那个，避免单个源缓存/超时导致误报已是最新。 */
-    private static Release fetchBest(Activity activity, List<String> sources) throws Exception {
+    /** 并行读取清单源，取 versionCode 最高的那个；失败源加入 10 分钟黑名单。 */
+    private static Release fetchBest(Context context, List<String> sources, boolean manual) throws Exception {
         if (sources.isEmpty()) throw new Exception("没有可用的更新源");
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, sources.size()));
         List<Callable<Release>> tasks = new ArrayList<>();
         for (String source : sources) {
             tasks.add(() -> {
                 try {
-                    Release release = fetchRelease(activity, source);
-                    diag(activity, "manifest source ok: " + source + " version=" + release.versionName + " code=" + release.versionCode);
+                    Release release = fetchRelease(context, source);
+                    clearSourceFailed(context, source);
+                    diag(context, "manifest source ok: " + source + " version=" + release.versionName + " code=" + release.versionCode);
                     return release;
                 } catch (Exception error) {
-                    diag(activity, "manifest source failed: " + source + " => " + error);
+                    markSourceFailed(context, source);
+                    diag(context, "manifest source failed: " + source + " => " + error);
                     throw error;
                 }
             });
@@ -235,7 +313,7 @@ public final class AppUpdater {
         Exception lastError = null;
         Release best = null;
         try {
-            List<Future<Release>> futures = pool.invokeAll(tasks, 8, TimeUnit.SECONDS);
+            List<Future<Release>> futures = pool.invokeAll(tasks, 3, TimeUnit.SECONDS);
             for (Future<Release> future : futures) {
                 if (future.isCancelled()) continue;
                 try {
@@ -249,24 +327,57 @@ public final class AppUpdater {
             pool.shutdownNow();
         }
         if (best == null) throw lastError == null ? new Exception("所有更新源均不可用") : lastError;
-        diag(activity, "manifest best: " + best.versionName + " code=" + best.versionCode + " url=" + best.apkUrl);
+        String accepted = prefs(context).getString("update_channel", "stable");
+        if (!"stable".equals(best.channel) && !accepted.equals(best.channel)) {
+            throw new Exception("当前版本只接受稳定频道更新");
+        }
+        diag(context, "manifest best: " + best.versionName + " code=" + best.versionCode + " url=" + best.apkUrl);
         return best;
     }
 
-    private static List<String> resolveSources(Context context) {
-        List<String> result = new ArrayList<>();
-        String url = prefs(context).getString(KEY_URL, "").trim();
-        if (!url.isEmpty()) result.add(normalizeUrl(url));
+    private static String sourceKey(String url) {
+        int query = url.indexOf('?');
+        return query < 0 ? url : url.substring(0, query);
+    }
+
+    private static boolean sourceBlacklisted(Context context, String url) {
+        return prefs(context).getLong("fail:" + sourceKey(url), 0L) > System.currentTimeMillis();
+    }
+
+    private static void markSourceFailed(Context context, String url) {
+        prefs(context).edit().putLong("fail:" + sourceKey(url), System.currentTimeMillis() + SOURCE_FAIL_MS).apply();
+    }
+
+    private static void clearSourceFailed(Context context, String url) {
+        prefs(context).edit().remove("fail:" + sourceKey(url)).apply();
+    }
+
+    private static List<String> resolveSources(Context context, boolean manual) {
+        List<String> manualSources = new ArrayList<>();
+        String configured = prefs(context).getString(KEY_URL, "").trim();
+        if (!configured.isEmpty()) manualSources.add(normalizeUrl(configured));
         File local = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go/update.json");
-        if (local.isFile()) result.add(local.getAbsolutePath());
+        if (local.isFile()) manualSources.add(local.getAbsolutePath());
         long now = System.currentTimeMillis();
-        result.add("https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
-        result.add("https://gh-proxy.com/https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
-        result.add("https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/latest/download/update.json?t=" + now);
+        manualSources.add("https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
+        manualSources.add("https://gh-proxy.com/https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
+        manualSources.add("https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/latest/download/update.json?t=" + now);
         for (String fallback : DEFAULT_SOURCES) {
-            if (!result.contains(fallback)) result.add(fallback);
+            if (!manualSources.contains(fallback)) manualSources.add(fallback);
         }
-        return result;
+        if (manual) return manualSources;
+        // 自动检查只取主源和一个备用源，减少请求和等待。
+        List<String> automatic = new ArrayList<>();
+        if (!configured.isEmpty()) automatic.add(normalizeUrl(configured));
+        if (local.isFile()) automatic.add(local.getAbsolutePath());
+        for (int i = 2; automatic.size() < 2 && i < manualSources.size(); i++) {
+            String candidate = manualSources.get(i);
+            if (!automatic.contains(candidate)) automatic.add(candidate);
+        }
+        List<String> filtered = new ArrayList<>();
+        for (String source : automatic) if (!sourceBlacklisted(context, source)) filtered.add(source);
+        if (filtered.isEmpty()) filtered = automatic;
+        return filtered;
     }
 
     private static String normalizeUrl(String value) {
@@ -276,7 +387,8 @@ public final class AppUpdater {
 
     private static Release fetchRelease(Context context, String source) throws Exception {
         String body = readText(source, MANIFEST_LIMIT);
-        JSONObject json = new JSONObject(body);
+        JSONObject outer = new JSONObject(body);
+        JSONObject json = verifySignedManifest(outer);
         Release release = new Release();
         release.versionCode = json.getLong("versionCode");
         release.versionName = json.optString("versionName", String.valueOf(release.versionCode));
@@ -284,6 +396,8 @@ public final class AppUpdater {
         release.sha256 = json.getString("sha256").toLowerCase(Locale.ROOT);
         release.size = json.optLong("size", 0L);
         release.notes = json.optString("notes", "");
+        release.channel = json.optString("channel", "stable");
+        release.minVersionCode = json.optLong("minVersionCode", 0L);
         if (release.versionCode <= 0 || primary.isEmpty() || !release.sha256.matches("[0-9a-f]{64}")) {
             throw new Exception("更新清单格式不正确");
         }
@@ -302,6 +416,22 @@ public final class AppUpdater {
         return release;
     }
 
+    /** 清单必须包含 payload + signature；用内置 ECDSA P-256 公钥验证后才接受。 */
+    private static JSONObject verifySignedManifest(JSONObject outer) throws Exception {
+        String payloadText = outer.optString("payload", "");
+        String signatureText = outer.optString("signature", "");
+        if (payloadText.isEmpty() || signatureText.isEmpty()) throw new Exception("更新清单未签名");
+        byte[] payload = android.util.Base64.decode(payloadText, android.util.Base64.DEFAULT);
+        byte[] signature = android.util.Base64.decode(signatureText, android.util.Base64.DEFAULT);
+        PublicKey key = KeyFactory.getInstance("EC").generatePublic(
+                new X509EncodedKeySpec(android.util.Base64.decode(UPDATE_PUBLIC_KEY, android.util.Base64.DEFAULT)));
+        java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
+        verifier.initVerify(key);
+        verifier.update(payload);
+        if (!verifier.verify(signature)) throw new Exception("更新清单签名校验失败");
+        return new JSONObject(new String(payload, StandardCharsets.UTF_8));
+    }
+
     private static String resolveUrl(String source, String value) throws Exception {
         if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("file:")) return value;
         if (value.startsWith("/")) return new File(value).toURI().toString();
@@ -318,8 +448,8 @@ public final class AppUpdater {
             stream = new BufferedInputStream(new java.io.FileInputStream(file));
         } else {
             URLConnection connection = new URL(source).openConnection();
-            connection.setConnectTimeout(5000);
-            connection.setReadTimeout(5000);
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3000);
             if (connection instanceof HttpURLConnection) {
                 HttpURLConnection http = (HttpURLConnection) connection;
                 http.setInstanceFollowRedirects(true);
@@ -370,10 +500,12 @@ public final class AppUpdater {
         File part = new File(target.getParentFile(), target.getName() + ".part");
         ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
         AlertDialog progress = new MaterialAlertDialogBuilder(activity)
                 .setTitle("正在下载 " + release.versionName)
                 .setMessage("多源下载，失败自动切换")
                 .setView(bar)
+                .setNegativeButton("取消", (dialog, which) -> cancelled.set(true))
                 .setCancelable(false)
                 .show();
         Handler handler = new Handler(Looper.getMainLooper());
@@ -393,7 +525,7 @@ public final class AppUpdater {
                     String url = urls.get(i);
                     try {
                         diag(activity, "download source " + (i + 1) + "/" + urls.size() + ": " + url);
-                        downloadSource(release, url, target, part, bar, handler, progress);
+                        downloadSource(release, url, target, part, bar, handler, progress, cancelled);
                         if (release.size > 0 && target.length() != release.size) throw new Exception("APK 大小不正确");
                         if (!verifyFile(target, release)) throw new Exception("APK SHA-256 校验失败");
                         handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
@@ -411,11 +543,15 @@ public final class AppUpdater {
                 if (target.isFile() && !verifyFile(target, release)) target.delete();
                 handler.post(() -> {
                     progress.dismiss();
-                    new MaterialAlertDialogBuilder(activity)
-                            .setTitle("下载失败")
-                            .setMessage((error.getMessage() == null ? error.toString() : error.getMessage()) + "\n\n已保留断点，下次重试会继续下载。")
-                            .setPositiveButton("确定", null)
-                            .show();
+                    if (cancelled.get()) {
+                        Toast.makeText(activity, "已取消，断点已保留", Toast.LENGTH_SHORT).show();
+                    } else {
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle("下载失败")
+                                .setMessage((error.getMessage() == null ? error.toString() : error.getMessage()) + "\n\n已保留断点，下次重试会继续下载。")
+                                .setPositiveButton("确定", null)
+                                .show();
+                    }
                 });
             }
         }, "app-update-download").start();
@@ -439,7 +575,7 @@ public final class AppUpdater {
         List<Future<RankedSource>> futures = new ArrayList<>();
         try {
             for (String url : urls) {
-                futures.add(pool.submit(() -> probeSource(url)));
+                futures.add(pool.submit(() -> probeSource(activity, url)));
             }
             List<RankedSource> good = new ArrayList<>();
             List<RankedSource> bad = new ArrayList<>();
@@ -472,7 +608,31 @@ public final class AppUpdater {
         }
     }
 
-    private static RankedSource probeSource(String url) {
+    private static String networkKey(Context context) {
+        try {
+            ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+            Network network = manager == null ? null : manager.getActiveNetwork();
+            if (network == null) return "offline";
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            String type = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "wifi"
+                    : caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "mobile" : "other";
+            LinkProperties properties = manager.getLinkProperties(network);
+            return type + ":" + (properties == null ? "" : properties.getInterfaceName());
+        } catch (Throwable ignored) {
+            return "unknown";
+        }
+    }
+
+    private static RankedSource probeSource(Context context, String url) {
+        String key = "probe:" + networkKey(context) + ":" + Integer.toHexString(url.hashCode());
+        SharedPreferences p = prefs(context);
+        long cacheTime = p.getLong(key + ":ts", 0L);
+        long cacheScore = p.getLong(key + ":score", 0L);
+        long now = System.currentTimeMillis();
+        if (cacheTime > 0) {
+            if (cacheScore > 0 && now - cacheTime < PROBE_CACHE_MS) return new RankedSource(url, 1000L, cacheScore, true);
+            if (cacheScore == 0 && now - cacheTime < PROBE_FAIL_MS) return new RankedSource(url, 1L, 0L, false);
+        }
         long start = System.currentTimeMillis();
         int totalRead = 0;
         try {
@@ -491,7 +651,10 @@ public final class AppUpdater {
                 http.setRequestProperty("Accept-Encoding", "identity");
                 http.setRequestProperty("User-Agent", "TouchtoolB-Updater/1.0");
                 int code = http.getResponseCode();
-                if (code != 200 && code != 206) return new RankedSource(url, 1, 0, false);
+                if (code != 200 && code != 206) {
+                    p.edit().putLong(key + ":score", 0L).putLong(key + ":ts", now).apply();
+                    return new RankedSource(url, 1, 0, false);
+                }
                 try (InputStream input = http.getInputStream()) {
                     int n;
                     while (totalRead < buffer.length && (n = input.read(buffer, totalRead, Math.min(8192, buffer.length - totalRead))) != -1) {
@@ -508,13 +671,15 @@ public final class AppUpdater {
                 }
             }
         } catch (Throwable ignored) {
-            // 超时也保留已经读到的字节，按真实速度排序；读不到则视为不可用。
         }
         long duration = Math.max(1L, System.currentTimeMillis() - start);
+        long score = totalRead * 1000L / duration;
+        p.edit().putLong(key + ":score", totalRead > 0 ? score : 0L).putLong(key + ":ts", now).apply();
         return new RankedSource(url, duration, totalRead, totalRead > 0);
     }
 
-    private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress) throws Exception {
+
+    private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) throws Exception {
         boolean local = url.startsWith("file:") || !url.contains("://");
         if (part.isFile() && release.size > 0 && part.length() >= release.size) {
             if (verifyFile(part, release)) {
@@ -531,7 +696,7 @@ public final class AppUpdater {
             long total = release.size > 0 ? release.size : source.length();
             InputStream input = new BufferedInputStream(new FileInputStream(source));
             OutputStream out = new BufferedOutputStream(new FileOutputStream(part));
-            copyWithProgress(input, out, 0, total, bar, handler, progress, sourceLabel);
+            copyWithProgress(input, out, 0, total, bar, handler, progress, sourceLabel, cancelled);
             if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确");
             moveToTarget(part, target);
             return;
@@ -563,7 +728,6 @@ public final class AppUpdater {
                 }
                 append = true;
             } else if (code == 200) {
-                // 服务端不支持 Range：丢弃旧断点，重新下载。
                 append = false;
                 have = 0L;
             } else {
@@ -577,7 +741,7 @@ public final class AppUpdater {
             append = false;
         }
         OutputStream out = new BufferedOutputStream(new FileOutputStream(part, append));
-        copyWithProgress(input, out, have, release.size, bar, handler, progress, sourceLabel);
+        copyWithProgress(input, out, have, release.size, bar, handler, progress, sourceLabel, cancelled);
         if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确，已下载 " + part.length() + "/" + release.size);
         moveToTarget(part, target);
     }
@@ -593,7 +757,7 @@ public final class AppUpdater {
         }
     }
 
-    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress, String sourceLabel) throws Exception {
+    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
         long lastPosted = 0;
         long lastTime = System.currentTimeMillis();
         long sessionStart = lastTime;
@@ -602,6 +766,7 @@ public final class AppUpdater {
             byte[] buffer = new byte[64 * 1024];
             int read;
             while ((read = input.read(buffer)) != -1) {
+                if (cancelled != null && cancelled.get()) throw new Exception("已取消");
                 output.write(buffer, 0, read);
                 done += read;
                 long now = System.currentTimeMillis();
@@ -616,7 +781,8 @@ public final class AppUpdater {
                     final double finalSpeed = speed;
                     handler.post(() -> {
                         bar.setProgress(finalPercent);
-                        progress.setMessage(String.format(Locale.ROOT, "%s · %.1f / %.1f MB · %.2f MB/s", sourceLabel, finalDone / 1048576.0, total / 1048576.0, finalSpeed));
+                        long remain = finalSpeed > 0 && total > finalDone ? (long) ((total - finalDone) / 1048576.0 / finalSpeed) : 0L;
+                        progress.setMessage(String.format(Locale.ROOT, "%s · %.1f / %.1f MB · %.2f MB/s · 剩余 %d:%02d", sourceLabel, finalDone / 1048576.0, total / 1048576.0, finalSpeed, remain / 60, remain % 60));
                     });
                 }
             }
