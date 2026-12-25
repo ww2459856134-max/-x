@@ -250,6 +250,21 @@ public class MainAccessibilityService extends AccessibilityService {
         return Boolean.TRUE.equals(enabled.getValue()) && isConnected();
     }
 
+    /**
+     * KeepAliveFloatView 是手动执行悬浮窗的宿主。之前由透明的 FloatViewActivity 自动启动创建，
+     * 但那样会在无障碍重连时闪一下透明 Activity；现在由服务直接创建，避免闪烁又保证手动悬浮窗能显示。
+     */
+    private void ensureKeepAliveFloatView() {
+        if (!isEnabled()) return;
+        if (FloatWindow.getView(KeepAliveFloatView.class.getName()) != null) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (!isEnabled()) return;
+            if (FloatWindow.getView(KeepAliveFloatView.class.getName()) == null) {
+                new KeepAliveFloatView(this).show();
+            }
+        });
+    }
+
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     public void setEnabled(boolean bool) {
         enabled.setValue(bool);
@@ -267,6 +282,7 @@ public class MainAccessibilityService extends AccessibilityService {
             initTTS();
             SuperUser.getInstance().init(result -> {
             });
+            ensureKeepAliveFloatView();
         } else {
             if (systemEventReceiver != null) systemEventReceiver.unregister();
             systemEventReceiver = null;
