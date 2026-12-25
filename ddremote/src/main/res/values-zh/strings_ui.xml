@@ -543,9 +543,9 @@
     <string name="ui_browser_pair_public_ready">临时公网隧道已开启，这个链接可在任意网络打开。</string>
     <string name="ui_browser_pair_public_starting">正在启动临时公网隧道…</string>
     <string name="ui_browser_pair_public_failed">公网隧道启动失败，仍可使用局域网链接。</string>
-    <string name="ui_browser_pair_public_hint">随机 ophl.link 地址会保持到远控关闭或你停止公网隧道。</string>
+    <string name="ui_browser_pair_public_hint">随机 hostc.app 地址会保持到远控关闭或你停止公网隧道。</string>
     <string name="ui_browser_pair_stop">停止公网隧道</string>
     <string name="ui_public_browser_title">公网浏览器控制</string>
-    <string name="ui_public_browser_desc">手机只开移动数据也能被浏览器控制。使用 OpenHole 临时公网隧道，不需要账号，也不需要同一 Wi-Fi。</string>
-    <string name="ui_public_browser_hint">完成机主验证并生成配对码后，点“浏览器控制”启动 OpenHole 临时公网隧道。</string>
+    <string name="ui_public_browser_desc">手机只开移动数据也能被浏览器控制。使用 hostc 临时公网隧道，不需要账号，也不需要同一 Wi-Fi。</string>
+    <string name="ui_public_browser_hint">完成机主验证并生成配对码后，点“浏览器控制”启动 hostc 临时公网隧道。</string>
 </resources>
