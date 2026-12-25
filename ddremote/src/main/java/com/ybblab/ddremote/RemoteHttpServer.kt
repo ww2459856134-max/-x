@@ -114,6 +114,7 @@ class RemoteHttpServer(
     @Volatile private var lastAuthFailLogAt = 0L
     @Volatile private var lastLeakLogAt = 0L
     private var listener: ServerSocket? = null
+    private var publicListener: SSLServerSocket? = null
     @Volatile private var sslContext: SSLContext? = null
     private val lan = AtomicReference<LanListener?>()
     private val lanHandshakeSlots = Semaphore(8)
@@ -697,6 +698,53 @@ class RemoteHttpServer(
 
     internal fun isRunning() = running
 
+    /** Opens a loopback-only TLS endpoint for an on-device Cloudflare Quick Tunnel, so Wi-Fi is not required. */
+    @Synchronized internal fun openPublicLoopback(): Boolean {
+        if (!running) return false
+        publicListener?.let { return !it.isClosed }
+        val tls = sslContext ?: return false
+        val socket = runCatching {
+            (tls.serverSocketFactory.createServerSocket(PUBLIC_PORT, 8, InetAddress.getByName("127.0.0.1")) as SSLServerSocket).apply {
+                enabledProtocols = supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            }
+        }.getOrNull() ?: return false
+        publicListener = socket
+        acceptPublicConnections(socket)
+        return true
+    }
+
+    @Synchronized internal fun closePublicLoopback() {
+        runCatching { publicListener?.close() }
+        publicListener = null
+    }
+
+    private fun acceptPublicConnections(socket: ServerSocket) {
+        Thread({
+            while (running) {
+                val raw = try {
+                    socket.accept()
+                } catch (_: SocketException) {
+                    break
+                }
+                if (!handshakeSlots.tryAcquire()) {
+                    runCatching { raw.close() }
+                    continue
+                }
+                clients.add(raw)
+                var admission: ConnectionAdmission? = null
+                try {
+                    val pending = ConnectionAdmission(raw, handshakeSlots)
+                    admission = pending
+                    socketWorkers.execute { acceptAndHandle(raw, pending, null, true) }
+                } catch (_: Exception) {
+                    if (admission == null) handshakeSlots.release() else admission.release()
+                    clients.remove(raw)
+                    runCatching { raw.close() }
+                }
+            }
+        }, "remote-public-accept").apply { isDaemon = true; start() }
+    }
+
     @Synchronized internal fun openLan(address: Inet4Address, subnet: IpPrefix): Boolean {
         if (!running || !LanAccess.isPrivateLanAddress(address) || !subnet.contains(address)) return false
         closeLan()
@@ -785,7 +833,7 @@ class RemoteHttpServer(
         }
     }
 
-    private fun acceptAndHandle(raw: Socket, admission: ConnectionAdmission, lanEntry: LanListener?) {
+    private fun acceptAndHandle(raw: Socket, admission: ConnectionAdmission, lanEntry: LanListener?, publicEntry: Boolean = false) {
         var ssl: SSLSocket? = null
         var peerIp = ""
         var counted = false
@@ -798,6 +846,10 @@ class RemoteHttpServer(
                 ssl = raw as SSLSocket
                 peerAddress = raw.inetAddress
                 viaTailnet = false
+            } else if (publicEntry) {
+                ssl = raw as SSLSocket
+                peerAddress = raw.inetAddress
+                viaTailnet = true
             } else if (secret != null) {
                 raw.soTimeout = BRIDGE_AUTH_TIMEOUT_MS
                 val header = ByteArray(BRIDGE_HEADER_BYTES)
@@ -2242,6 +2294,7 @@ class RemoteHttpServer(
     @Synchronized override fun close() {
         stopAccepting()
         closeLan()
+        closePublicLoopback()
         unwatchNetwork()
         bridge.removeFrameListener(frameListener)
         bridge.removeH264Listener(h264Listener)
@@ -2736,6 +2789,7 @@ class RemoteHttpServer(
         private const val MAX_PAIR_PER_MIN_LAN = 12
         private const val MAX_PAIR_PER_MIN_LOOPBACK = 24
         const val PORT = 47820
+        const val PUBLIC_PORT = 47821
         /** Hostname of an active Cloudflare Quick Tunnel. Only this host may use the LAN listener while set. */
         @Volatile internal var publicHost: String? = null
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
