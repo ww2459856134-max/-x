@@ -114,9 +114,6 @@
     <string name="if_action_condition_mode">条件组合</string>
     <string name="pin_add_condition">添加条件</string>
 
-    <string name="else_if_action">否则如果…就…</string>
-    <string name="else_if_action_desc">从上往下判断多个条件，执行第一个满足条件的分支，都不满足时执行未达成节点</string>
-    <string name="else_if_action_help">每个分支是一组「条件 + 执行」针脚，可点加号继续添加分支。条件从上往下依次判断，第一个成立的执行后立即结束，后面的条件不再判断；全部不成立才走「未达成」</string>
     <string name="pin_add_if">添加分支</string>
 
     <string name="wait_if_action">等待条件成立</string>
@@ -196,17 +193,11 @@
     <string name="parallel_action_timeout">超时(ms)</string>
     <string name="parallel_action_result">结果</string>
     <string name="parallel_action_complete">结束</string>
-    <string name="try_catch_action">异常捕获</string>
-    <string name="try_catch_action_desc">尝试线里任何动作出错都会被接住转走出错线，任务不中断；出错原因写入错误信息输出口</string>
-    <string name="try_catch_action_try">尝试执行</string>
-    <string name="try_catch_action_catch">出错执行</string>
-    <string name="try_catch_action_error">错误信息</string>
     <string name="parallel_action_mode">完成模式</string>
     <string name="parallel_action_winner">胜出分支序号</string>
     <string name="parallel_action_help_title">并行执行 · 使用说明</string>
     <!-- 通用动作帮助：具体动作 -->
     <string name="help_if_logic">【功能】条件成立走"是"，不成立走"否"，是蓝图里做分支的主要动作。\n【针脚】\n· 出"是"：条件成立时执行\n· 出"否"：条件不成立时执行\n· 入"条件"：连一个输出布尔的动作（如数值比较、文本包含、布尔与/或）\n【参数】无额外参数，条件完全由连入的动作决定。\n【用法】点击按钮前先判断：查找控件→是否找到(布尔)→如果→是：点击；否：提示。\n【避坑】\n· 条件输入可以连多个判断动作，默认全部满足才成立，要"任一满足"请用布尔或(OR)动作\n· 不要把执行针脚连到条件输入上，类型不匹配</string>
-    <string name="help_else_if_logic">【功能】否则如果：和"如果"串联组成多重判断，前面都不成立时才判断本条。\n【针脚】\n· 入"执行"：连上一个"如果/否则如果"的"否"出口\n· 入"条件"：本条的判断条件\n· 出"执行"：本条成立时走\n· 出"否则"：所有条件都不成立时走（可省略）\n【用法】如果A→否则如果B→否则如果C→否则，形成互斥分支。\n【避坑】顺序很重要：从上到下只命中第一个成立的条件，把最可能/最严格的放前面。</string>
     <string name="help_wait_if_logic">【功能】阻塞等待条件成立后才继续，适合等界面加载、等弹窗出现。\n【针脚】\n· 入"条件"：要等待的布尔条件\n· 出"是"：条件成立后走\n· 出"否"：超时仍未成立时走\n【参数】\n· 超时(ms)：最长等多久，0 表示一直等\n· 间隔(ms)：每隔多久检查一次条件，推荐 200~500\n【避坑】\n· 等待期间整个任务流程停在这里，其他动作不会执行\n· 条件是"查找控件是否找到"时，注意和查找控件自身超时叠加的等待时间</string>
     <string name="help_switch_logic">【功能】把一个文本值和各分支标签比较，命中哪条走哪条，类似多路开关。\n【针脚】\n· 入"文本"：要匹配的值（如 OCR 结果、变量）\n· 分支：点"+"添加，每个分支针脚设置一个标签，值等于标签就执行该分支\n· 出"默认"：全部不匹配时走\n【用法】OCR 识别按钮文字→多分支：标签分别填"确定/取消/其他"，各自连不同流程。\n【避坑】\n· 标签匹配是精确比较，注意大小写和空格\n· 多个分支标签相同只会走第一个</string>
     <string name="help_choice_logic">【功能】在指定屏幕范围内出现多个可选目标时，随机或按条件选一个执行。\n【针脚】\n· 入"位置"：锚点参考（默认屏幕中心）\n· 分支：点"+"添加候选分支\n· 出"默认"：没有分支可选时走\n【参数】\n· 超时(ms)：等待候选出现的时间\n【避坑】主要用于广告弹窗多按钮等"随便点哪个都行"的场景；要精确选择请用条件判断。</string>
@@ -214,7 +205,6 @@
     <string name="help_while_logic">【功能】条件成立就一直重复执行，适合轮询等待+重试。\n【针脚】\n· 入"条件"：循环继续的条件\n· 出"循环体"：重复执行的流程\n· 出"完成"：条件不成立结束循环后走\n· 出"跳出"：提前退出\n【参数】\n· 最大次数：保险丝，防止死循环，建议都填上\n【避坑】循环体里必须有让条件变化的动作（如点击关闭弹窗），否则靠最大次数兜底；轮询场景优先考虑"等待条件"更简洁。</string>
     <string name="help_sequence_logic">【功能】把多个子流程串成一组按顺序执行，全部完成后走"完成"。\n【针脚】\n· 分支：点"+"添加，按顺序依次执行\n· 出"完成"：全部分支执行完后走\n【参数】\n· 分支间隔(毫秒)：每个分支之间的间隔\n【用法】把一段固定流程（打开APP→等广告→关闭）打包成一个顺序块，蓝图更整洁。\n【避坑】任一分支中途"未达成"不影响后续分支继续执行，需要失败即停请用并行执行的快速失败或错误捕获。</string>
     <string name="help_random_logic">【功能】按权重随机选择一个分支执行。\n【针脚】\n· 分支：点"+"添加候选分支\n· 出"完成"：被选中的分支执行完后走\n【参数】\n· 执行次数：随机执行的次数\n· 允许重复：同一分支是否可能被再次选中\n· 分支权重：格式如 7,3,1（按分支顺序逗号分隔），留空=等概率\n【避坑】权重数量要和分支数一致，否则退化为等概率。</string>
-    <string name="help_try_catch_logic">【功能】错误捕获："尝试"里的流程中途出错时，改走"出错"分支，任务不会整体中断。\n【针脚】\n· 出"尝试"：正常流程\n· 出"出错"：出错时走（接备用方案或提示）\n· 出"错误信息"：输出错误描述文本\n【用法】包住"可能失败"的段：查找控件找不到会走未达成，配合出错分支做兜底。\n【避坑】\n· 只捕获运行期错误，业务上的"未达成"（如查找走了else）不算错误\n· 嵌套使用时内层先捕获</string>
     <string name="help_delay">【功能】暂停指定时长后继续，用于等界面加载、限速操作。\n【针脚】标准执行入/出。\n【参数】\n· 延时(ms)：最小/最大两个值，运行时在区间内取随机数（拟人化）；也可连变量动态决定\n· 区间插值(v73)：最小/最大针脚旁变量按钮可绑区间变量，支持 {下限}~{上限} 写法\n【用法】点击后等界面刷新：点击→延时1000→下一步。\n【避坑】\n· 固定延时是"盲等"，界面加载快慢不一时优先用"等待条件"\n· 长延时放在并行块里别阻塞其他分支</string>
     <string name="help_find_node">【功能】在当前屏幕的无障碍控件树中查找节点，输出节点供点击/取文本/判断使用。\n【针脚】\n· 出"找到"：找到后走（推荐先接"存入变量"保存节点）\n· 出"未找到"：超时没找到走\n· 出"结果"：找到的节点（连到"点击控件/输入文本"的节点输入）\n· 出"数量"：找到的个数\n【参数】\n· 文本/ID/类名/描述：四个条件可组合，留空=不按该条件筛\n· 匹配方式（每个条件独立）：包含=部分匹配；正则=如 确[定认]；精确=全字相等（类名可写简名 Button）\n· 排序：0=按屏幕遍历顺序；也可按文本/类名排序\n· 取第N个：配合排序定位，负数从末尾倒数（-1=最后一个）\n· 超时/间隔：时限内每间隔ms重找，找到立即返回\n【用法】查找控件(文本"确定",精确)→存入变量→点击控件。\n【避坑】\n· 节点跨界面会失效，找到后尽快用\n· 条件太宽会匹配到很多节点，用排序+取第N个精确定位\n· 部分应用控件无文本，优先用ID或类名+正则</string>
     <string name="help_get_variable">【功能】读取任务里已保存的变量值。\n【针脚】\n· 出"值"：变量当前值，连到需要数据的输入针脚\n【用法】存入变量(计数=1)→循环体里读变量→加1→再存回。\n【避坑】变量必须先用"存入变量"创建过，否则报错；变量只在任务运行期间存在，跨任务传值用执行任务的传参。</string>
@@ -283,7 +273,6 @@
     <string name="help_check_in_app">【功能】判断当前是否在指定应用内，输出布尔结果。\n【针脚】\n· 入"应用"：要检查的目标应用\n· 出"结果"：在=真，不在=假\n【用法】结果→如果→否：打开应用。是防"跑飞"的关键动作：每个大步骤前检查一次。\n【避坑】应用刚切过去瞬间可能还没生效，切屏后先延时几百毫秒再检查。</string>
     <string name="help_wait_in_app">【功能】等待进入指定应用，在应用打开前流程会一直停在这里。\n【针脚】\n· 入"应用"：等待的目标应用\n· 出"完成"：进入应用后走\n【用法】打开应用→等待在某应用→后续操作，比"延时N秒"更稳。\n【避坑】只有等待逻辑没有超时保护，目标一直打不开会一直等，配合外部超时逻辑使用。</string>
     <string name="help_string_to_app">【功能】通过包名+Activity 类名直接跳转到应用的某个界面（	startActivity ）。\n【针脚】\n· 入"应用"：目标应用\n· 出"完成"/"未达成"：结果分支\n【参数】\n· 包名：如 com.tencent.mm\n· Activity：完整类名，如 com.tencent.mm.ui.LauncherUI\n【用法】抓到目标页面的 Activity 名后直达，比一层层点进去快。\n【避坑】\n· Activity 名错误会走"未达成"；部分私有 Activity 拒绝外部调用\n· 需要导出权限的 Activity 才能从外部启动</string>
-    <string name="help_wechat_mini_program">【功能】打开微信小程序指定页面。\n【针脚】\n· 入"应用"：一般选微信\n· 出"完成"/"未达成"：结果分支\n【参数】\n· 小程序ID(AppID)：目标小程序\n· 页面路径：小程序内页面，留空进首页\n· 版本：正式/体验/开发版\n【用法】填 AppID+路径→完成分支里继续在小程序内查找控件操作。\n【避坑】\n· 路径格式要对（以 pages/ 开头等），错了进首页\n· 小程序页面是自绘+原生混合，查找控件前先实测能否读到节点</string>
     <string name="help_list_dir">【功能】列出目录下的文件和子目录，返回文件列表。\n【针脚】\n· 入"路径"：目录路径\n· 出"成功"：读取成功走\n· 出"文件列表"：输出文件名列表（可接遍历列表）\n【用法】列出下载目录→遍历列表→逐个处理文件。\n【避坑】返回的是目录下直接内容，不含子目录内部；需要递归请自己套循环。</string>
     <string name="help_read_file">【功能】读取整个文本文件的内容。\n【针脚】\n· 入"路径"：文件完整路径\n· 出"成功"/"未达成"：读取结果\n· 出"内容"：文件文本内容\n【用法】读取配置文件→文本按行拆分→逐行处理。\n【避坑】大文件全部读入会占内存，只要前几行用"按行读取"更合适；二进制文件读出来是乱码。</string>
     <string name="help_read_file_lines">【功能】按行读取文本文件，可指定读哪几行。\n【针脚】\n· 入"路径"：文件路径\n· 出"成功"/"内容"：结果输出\n【参数】\n· 行范围：如 1~10，只读前几行\n【用法】日志文件只读最后几行判断状态。\n【避坑】行号从1开始；范围超出文件行数时按实际行数返回。</string>
@@ -944,9 +933,6 @@
     <string name="find_image1_action_desc">灰度引擎提速约3倍，多尺度链对分辨率/缩放差异更鲁棒</string>
     <string name="touch_image1_action">点击图片1（灰度多尺度）</string>
     <string name="touch_image1_action_desc">灰度多尺度识别后点击，支持点击后复核未生效自动重试</string>
-    <string name="image_diagnosis_action">识图诊断</string>
-    <string name="image_diagnosis_action_desc">截屏→识图全链路体检：截屏耗时与来源、无障碍1巡逻状态、GPU/帧复用/模板缓存、两次匹配实测</string>
-    <string name="image_diagnosis_report">报告</string>
     <string name="touch_image1_verify">点击后复核（未生效自动重试）</string>
     <string name="image_action_strategy">识别策略</string>
     <string name="image_action_auto_mask">自动蒙版（剔除模板易变区域）</string>
@@ -1374,11 +1360,6 @@
     <string name="notification_action_removed_count">移除数量</string>
     <string name="notification_permission_tips">请先在系统设置中授予本应用"通知使用权"</string>
 
-    <string name="wechat_mini_action">打开微信小程序</string>
-    <string name="wechat_mini_action_desc">通过微信小程序协议打开指定小程序，需要已安装微信</string>
-    <string name="wechat_mini_action_app_id">小程序 AppID（如 wx1234567890abcdef）</string>
-    <string name="wechat_mini_action_path">页面路径（可选，如 pages/index/index）</string>
-    <string name="wechat_mini_action_env">小程序版本</string>
 
     <string name="close_app_action">关闭应用</string>
     <string name="close_app_action_desc">强制停止目标应用：已配置 Root/Shizuku 时完整关闭，否则仅结束后台进程</string>
@@ -1409,11 +1390,6 @@
     <string name="excel_action_max_col">输出：总列数</string>
     <string name="excel_action_formula">按公式写入（内容以 = 开头）</string>
 
-    <string name="drag_image_action">拖拽图片</string>
-    <string name="drag_image_action_desc">匹配到模板位置后按住拖动到目标坐标或目标区域中心（滑块验证、拖拽排序）</string>
-    <string name="drag_image_action_target_x">目标坐标 X</string>
-    <string name="drag_image_action_target_y">目标坐标 Y</string>
-    <string name="drag_image_action_target_area">目标区域(已连接时优先)</string>
     <string name="find_image_action_search_area">输入位置（留空为全屏）</string>
     <string name="find_image_action_point">图片位置</string>
 
@@ -1466,6 +1442,7 @@
     <string name="variable_watcher_copied">已复制到剪贴板</string>
     <string name="variable_watcher_manual_reset">手动重置</string>
     <string name="task_run_badge">显示运行角标</string>
+    <string name="task_run_stats">运行统计</string>
     <string name="run_result_screenshot">失败时屏幕截图：</string>
     <string name="run_result_none">该动作本次会话还没有运行记录</string>
     <string name="run_result_stale">本次运行未执行该动作，以下为上一次的记录：</string>
@@ -1545,7 +1522,26 @@
     <string name="blueprint_inspector_title">节点属性与针脚排序</string>
     <string name="blueprint_memo_edit_title">编辑备注内容</string>
     <string name="blueprint_memo_placeholder">点击编辑备注…</string>
+    <string name="blueprint_net_apply_single">仅改此针脚</string>
+    <string name="blueprint_net_assign_title">同名无线连接 (Net)</string>
     <string name="blueprint_net_badge_label">标号</string>
+    <string name="blueprint_net_convert_failed">当前网络存在冲突或缺少对端，无法转为实线</string>
+    <string name="blueprint_net_convert_from_wire">将当前实线转为同名无线连接</string>
+    <string name="blueprint_net_convert_to_wire">转为实线</string>
+    <string name="blueprint_net_edit_rename">编辑 / 重命名</string>
+    <string name="blueprint_net_existing_compatible">兼容的已有网络（点击绑定）</string>
+    <string name="blueprint_net_inspector_title">网络拓扑：%s</string>
+    <string name="blueprint_net_invalid_name">网络名称不能为空</string>
+    <string name="blueprint_net_name_hint">输入网络名称（如：返回大厅、Boss坐标）</string>
+    <string name="blueprint_net_no_compatible">当前任务暂无兼容的已有网络</string>
+    <string name="blueprint_net_peers_header">同名端点（点击定位卡片）</string>
+    <string name="blueprint_net_remove">移除标号</string>
+    <string name="blueprint_net_rename_all">全图同名重命名</string>
+    <string name="blueprint_net_role_exec_in">执行入口</string>
+    <string name="blueprint_net_role_exec_out">执行出口</string>
+    <string name="blueprint_net_status_conflict">网络冲突：请检查同名端点的方向、数量或类型</string>
+    <string name="blueprint_net_status_ok">已配对连接（%d 个对端）</string>
+    <string name="blueprint_net_status_orphan">孤立标号：尚未找到同名对端</string>
     <string name="blueprint_pin_app_empty">选择应用</string>
     <string name="blueprint_pin_copy">复制值</string>
     <string name="blueprint_pin_edit_done">完成</string>
@@ -1558,6 +1554,8 @@
     <string name="blueprint_pin_touch_empty">未录制</string>
     <string name="blueprint_pin_touch_recorded">已录制手势</string>
     <string name="picker_image_crop">裁剪</string>
+    <string name="blueprint_net_role_data_in">数据输入</string>
+    <string name="blueprint_net_role_data_out">数据输出</string>
     <string name="blueprint_undo">撤销</string>
     <string name="blueprint_redo">重做</string>
     <string name="blueprint_fit_screen">适应全图</string>
@@ -1586,18 +1584,4 @@
     <string name="vd_pin_fail">未达成</string>
     <string name="vd_pin_display_id_0">虚拟屏编号（0=主屏）</string>
     <string name="virtual_display_tool">虚拟屏</string>
-    <string name="joystick_action">摇杆控制</string>
-    <string name="joystick_action_desc">按住游戏里的虚拟摇杆，推向指定方向并保持，然后松开</string>
-    <string name="joystick_action_help">【功能】模拟对游戏内虚拟摇杆的推杆操作：按下摇杆中心 → 平滑推向目标方向 → 保持指定时长 → 松开。角色会持续朝该方向移动。\n【针脚】\n· 入"摇杆中心"：游戏里摇杆底座圆心（用点选择器在游戏画面上取）\n· 入"摇杆半径"：摇杆底座半径（px），推满即半径×力度\n· 入"方向角度"：0=上 90=右 180=下 270=左\n· 入"力度"：0~100，百分比控制推杆位移\n· 入"保持时长"：推向目标后按住的毫秒数\n· 入"滑动时长"：从中心推到目标点的时间，太短会被游戏判为瞬移（建议 100~300）\n【用法】王者荣耀/原神/吃鸡等：摇杆中心取点 → 角度 0 力度 100 时长 3000 = 向上跑 3 秒。目标屏跟随任务设置，副屏游戏同样可用。\n【避坑】摇杆中心和半径要按游戏实际 UI 取值；保持时长越长跑得越远；需要转向就连续接多张卡。</string>
-    <string name="joystick_pin_center">摇杆中心</string>
-    <string name="joystick_pin_radius">摇杆半径(px)</string>
-    <string name="joystick_pin_angle">方向角度</string>
-    <string name="joystick_pin_strength">力度(%)</string>
-    <string name="joystick_pin_time">保持时长(ms)</string>
-    <string name="joystick_pin_slide">滑动时长(ms)</string>
-    <string name="joystick_hold_action">按住摇杆</string>
-    <string name="joystick_hold_action_desc">按下游戏虚拟摇杆推向指定方向后立即返回（不松手），可边移动边执行其他动作</string>
-    <string name="joystick_hold_action_help">【功能】非阻塞版摇杆控制：按下摇杆推向目标方向后立刻继续执行后续动作，手指保持按住不抬起。之后可以接攻击/技能/截图识别等动作，实现"边移动边操作"。\n【针脚】\n· 入"摇杆中心/半径/方向角度/力度/滑动时长"：含义同【摇杆控制】卡\n· 再次执行本卡 = 无缝改向（不必先松开）\n· 出"执行"：推杆成功\n· 出"未达成"：无障碍不可用或分发失败\n【用法】按住摇杆(角度90,保持不动) → 攻击卡 → 按住摇杆(改角度180) → …… → 松开摇杆。\n【避坑】任务结束会自动松开摇杆，不必担心卡死；但同屏只能有一个按住会话，别并行开两个任务抢摇杆。</string>
-    <string name="joystick_release_action">松开摇杆</string>
-    <string name="joystick_release_action_desc">松开被「按住摇杆」卡按住的摇杆</string>
 </resources>
