@@ -75,6 +75,7 @@ public final class AppUpdater {
     private static final long MANIFEST_LIMIT = 128L * 1024L;
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 15000;
+    private static final int PROBE_TIMEOUT_MS = 2000;
     private static volatile boolean busy;
     private static final AtomicLong CHECK_SEQ = new AtomicLong();
     private static volatile AlertDialog checkingDialog;
@@ -384,8 +385,10 @@ public final class AppUpdater {
                 }
                 if (target.isFile()) target.delete();
                 diag(activity, "download start " + release.versionName + " urls=" + release.apkUrls.size());
+                handler.post(() -> progress.setMessage("正在检测优质下载源…"));
                 Exception lastError = null;
-                List<String> urls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : release.apkUrls;
+                List<String> rawUrls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : release.apkUrls;
+                List<String> urls = rankSources(activity, rawUrls);
                 for (int i = 0; i < urls.size(); i++) {
                     String url = urls.get(i);
                     try {
@@ -416,6 +419,84 @@ public final class AppUpdater {
                 });
             }
         }, "app-update-download").start();
+    }
+
+    private static class RankedSource {
+        final String url;
+        final long latencyMs;
+        final boolean ok;
+        RankedSource(String url, long latencyMs, boolean ok) { this.url = url; this.latencyMs = latencyMs; this.ok = ok; }
+    }
+
+    /** 先用 1KB Range 请求快速探测各下载源，按可用性和延迟排序；本地文件优先。 */
+    private static List<String> rankSources(Activity activity, List<String> urls) {
+        if (urls.size() <= 1) return new ArrayList<>(urls);
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(5, urls.size()));
+        List<Future<RankedSource>> futures = new ArrayList<>();
+        try {
+            for (String url : urls) {
+                futures.add(pool.submit(() -> probeSource(url)));
+            }
+            List<RankedSource> good = new ArrayList<>();
+            List<RankedSource> bad = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + 3500L;
+            for (Future<RankedSource> future : futures) {
+                try {
+                    long remain = Math.max(1L, deadline - System.currentTimeMillis());
+                    RankedSource result = future.get(remain, TimeUnit.MILLISECONDS);
+                    if (result != null && result.ok) good.add(result); else if (result != null) bad.add(result);
+                } catch (Exception ignored) {
+                    future.cancel(true);
+                }
+            }
+            good.sort((a, b) -> Long.compare(a.latencyMs, b.latencyMs));
+            List<String> ranked = new ArrayList<>();
+            StringBuilder log = new StringBuilder();
+            for (RankedSource source : good) {
+                ranked.add(source.url);
+                log.append(" ").append(source.latencyMs).append("ms");
+            }
+            for (RankedSource source : bad) ranked.add(source.url);
+            for (String url : urls) if (!ranked.contains(url)) ranked.add(url);
+            diag(activity, "source ranking " + log + " total=" + ranked.size());
+            return ranked;
+        } catch (Throwable error) {
+            AppLog.e(error);
+            return new ArrayList<>(urls);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static RankedSource probeSource(String url) {
+        long start = System.currentTimeMillis();
+        try {
+            if (url.startsWith("file:") || !url.contains("://")) {
+                File file = url.startsWith("file:") ? new File(URI.create(url)) : new File(url);
+                return new RankedSource(url, 0, file.isFile());
+            }
+            URLConnection connection = new URL(url).openConnection();
+            connection.setConnectTimeout(PROBE_TIMEOUT_MS);
+            connection.setReadTimeout(PROBE_TIMEOUT_MS);
+            if (connection instanceof HttpURLConnection) {
+                HttpURLConnection http = (HttpURLConnection) connection;
+                http.setInstanceFollowRedirects(true);
+                http.setRequestProperty("Range", "bytes=0-1023");
+                http.setRequestProperty("Accept-Encoding", "identity");
+                http.setRequestProperty("User-Agent", "TouchtoolB-Updater/1.0");
+                int code = http.getResponseCode();
+                if (code != 200 && code != 206) return new RankedSource(url, Long.MAX_VALUE, false);
+                try (InputStream input = http.getInputStream()) {
+                    input.read(new byte[1024]);
+                }
+            } else {
+                connection.connect();
+                try (InputStream input = connection.getInputStream()) { input.read(new byte[1024]); }
+            }
+            return new RankedSource(url, System.currentTimeMillis() - start, true);
+        } catch (Throwable ignored) {
+            return new RankedSource(url, Long.MAX_VALUE, false);
+        }
     }
 
     private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress) throws Exception {
