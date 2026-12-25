@@ -25,7 +25,15 @@ public class LogInfo implements ILazyTreeNodeData {
     @SerializedName("uid")
     private String uid;
     @SerializedName("time")
-    private final long time;
+    private long time;
+    // 结束时间（_66e）：执行型动作在弹出日志栈时记录，计算型动作在记录时补齐；0 表示未知
+    @SerializedName("endTime")
+    private long endTime;
+    // 高精度起止时钟（_66j）：SystemClock.elapsedRealtimeNanos()，微秒级耗时靠它；旧日志无此数据为 0
+    @SerializedName("startNanos")
+    private long startNanos;
+    @SerializedName("endNanos")
+    private long endNanos;
     @SerializedName("log")
     private final Log log;
     @SerializedName("children")
@@ -35,12 +43,16 @@ public class LogInfo implements ILazyTreeNodeData {
     public LogInfo(Log log) {
         uid = UUID.randomUUID().toString();
         time = System.currentTimeMillis();
+        startNanos = android.os.SystemClock.elapsedRealtimeNanos();
         this.log = log;
     }
 
     public LogInfo(JsonObject jsonObject) {
         uid = GsonUtil.getAsString(jsonObject, "uid", "");
         time = GsonUtil.getAsLong(jsonObject, "time", 0);
+        endTime = GsonUtil.getAsLong(jsonObject, "endTime", 0);
+        startNanos = GsonUtil.getAsLong(jsonObject, "startNanos", 0);
+        endNanos = GsonUtil.getAsLong(jsonObject, "endNanos", 0);
         log = GsonUtil.getAsObject(jsonObject, "log", Log.class, new NormalLog(""));
         children.addAll(GsonUtil.getAsObject(jsonObject, "children", TypeToken.getParameterized(ArrayList.class, String.class).getType(), new ArrayList<>()));
     }
@@ -61,6 +73,31 @@ public class LogInfo implements ILazyTreeNodeData {
 
     public long getTime() {
         return time;
+    }
+
+    public void setTime(long time) {
+        this.time = time;
+    }
+
+    public long getEndTime() {
+        return endTime;
+    }
+
+    public void setEndTime(long endTime) {
+        if (endTime > this.time) this.endTime = endTime;
+        if (endNanos == 0) endNanos = android.os.SystemClock.elapsedRealtimeNanos();
+    }
+
+    public long getStartNanos() {
+        return startNanos;
+    }
+
+    public void setStartNanos(long startNanos) {
+        this.startNanos = startNanos;
+    }
+
+    public long getEndNanos() {
+        return endNanos;
     }
 
     public String getTime(Context context) {

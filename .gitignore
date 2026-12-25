@@ -22,3 +22,7 @@ tt-release.keystore
 firmware/esp32c3-hid/out/
 firmware/esp32c3-hid/.pio/
 firmware-out/
+ddadb/build/
+ddcontroller/build/
+ddremote/build/
+hostc-go/libhostc.so

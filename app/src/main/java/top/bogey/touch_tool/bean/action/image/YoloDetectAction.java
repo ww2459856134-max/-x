@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 
+import top.bogey.touch_tool.ui.custom.float_view.MarkTargetFloatView;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.ActionType;
@@ -77,6 +78,8 @@ public class YoloDetectAction extends ExecuteAction implements SyncAction {
                     targetsPin.getValue(PinList.class).add(new PinString(result.getText()));
                     RectF area = result.getArea();
                     Rect rect = new Rect((int) area.left, (int) area.top, (int) area.right, (int) area.bottom);
+                    // 图片目标标记（_65r）
+                    MarkTargetFloatView.showTargetArea(rect);
                     areasPin.getValue(PinList.class).add(new PinArea(rect));
                     confPin.getValue(PinList.class).add(new PinInteger((int) (result.getValue() * 100)));
                 });

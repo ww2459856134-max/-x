@@ -22,6 +22,9 @@ import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.start.ManualStartAction;
 import top.bogey.touch_tool.bean.action.start.StartAction;
+import top.bogey.touch_tool.bean.other.log.LogInfo;
+import top.bogey.touch_tool.bean.other.log.NormalLog;
+import top.bogey.touch_tool.bean.save.log.LogSaver;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.databinding.FloatPlayBinding;
@@ -58,22 +61,33 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
 
     public static void showActions(List<TaskInfoSummary.ManualExecuteInfo> actions) {
         TaskInfoSummary.PackageActivity packageActivity = TaskInfoSummary.getInstance().getPackageActivity();
-        if (packageActivity != null && packageActivity.packageName().equals(HIDE_PACKAGE)) return;
-        if (System.currentTimeMillis() < HIDE_TIME) return;
+        if (packageActivity != null && packageActivity.packageName().equals(HIDE_PACKAGE)) {
+            return;
+        }
+        if (System.currentTimeMillis() < HIDE_TIME) {
+            return;
+        }
         HIDE_PACKAGE = null;
         HIDE_TIME = 0;
 
         KeepAliveFloatView keepView = (KeepAliveFloatView) FloatWindow.getView(KeepAliveFloatView.class.getName());
-        if (keepView == null) return;
+        if (keepView == null) {
+            return;
+        }
         new Handler(Looper.getMainLooper()).post(() -> {
             View playFloatView = FloatWindow.getView(PlayFloatView.class.getName());
             if (playFloatView == null) {
                 if (!actions.isEmpty()) new PlayFloatView(keepView.getThemeContext(), actions).show();
             } else {
-                ((PlayFloatView) playFloatView).setActions(actions);
+                PlayFloatView existView = (PlayFloatView) playFloatView;
+                existView.setActions(actions);
+                // 悬浮窗修复（_65n）：更新路径不会重放位置，历史坏坐标（如负数）会让窗口滞留屏外——强制重新贴边归位
+                existView.postDelayed(existView::reDockToSide, 100);
             }
         });
     }
+
+
 
     public static void addRunningAction(TaskRunnable runnable) {
         TaskInfoSummary.PackageActivity packageActivity = TaskInfoSummary.getInstance().getPackageActivity();
@@ -189,7 +203,9 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     }
 
     public void setActions(List<TaskInfoSummary.ManualExecuteInfo> actions) {
-        Set<ManualStartAction> already = new HashSet<>();
+        // 悬浮窗修复（_65p）：不同任务复制后动作 uid+id 可能相同，Identity.equals 会把第二个任务的按钮误判为
+        // 「已存在」而跳过（单任务正常、多任务少按钮）——改用 任务ID+动作ID 复合键判重
+        Set<String> already = new HashSet<>();
         Set<PlayFloatItemView> needRemove = new HashSet<>();
 
         int childCount = binding.buttonBox.getChildCount();
@@ -201,13 +217,15 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 Task task = info.task();
                 ManualStartAction action = info.action();
                 if (itemView.check(task, action)) {
-                    already.add(action);
+                    already.add(dedupKey(task, action));
                     itemView.setNeedRemove(false);
                     flag = false;
                     break;
                 }
             }
-            if (flag) needRemove.add(itemView);
+            if (flag) {
+                needRemove.add(itemView);
+            }
         }
 
         boolean expand = false;
@@ -215,15 +233,22 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
             Task task = info.task();
             ManualStartAction action = info.action();
             if (action.isExpand()) expand = true;
-            if (already.contains(action)) continue;
+            if (already.contains(dedupKey(task, action))) {
+                continue;
+            }
             PlayFloatItemView itemView = new PlayFloatItemView(getContext(), task, action);
             itemView.applySurfaceStyle(SettingSaver.MANUAL_PLAY_VIEW_STYLE.get());
             itemView.setVisibility(isHideNotRunningPlayItem() ? View.GONE : View.VISIBLE);
             binding.buttonBox.addView(itemView);
+            already.add(dedupKey(task, action));
         }
         if (expand) refreshExpand(true);
 
         needRemove.forEach(PlayFloatItemView::tryRemoveFromParent);
+    }
+
+    private static String dedupKey(Task task, ManualStartAction action) {
+        return task.getId() + "|" + action.getId();
     }
 
     private void refreshExpand(boolean expand) {
@@ -309,6 +334,12 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     private void toDockSide() {
         FloatWindowHelper helper = FloatWindow.getHelper(PlayFloatView.class.getName());
         if (helper != null) helper.viewParent.toDockSide();
+    }
+
+    /** 悬浮窗修复（_65n）：供更新路径强制重新贴边，把滞留屏外的窗口钳回屏幕内 */
+    public void reDockToSide() {
+        if (binding.buttonBox.getChildCount() == 0) return;
+        toDockSide();
     }
 
     private void refreshPlayButton() {

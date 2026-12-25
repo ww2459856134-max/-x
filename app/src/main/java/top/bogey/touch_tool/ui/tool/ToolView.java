@@ -155,6 +155,8 @@ public class ToolView extends Fragment {
                 SettingSaver.IMAGE_LEARNER_ENABLE));
         root.addView(switchRow(context, "热度快扫", "先扫历史命中集中的小区域（毫秒级），命中即省掉全图扫描",
                 SettingSaver.IMAGE_LEARNER_HOTROI));
+        root.addView(switchRow(context, "跟踪快扫", "记住识图卡上次命中的位置，下一轮先只在该位置附近的小区域快扫（毫秒级），未命中再升级全图；元素位置相对固定时单卡可从几十毫秒降到几毫秒",
+                SettingSaver.IMAGE_TRACK_LAST_HIT));
         root.addView(switchRow(context, "重试缓存", "等待重试时画面与上轮一致则直接沿用上轮结论，单轮识别接近零耗时",
                 SettingSaver.IMAGE_RETRY_CACHE));
         root.addView(switchRow(context, "模板缓存", "模板的灰度图、自动蒙版、特征点描述子提前生成好，匹配时直接复用",
