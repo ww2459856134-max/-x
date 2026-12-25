@@ -86,7 +86,6 @@ import top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager;
 import top.bogey.touch_tool.service.receiver.BootCompletedReceiver;
 import top.bogey.touch_tool.service.receiver.SystemEventReceiver;
 import top.bogey.touch_tool.service.super_user.SuperUser;
-import top.bogey.touch_tool.ui.FloatViewActivity;
 import top.bogey.touch_tool.ui.InstantActivity;
 import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.ui.PermissionActivity;
@@ -268,7 +267,6 @@ public class MainAccessibilityService extends AccessibilityService {
             initTTS();
             SuperUser.getInstance().init(result -> {
             });
-            tryStartMainActivity();
         } else {
             if (systemEventReceiver != null) systemEventReceiver.unregister();
             systemEventReceiver = null;
@@ -290,27 +288,6 @@ public class MainAccessibilityService extends AccessibilityService {
             SuperUser.getInstance().exit();
             FloatWindow.dismiss(KeepAliveFloatView.class.getName());
         }
-    }
-
-    public void tryStartMainActivity() {
-        ThreadUtil.execute(() -> {
-            while (!BootCompletedReceiver.isBootCompleted()) {
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException ignored) {
-                    return;
-                }
-            }
-            MainActivity activity = MainApplication.getInstance().getActivity();
-            if (activity == null) {
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    Intent intent = new Intent(this, FloatViewActivity.class);
-                    intent.setAction(FloatViewActivity.INTENT_KEY_AUTO_START);
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(intent);
-                });
-            }
-        });
     }
 
     // 任务 ----------------------------------------------------------------------------- start
