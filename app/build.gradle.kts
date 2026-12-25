@@ -199,6 +199,7 @@ dependencies {
     implementation(libs.hiddenapibypass)
 
     implementation("org.mozilla:rhino:1.7.14")
+    implementation("org.apache.commons:commons-compress:1.26.2")
 
     implementation(libs.litert)
 

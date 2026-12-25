@@ -97,7 +97,11 @@ public final class AppUpdater {
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int PROBE_TIMEOUT_MS = 3000;
-    private static final String UPDATE_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE80LWYETZKcGv9S6fj5dpzwr8KhitKcCbLwlUjNFBZ6jDanoPmbqwxwyLJxUnNkMsmoelvH/cjLM5Cpn/F1ohDQ==";
+    // 双钥槽：primary 为当前签名私钥；backup 为上一代公钥，密钥轮换时老版本无缝过渡
+    private static final String[] UPDATE_PUBLIC_KEYS = {
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE80LWYETZKcGv9S6fj5dpzwr8KhitKcCbLwlUjNFBZ6jDanoPmbqwxwyLJxUnNkMsmoelvH/cjLM5Cpn/F1ohDQ==",
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmxFM5tzV16ROr1OM28sgxvIFrgs/zTyV5X5V06PiWUb7AxTgb10eeYAbshieZC8Uqu5RJI2KlTnrstLDxBETQA==",
+    };
     private static final long PROBE_CACHE_MS = 6L * 60L * 60L * 1000L;
     private static final long PROBE_FAIL_MS = 30L * 60L * 1000L;
     private static final long SOURCE_FAIL_MS = 10L * 60L * 1000L;
@@ -159,6 +163,13 @@ public final class AppUpdater {
         String notes;
         String channel = "stable";
         long minVersionCode = 0L;
+        // 差量更新（可选）：patchBaseCode 匹配已装版本时优先合成，失败回退全量
+        String patchUrl;
+        String patchSha256;
+        long patchBaseCode;
+        String patchBaseSha256;
+        long patchSize;
+        List<String> patchUrls = new ArrayList<>();
     }
 
     public static void showSourceDialog(Activity activity) {
@@ -335,7 +346,7 @@ public final class AppUpdater {
         Release best = null;
         String accepted = prefs(context).getString("update_channel", "stable");
         try {
-            List<Future<Release>> futures = pool.invokeAll(tasks, 3, TimeUnit.SECONDS);
+            List<Future<Release>> futures = pool.invokeAll(tasks, 5, TimeUnit.SECONDS);
             for (Future<Release> future : futures) {
                 if (future.isCancelled()) continue;
                 try {
@@ -431,6 +442,21 @@ public final class AppUpdater {
         }
         if (release.apkUrls.isEmpty()) throw new Exception("更新清单没有 APK 地址");
         release.apkUrl = release.apkUrls.get(0);
+        release.patchBaseCode = json.optLong("patchBaseCode", 0L);
+        String patchPrimary = json.optString("patchUrl", "");
+        release.patchSha256 = json.optString("patchSha256", "");
+        release.patchBaseSha256 = json.optString("patchBaseSha256", "");
+        release.patchSize = json.optLong("patchSize", 0L);
+        if (!patchPrimary.isEmpty()) release.patchUrls.add(resolveUrl(source, patchPrimary));
+        JSONArray patchList = json.optJSONArray("patchUrls");
+        if (patchList != null) {
+            for (int i = 0; i < patchList.length(); i++) {
+                String item = patchList.optString(i, "");
+                if (item.isEmpty()) continue;
+                String resolved = resolveUrl(source, item);
+                if (!release.patchUrls.contains(resolved)) release.patchUrls.add(resolved);
+            }
+        }
         return release;
     }
 
@@ -441,13 +467,20 @@ public final class AppUpdater {
         if (payloadText.isEmpty() || signatureText.isEmpty()) throw new Exception("更新清单未签名");
         byte[] payload = android.util.Base64.decode(payloadText, android.util.Base64.DEFAULT);
         byte[] signature = android.util.Base64.decode(signatureText, android.util.Base64.DEFAULT);
-        PublicKey key = KeyFactory.getInstance("EC").generatePublic(
-                new X509EncodedKeySpec(android.util.Base64.decode(UPDATE_PUBLIC_KEY, android.util.Base64.DEFAULT)));
-        java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
-        verifier.initVerify(key);
-        verifier.update(payload);
-        if (!verifier.verify(signature)) throw new Exception("更新清单签名校验失败");
-        return new JSONObject(new String(payload, StandardCharsets.UTF_8));
+        Exception last = null;
+        for (String keyB64 : UPDATE_PUBLIC_KEYS) {
+            try {
+                PublicKey key = KeyFactory.getInstance("EC").generatePublic(
+                        new X509EncodedKeySpec(android.util.Base64.decode(keyB64, android.util.Base64.DEFAULT)));
+                java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
+                verifier.initVerify(key);
+                verifier.update(payload);
+                if (verifier.verify(signature)) return new JSONObject(new String(payload, StandardCharsets.UTF_8));
+            } catch (Exception error) {
+                last = error;
+            }
+        }
+        throw last == null ? new Exception("更新清单签名校验失败") : new Exception("更新清单签名校验失败", last);
     }
 
     private static String resolveUrl(String source, String value) throws Exception {
@@ -558,6 +591,8 @@ public final class AppUpdater {
                 }
                 if (target.isFile()) target.delete();
                 diag(activity, "download start " + release.versionName + " urls=" + release.apkUrls.size());
+                if (tryDelta(activity, release, target, bar, handler, progress, cancelled)) return;
+                cleanupOldUpdates(activity, release.versionCode);
                 handler.post(() -> progress.setMessage("正在检测优质下载源…"));
                 Exception lastError = null;
                 List<String> rawUrls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : release.apkUrls;
@@ -864,6 +899,121 @@ public final class AppUpdater {
         return new RankedSource(url, duration, totalRead, totalRead > 0);
     }
 
+
+    /**
+     * 差量更新：已装版本 == patchBaseCode 且本机 base.apk 与 patchBaseSha256 匹配时，
+     * 下载增量包并 bspatch 合成，SHA-256 验证通过即进入安装；任何失败回退全量下载。
+     */
+    private static boolean tryDelta(Activity activity, Release release, File target, ProgressBar bar, Handler handler,
+                                    AlertDialog progress, AtomicBoolean cancelled) {
+        if (release.patchUrls.isEmpty() || release.patchSha256 == null || release.patchSha256.isEmpty()
+                || release.patchBaseCode <= 0 || release.patchBaseSha256 == null || release.patchBaseSha256.isEmpty()) return false;
+        if (installVersion(activity) != release.patchBaseCode) return false;
+        File baseApk = new File(activity.getApplicationInfo().sourceDir);
+        if (!baseApk.isFile()) return false;
+        try {
+            handler.post(() -> progress.setMessage("正在校验本机安装包…"));
+            if (!digestFile(baseApk).equalsIgnoreCase(release.patchBaseSha256)) {
+                diag(activity, "delta skip: base apk sha mismatch");
+                return false;
+            }
+            File patchFile = new File(target.getParentFile(), "update-" + release.versionCode + ".patch");
+            patchFile.delete();
+            Exception lastError = null;
+            for (int i = 0; i < release.patchUrls.size(); i++) {
+                String url = release.patchUrls.get(i);
+                final int srcNo = i + 1;
+                final int srcTotal = release.patchUrls.size();
+                try {
+                    if (cancelled.get()) throw new Exception("已取消");
+                    handler.post(() -> progress.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
+                    diag(activity, "delta download " + srcNo + "/" + srcTotal + ": " + url);
+                    downloadSimple(url, patchFile, release.patchSize, bar, handler, progress, cancelled);
+                    if (release.patchSize > 0 && patchFile.length() != release.patchSize) throw new Exception("差量包大小不正确");
+                    if (!digestFile(patchFile).equalsIgnoreCase(release.patchSha256)) throw new Exception("差量包 SHA-256 校验失败");
+                    handler.post(() -> progress.setMessage("正在合成新版本…"));
+                    File deltaOut = new File(target.getParentFile(), target.getName() + ".delta");
+                    BsPatch.apply(baseApk, patchFile, deltaOut);
+                    boolean ok = (release.size <= 0 || deltaOut.length() == release.size)
+                            && digestFile(deltaOut).equalsIgnoreCase(release.sha256);
+                    if (!ok) throw new Exception("合成结果校验失败");
+                    moveToTarget(deltaOut, target);
+                    diag(activity, "delta ok: " + patchFile.getName());
+                    cleanupOldUpdates(activity, release.versionCode);
+                    handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
+                    return true;
+                } catch (Exception error) {
+                    lastError = error;
+                    diag(activity, "delta source failed: " + url + " => " + error);
+                    if (cancelled.get()) throw error instanceof RuntimeException ? (RuntimeException) error : new RuntimeException(error);
+                }
+            }
+            diag(activity, "delta all failed => " + lastError + "，回退全量下载");
+            return false;
+        } catch (RuntimeException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new RuntimeException(error);
+        }
+    }
+
+    /** 简单整段下载（差量包较小，不做断点续传），失败抛异常。 */
+    private static void downloadSimple(String url, File target, long expectedSize, ProgressBar bar, Handler handler,
+                                       AlertDialog progress, AtomicBoolean cancelled) throws Exception {
+        URLConnection connection = new URL(url).openConnection();
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        connection.setRequestProperty("Accept-Encoding", "identity");
+        connection.setRequestProperty("User-Agent", "TouchtoolB-Updater/1.0");
+        InputStream input;
+        if (connection instanceof HttpURLConnection) {
+            HttpURLConnection http = (HttpURLConnection) connection;
+            http.setInstanceFollowRedirects(true);
+            int code = http.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("差量包下载失败：HTTP " + code);
+            input = http.getInputStream();
+        } else {
+            connection.connect();
+            input = connection.getInputStream();
+        }
+        try (input; OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
+            copyWithProgress(input, out, 0L, expectedSize, bar, handler, progress, hostLabel(url), cancelled);
+        }
+        if (expectedSize > 0 && target.length() != expectedSize) throw new Exception("差量包大小不正确");
+    }
+
+    private static String digestFile(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(file))) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest.digest()) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+
+    /** 清理 Download/DSH-Go 中版本号不等于 keepCode 的历史 update-*.{apk,patch} 文件。 */
+    private static void cleanupOldUpdates(Context context, long keepCode) {
+        try {
+            File dir = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go");
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File file : files) {
+                String name = file.getName();
+                if (!name.startsWith("update-")) continue;
+                String digits = name.substring(7);
+                int dot = digits.indexOf('.');
+                if (dot > 0) digits = digits.substring(0, dot);
+                try {
+                    if (Long.parseLong(digits) != keepCode) file.delete();
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) throws Exception {
         boolean local = url.startsWith("file:") || !url.contains("://");
