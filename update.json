@@ -1,17 +1,17 @@
 {
-  "versionCode": 202612316,
-  "versionName": "261225_1353",
-  "sha256": "abeb3dffb5ea6f711af68ef2f8769844e4d144687e99d2ecf5fb338d463c0e0b",
-  "size": 62696317,
+  "versionCode": 202612317,
+  "versionName": "261225_1357",
+  "sha256": "07ab693518b8104f44d98ce311d42c9e7c6dc507324e646f1010da8a5e1718fa",
+  "size": 62697701,
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "用于测试下载进度框的手动换源按钮：选择源后保留断点继续下载。",
-  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1353/touchtool-b.apk",
+  "notes": "换源界面精简为源名和速度，不再显示长 URL；增加测速按钮，可重新测试各源速度；保留手动换源和断点续传。",
+  "apkUrl": "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1357/touchtool-b.apk",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1353/touchtool-b.apk",
-    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1353/touchtool-b.apk",
-    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1353/touchtool-b.apk"
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/v261225_1357/touchtool-b.apk",
+    "https://ghfast.top/https://github.com/ww2459856134-max/-x/releases/download/v261225_1357/touchtool-b.apk",
+    "https://github.com/ww2459856134-max/-x/releases/download/v261225_1357/touchtool-b.apk"
   ],
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzNTMvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzNTMvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTM1My90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzNTMvdG91Y2h0b29sLWIuYXBrIl0sImNoYW5uZWwiOiJzdGFibGUiLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLnlKjkuo7mtYvor5XkuIvovb3ov5vluqbmoYbnmoTmiYvliqjmjaLmupDmjInpkq7vvJrpgInmi6nmupDlkI7kv53nlZnmlq3ngrnnu6fnu63kuIvovb3jgIIiLCJzaGEyNTYiOiJhYmViM2RmZmI1ZWE2ZjcxMWFmNjhlZjJmODc2OTg0NGU0ZDE0NDY4N2U5OWQyZWNmNWZiMzM4ZDQ2M2MwZTBiIiwic2l6ZSI6NjI2OTYzMTcsInZlcnNpb25Db2RlIjoyMDI2MTIzMTYsInZlcnNpb25OYW1lIjoiMjYxMjI1XzEzNTMifQ==",
-  "signature": "MEUCICumCsEyZ4QuYdJ2S2Kk/EUCvO36t57TKYb483jxdiJeAiEApy9uUljq/HEU4/LGhipkeKExSdI7eOIbxUq41/U7M7E="
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzNTcvdG91Y2h0b29sLWIuYXBrIiwiYXBrVXJscyI6WyJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzNTcvdG91Y2h0b29sLWIuYXBrIiwiaHR0cHM6Ly9naGZhc3QudG9wL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkL3YyNjEyMjVfMTM1Ny90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC92MjYxMjI1XzEzNTcvdG91Y2h0b29sLWIuYXBrIl0sImNoYW5uZWwiOiJzdGFibGUiLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLmjaLmupDnlYzpnaLnsr7nroDkuLrmupDlkI3lkozpgJ/luqbvvIzkuI3lho3mmL7npLrplb8gVVJM77yb5aKe5Yqg5rWL6YCf5oyJ6ZKu77yM5Y+v6YeN5paw5rWL6K+V5ZCE5rqQ6YCf5bqm77yb5L+d55WZ5omL5Yqo5o2i5rqQ5ZKM5pat54K557ut5Lyg44CCIiwic2hhMjU2IjoiMDdhYjY5MzUxOGI4MTA0ZjQ0ZDk4Y2UzMTFkNDJjOWU3YzZkYzUwNzMyNGU2NDZmMTAxMGRhOGE1ZTE3MThmYSIsInNpemUiOjYyNjk3NzAxLCJ2ZXJzaW9uQ29kZSI6MjAyNjEyMzE3LCJ2ZXJzaW9uTmFtZSI6IjI2MTIyNV8xMzU3In0=",
+  "signature": "MEUCIQCrd4O2JJfwl4jg+F+FfEBDY1eqfIDXfckUDaONm7qwpAIgIzHGfHhemHe8/Omkp284cgvX9qm0uXYgbn2D9M5+bC8="
 }
