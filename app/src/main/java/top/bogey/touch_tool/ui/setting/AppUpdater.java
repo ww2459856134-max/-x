@@ -591,19 +591,115 @@ public final class AppUpdater {
 
     private static void showSourcePicker(Activity activity, Release release, AtomicReference<String> forced, AtomicBoolean cancelled, String current) {
         List<String> urls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : new ArrayList<>(release.apkUrls);
-        String[] labels = new String[urls.size()];
-        for (int i = 0; i < urls.size(); i++) {
-            String url = urls.get(i);
-            labels[i] = hostLabel(url) + (url.equals(current) ? "（当前）" : "") + "\n" + url;
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+        android.widget.LinearLayout list = new android.widget.LinearLayout(activity);
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = dp(activity, 20);
+        list.setPadding(pad, dp(activity, 4), pad, dp(activity, 4));
+        android.widget.TextView header = new android.widget.TextView(activity);
+        header.setText("点击一个源立即切换，已下载的断点会保留");
+        header.setTextSize(13f);
+        header.setPadding(0, 0, 0, dp(activity, 6));
+        header.setTextColor(themeColor(activity, android.R.attr.textColorSecondary, 0xFF757575));
+        list.addView(header);
+        List<android.widget.TextView> rows = new ArrayList<>();
+        java.util.Map<String, Long> speeds = new java.util.HashMap<>();
+        for (String url : urls) {
+            speeds.put(url, cachedProbeSpeed(activity, url));
+            android.widget.TextView row = new android.widget.TextView(activity);
+            row.setTextSize(16f);
+            row.setTextColor(themeColor(activity, android.R.attr.textColorPrimary, 0xFF212121));
+            row.setPadding(0, dp(activity, 12), 0, dp(activity, 12));
+            row.setBackgroundResource(selectableBackground(activity));
+            row.setText(sourceRowText(url, speeds.get(url), current));
+            row.setOnClickListener(v -> {
+                forced.set(url);
+                cancelled.set(true);
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+            });
+            rows.add(row);
+            list.addView(row);
         }
-        new MaterialAlertDialogBuilder(activity)
-                .setTitle("手动换源")
-                .setItems(labels, (dialog, which) -> {
-                    forced.set(urls.get(which));
-                    cancelled.set(true);
-                })
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.addView(list);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle("选择下载源")
+                .setView(scroll)
                 .setNegativeButton("取消", null)
-                .show();
+                .setNeutralButton("测速", null)
+                .create();
+        dialogRef[0] = dialog;
+        dialog.show();
+        android.widget.Button testButton = dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL);
+        if (testButton != null) {
+            testButton.setOnClickListener(v -> {
+                testButton.setEnabled(false);
+                testButton.setText("测速中…");
+                new Thread(() -> {
+                    List<RankedSource> stats = rankSourceStats(activity, urls, true);
+                    java.util.Map<String, Long> result = new java.util.HashMap<>();
+                    for (RankedSource stat : stats) result.put(stat.url, stat.ok ? stat.speedScore() : 0L);
+                    activity.runOnUiThread(() -> {
+                        for (int i = 0; i < urls.size(); i++) rows.get(i).setText(sourceRowText(urls.get(i), result.getOrDefault(urls.get(i), 0L), current));
+                        testButton.setEnabled(true);
+                        testButton.setText("测速");
+                    });
+                }, "update-source-test").start();
+            });
+        }
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static int themeColor(Context context, int attr, int fallback) {
+        try {
+            android.util.TypedValue value = new android.util.TypedValue();
+            if (context.getTheme().resolveAttribute(attr, value, true) && value.resourceId != 0) {
+                return androidx.core.content.ContextCompat.getColor(context, value.resourceId);
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static int selectableBackground(Context context) {
+        try {
+            android.util.TypedValue value = new android.util.TypedValue();
+            if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true)) return value.resourceId;
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    private static String sourceRowText(String url, long speed, String current) {
+        StringBuilder text = new StringBuilder(hostLabel(url));
+        if (url.equals(current)) text.append("  ·  当前");
+        text.append("\n");
+        if (url.startsWith("file:") || !url.contains("://")) {
+            text.append("本地文件");
+        } else if (speed > 0) {
+            text.append(formatSpeed(speed));
+        } else {
+            text.append("未测速");
+        }
+        return text.toString();
+    }
+
+    private static String formatSpeed(long bytesPerSecond) {
+        if (bytesPerSecond >= 1024L * 1024L) return String.format(Locale.ROOT, "%.1f MB/s", bytesPerSecond / 1048576.0);
+        return String.format(Locale.ROOT, "%.0f KB/s", bytesPerSecond / 1024.0);
+    }
+
+    private static long cachedProbeSpeed(Context context, String url) {
+        if (url.startsWith("file:") || !url.contains("://")) return -1L;
+        String key = probeKey(context, url);
+        SharedPreferences p = prefs(context);
+        long ts = p.getLong(key + ":ts", 0L);
+        long score = p.getLong(key + ":score", 0L);
+        if (ts > 0 && score > 0 && System.currentTimeMillis() - ts < PROBE_CACHE_MS) return score;
+        return -1L;
     }
 
     private static class RankedSource {
@@ -617,15 +713,21 @@ public final class AppUpdater {
         long speedScore() { return durationMs <= 0 ? Long.MAX_VALUE : bytes * 1000L / durationMs; }
     }
 
-    /** 先用 1KB Range 请求快速探测各下载源，按可用性和延迟排序；本地文件优先。 */
     private static List<String> rankSources(Activity activity, List<String> urls) {
-        if (urls.size() <= 1) return new ArrayList<>(urls);
+        List<RankedSource> stats = rankSourceStats(activity, urls, false);
+        List<String> ranked = new ArrayList<>();
+        for (RankedSource source : stats) ranked.add(source.url);
+        diag(activity, "source ranking picked=" + (ranked.isEmpty() ? "-" : ranked.get(0)));
+        return ranked;
+    }
+
+    /** 并行探测所有源，按真实吞吐量排序；force 为 true 时忽略缓存。 */
+    private static List<RankedSource> rankSourceStats(Context context, List<String> urls, boolean force) {
+        if (urls.isEmpty()) return new ArrayList<>();
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(5, urls.size()));
         List<Future<RankedSource>> futures = new ArrayList<>();
         try {
-            for (String url : urls) {
-                futures.add(pool.submit(() -> probeSource(activity, url)));
-            }
+            for (String url : urls) futures.add(pool.submit(() -> probeSource(context, url, force)));
             List<RankedSource> good = new ArrayList<>();
             List<RankedSource> bad = new ArrayList<>();
             long deadline = System.currentTimeMillis() + 3500L;
@@ -639,22 +741,29 @@ public final class AppUpdater {
                 }
             }
             good.sort((a, b) -> Long.compare(b.speedScore(), a.speedScore()));
-            List<String> ranked = new ArrayList<>();
-            StringBuilder log = new StringBuilder();
-            for (RankedSource source : good) {
-                ranked.add(source.url);
-                log.append(" ").append(source.speedScore() / 1024L).append("KB/s");
+            List<RankedSource> result = new ArrayList<>(good);
+            result.addAll(bad);
+            for (String url : urls) {
+                boolean exists = false;
+                for (RankedSource source : result) if (source.url.equals(url)) { exists = true; break; }
+                if (!exists) result.add(new RankedSource(url, 1, 0, false));
             }
-            for (RankedSource source : bad) ranked.add(source.url);
-            for (String url : urls) if (!ranked.contains(url)) ranked.add(url);
-            diag(activity, "source ranking " + log + " total=" + ranked.size());
-            return ranked;
+            StringBuilder log = new StringBuilder();
+            for (RankedSource source : result) log.append(" ").append(source.ok ? source.speedScore() / 1024L + "KB/s" : "FAIL");
+            diag(context, "source ranking" + log + " total=" + result.size());
+            return result;
         } catch (Throwable error) {
             AppLog.e(error);
-            return new ArrayList<>(urls);
+            List<RankedSource> fallback = new ArrayList<>();
+            for (String url : urls) fallback.add(new RankedSource(url, 1, 0, false));
+            return fallback;
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private static String probeKey(Context context, String url) {
+        return "probe:" + networkKey(context) + ":" + Integer.toHexString(url.hashCode());
     }
 
     private static String networkKey(Context context) {
@@ -672,13 +781,13 @@ public final class AppUpdater {
         }
     }
 
-    private static RankedSource probeSource(Context context, String url) {
-        String key = "probe:" + networkKey(context) + ":" + Integer.toHexString(url.hashCode());
+    private static RankedSource probeSource(Context context, String url, boolean force) {
+        String key = probeKey(context, url);
         SharedPreferences p = prefs(context);
         long cacheTime = p.getLong(key + ":ts", 0L);
         long cacheScore = p.getLong(key + ":score", 0L);
         long now = System.currentTimeMillis();
-        if (cacheTime > 0) {
+        if (!force && cacheTime > 0) {
             if (cacheScore > 0 && now - cacheTime < PROBE_CACHE_MS) return new RankedSource(url, 1000L, cacheScore, true);
             if (cacheScore == 0 && now - cacheTime < PROBE_FAIL_MS) return new RankedSource(url, 1L, 0L, false);
         }
