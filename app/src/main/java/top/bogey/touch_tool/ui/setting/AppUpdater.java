@@ -97,7 +97,7 @@ public final class AppUpdater {
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int PROBE_TIMEOUT_MS = 3000;
-    private static final String UPDATE_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmxFM5tzV16ROr1OM28sgxvIFrgs/zTyV5X5V06PiWUb7AxTgb10eeYAbshieZC8Uqu5RJI2KlTnrstLDxBETQA==";
+    private static final String UPDATE_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE80LWYETZKcGv9S6fj5dpzwr8KhitKcCbLwlUjNFBZ6jDanoPmbqwxwyLJxUnNkMsmoelvH/cjLM5Cpn/F1ohDQ==";
     private static final long PROBE_CACHE_MS = 6L * 60L * 60L * 1000L;
     private static final long PROBE_FAIL_MS = 30L * 60L * 1000L;
     private static final long SOURCE_FAIL_MS = 10L * 60L * 1000L;
