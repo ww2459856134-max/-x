@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.view.ContextThemeWrapper;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
@@ -260,7 +261,8 @@ public class MainAccessibilityService extends AccessibilityService {
         new Handler(Looper.getMainLooper()).post(() -> {
             if (!isEnabled()) return;
             if (FloatWindow.getView(KeepAliveFloatView.class.getName()) == null) {
-                new KeepAliveFloatView(this).show();
+                ContextThemeWrapper themed = new ContextThemeWrapper(this, R.style.Theme_TouchTool_DayNight);
+                new KeepAliveFloatView(themed).show();
             }
         });
     }
