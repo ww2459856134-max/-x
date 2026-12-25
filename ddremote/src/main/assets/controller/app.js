@@ -528,6 +528,19 @@
     }
   }
 
+  // A browser opened from the phone's pairing link gets the certificate pin and pairing code in the URL
+  // fragment. The fragment stays on this device; it is never sent to the phone's HTTP server.
+  const browserPairing = (() => {
+    if (framed || nativeHost) return null;
+    const hash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    const query = new URLSearchParams(location.search || '');
+    return {
+      pin: hash.get('pin') || query.get('pin') || '',
+      code: (hash.get('code') || query.get('code') || '').replace(/\D/g, '').slice(0, 6),
+    };
+  })();
+  if (browserPairing && browserPairing.pin) setServerPin(browserPairing.pin);
+
   // What this controller tells the phone about itself when it pairs, so the phone's owner can tell devices apart.
   // The application supplies its own device details when available.
   let hostDevice = null;
@@ -4689,7 +4702,16 @@
 
 
 
-  const begin = () => { if (token) openPhone(); else showPair(); };
+  const begin = () => {
+    if (token) { openPhone(); return; }
+    showPair();
+    if (browserPairing && browserPairing.code) {
+      const input = $('pair-code');
+      if (input) input.value = browserPairing.code.length > 3
+        ? `${browserPairing.code.slice(0, 3)} ${browserPairing.code.slice(3)}`
+        : browserPairing.code;
+    }
+  };
   if (!framed) begin();
   else {
     // Wait for the app's page to hand over this phone's token; without one, ask for a pairing code.
