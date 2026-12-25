@@ -26,6 +26,7 @@ object QuickTunnel {
 
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
+    @Volatile internal var server: RemoteHttpServer? = null
     private var process: Process? = null
     private var targetUrl: String? = null
     private val urlPattern = Pattern.compile("https://[a-zA-Z0-9-]+\\.trycloudflare\\.com")
@@ -41,6 +42,10 @@ object QuickTunnel {
             try {
                 val binary = File(appContext.applicationInfo.nativeLibraryDir, "libcloudflared.so")
                 if (!binary.isFile) throw IllegalStateException("cloudflared binary is missing")
+                if (target.startsWith("https://127.0.0.1:${RemoteHttpServer.PUBLIC_PORT}")) {
+                    val currentServer = server ?: throw IllegalStateException("remote control is not running")
+                    if (!currentServer.openPublicLoopback()) throw IllegalStateException("loopback tunnel listener is unavailable")
+                }
                 // The Termux build reads this exact path; the APK carries a same-length patched string.
                 val resolvDir = File("/data/data/${appContext.packageName}/f").also { it.mkdirs() }
                 val resolv = File(resolvDir, "resolv.conf")
@@ -117,6 +122,7 @@ object QuickTunnel {
         }
         process = null
         RemoteHttpServer.publicHost = null
+        server?.closePublicLoopback()
         if (clearState) _state.value = State()
     }
 }
