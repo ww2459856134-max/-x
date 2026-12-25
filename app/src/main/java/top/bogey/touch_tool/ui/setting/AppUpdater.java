@@ -163,13 +163,18 @@ public final class AppUpdater {
         String notes;
         String channel = "stable";
         long minVersionCode = 0L;
-        // 差量更新（可选）：patchBaseCode 匹配已装版本时优先合成，失败回退全量
-        String patchUrl;
-        String patchSha256;
-        long patchBaseCode;
-        String patchBaseSha256;
-        long patchSize;
-        List<String> patchUrls = new ArrayList<>();
+        int manifestVersion = 1;
+        // 差量更新（可选）：patches 列表可含多个基线，命中任一已装版本即可走差量，失败回退全量
+        List<PatchInfo> patches = new ArrayList<>();
+    }
+
+    /** 一条差量基线：仅当本机已装 versionCode == baseCode 且 base.apk SHA-256 匹配时可用。 */
+    private static final class PatchInfo {
+        long baseCode;
+        String baseSha256;
+        String sha256;
+        long size;
+        List<String> urls = new ArrayList<>();
     }
 
     public static void showSourceDialog(Activity activity) {
@@ -365,7 +370,8 @@ public final class AppUpdater {
             pool.shutdownNow();
         }
         if (best == null) throw lastError == null ? new Exception("没有可接受的更新（检查更新频道设置）") : lastError;
-        diag(context, "manifest best: " + best.versionName + " code=" + best.versionCode + " url=" + best.apkUrl);
+        diag(context, "manifest best: " + best.versionName + " code=" + best.versionCode + " mv=" + best.manifestVersion
+                + " patches=" + best.patches.size() + " url=" + best.apkUrl);
         return best;
     }
 
@@ -397,7 +403,12 @@ public final class AppUpdater {
         manualSources.add("https://gh-proxy.com/https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
         manualSources.add("https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/latest/download/update.json?t=" + now);
         for (String fallback : DEFAULT_SOURCES) {
-            if (!manualSources.contains(fallback)) manualSources.add(fallback);
+            // 带 ?t= 的同路径源已存在时不再重复追加，避免同一 CDN 路径重复请求
+            boolean dup = false;
+            for (String existing : manualSources) {
+                if (sourceKey(existing).equals(sourceKey(fallback))) { dup = true; break; }
+            }
+            if (!dup) manualSources.add(fallback);
         }
         if (manual) return manualSources;
         // 自动检查只取主源和一个备用源，减少请求和等待。
@@ -442,19 +453,57 @@ public final class AppUpdater {
         }
         if (release.apkUrls.isEmpty()) throw new Exception("更新清单没有 APK 地址");
         release.apkUrl = release.apkUrls.get(0);
-        release.patchBaseCode = json.optLong("patchBaseCode", 0L);
-        String patchPrimary = json.optString("patchUrl", "");
-        release.patchSha256 = json.optString("patchSha256", "");
-        release.patchBaseSha256 = json.optString("patchBaseSha256", "");
-        release.patchSize = json.optLong("patchSize", 0L);
-        if (!patchPrimary.isEmpty()) release.patchUrls.add(resolveUrl(source, patchPrimary));
-        JSONArray patchList = json.optJSONArray("patchUrls");
-        if (patchList != null) {
-            for (int i = 0; i < patchList.length(); i++) {
-                String item = patchList.optString(i, "");
-                if (item.isEmpty()) continue;
-                String resolved = resolveUrl(source, item);
-                if (!release.patchUrls.contains(resolved)) release.patchUrls.add(resolved);
+        release.manifestVersion = json.optInt("manifestVersion", 1);
+        // patches 数组（manifestVersion 2）：多基线差量
+        JSONArray patchArray = json.optJSONArray("patches");
+        if (patchArray != null) {
+            for (int i = 0; i < patchArray.length(); i++) {
+                JSONObject p = patchArray.optJSONObject(i);
+                if (p == null) continue;
+                PatchInfo info = new PatchInfo();
+                info.baseCode = p.optLong("baseCode", 0L);
+                info.baseSha256 = p.optString("baseSha256", "").toLowerCase(Locale.ROOT);
+                info.sha256 = p.optString("sha256", "").toLowerCase(Locale.ROOT);
+                info.size = p.optLong("size", 0L);
+                String patchPrimary = p.optString("url", "");
+                if (!patchPrimary.isEmpty()) info.urls.add(resolveUrl(source, patchPrimary));
+                JSONArray urls = p.optJSONArray("urls");
+                if (urls != null) {
+                    for (int j = 0; j < urls.length(); j++) {
+                        String item = urls.optString(j, "");
+                        if (item.isEmpty()) continue;
+                        String resolved = resolveUrl(source, item);
+                        if (!info.urls.contains(resolved)) info.urls.add(resolved);
+                    }
+                }
+                if (info.baseCode > 0 && !info.sha256.isEmpty() && !info.baseSha256.isEmpty() && !info.urls.isEmpty()) {
+                    release.patches.add(info);
+                }
+            }
+        }
+        // 旧清单（manifestVersion 1）的单 patch 字段：转成一条基线，保持向后兼容
+        if (release.patches.isEmpty()) {
+            String patchPrimary = json.optString("patchUrl", "");
+            String patchSha = json.optString("patchSha256", "");
+            long patchBase = json.optLong("patchBaseCode", 0L);
+            String patchBaseSha = json.optString("patchBaseSha256", "");
+            if (!patchPrimary.isEmpty() && !patchSha.isEmpty() && patchBase > 0 && !patchBaseSha.isEmpty()) {
+                PatchInfo info = new PatchInfo();
+                info.baseCode = patchBase;
+                info.baseSha256 = patchBaseSha.toLowerCase(Locale.ROOT);
+                info.sha256 = patchSha.toLowerCase(Locale.ROOT);
+                info.size = json.optLong("patchSize", 0L);
+                info.urls.add(resolveUrl(source, patchPrimary));
+                JSONArray patchList = json.optJSONArray("patchUrls");
+                if (patchList != null) {
+                    for (int i = 0; i < patchList.length(); i++) {
+                        String item = patchList.optString(i, "");
+                        if (item.isEmpty()) continue;
+                        String resolved = resolveUrl(source, item);
+                        if (!info.urls.contains(resolved)) info.urls.add(resolved);
+                    }
+                }
+                release.patches.add(info);
             }
         }
         return release;
@@ -504,6 +553,9 @@ public final class AppUpdater {
             if (connection instanceof HttpURLConnection) {
                 HttpURLConnection http = (HttpURLConnection) connection;
                 http.setInstanceFollowRedirects(true);
+                // 绕过 CDN 边缘缓存，保证点「检查更新」拿到的一定是新清单
+                http.setRequestProperty("Cache-Control", "no-cache");
+                http.setRequestProperty("Pragma", "no-cache");
                 int code = http.getResponseCode();
                 if (code < 200 || code >= 300) {
                     http.disconnect();
@@ -901,36 +953,74 @@ public final class AppUpdater {
 
 
     /**
-     * 差量更新：已装版本 == patchBaseCode 且本机 base.apk 与 patchBaseSha256 匹配时，
-     * 下载增量包并 bspatch 合成，SHA-256 验证通过即进入安装；任何失败回退全量下载。
+     * 差量更新：遍历清单 patches 基线列表，找到已装版本 == baseCode 且本机 base.apk SHA-256 匹配的
+     * 基线后，下载增量包并 bspatch 合成，SHA-256 验证通过即进入安装；基线不匹配继续找下一条，
+     * 全部失败或无匹配基线则回退全量下载。
      */
     private static boolean tryDelta(Activity activity, Release release, File target, ProgressBar bar, Handler handler,
                                     AlertDialog progress, AtomicBoolean cancelled) {
-        if (release.patchUrls.isEmpty() || release.patchSha256 == null || release.patchSha256.isEmpty()
-                || release.patchBaseCode <= 0 || release.patchBaseSha256 == null || release.patchBaseSha256.isEmpty()) return false;
-        if (installVersion(activity) != release.patchBaseCode) return false;
+        if (release.patches.isEmpty()) return false;
+        long installed = installVersion(activity);
         File baseApk = new File(activity.getApplicationInfo().sourceDir);
         if (!baseApk.isFile()) return false;
+        // 筛出基线匹配的候选（基线版本相同且本机安装包摘要待逐条校验）
+        List<PatchInfo> candidates = new ArrayList<>();
+        for (PatchInfo info : release.patches) {
+            if (info.baseCode == installed && info.sha256 != null && !info.sha256.isEmpty()
+                    && info.baseSha256 != null && !info.baseSha256.isEmpty() && !info.urls.isEmpty()) {
+                candidates.add(info);
+            }
+        }
+        if (candidates.isEmpty()) {
+            diag(activity, "delta skip: no base match, installed=" + installed
+                    + " bases=" + baseCodes(release.patches));
+            return false;
+        }
+        RuntimeException pending = null;
+        for (PatchInfo info : candidates) {
+            try {
+                if (applyOnePatch(activity, release, info, baseApk, target, bar, handler, progress, cancelled)) return true;
+            } catch (RuntimeException error) {
+                if (cancelled.get()) throw error;
+                pending = error;
+            }
+        }
+        diag(activity, "delta all failed => " + (pending == null ? "no usable base" : pending.getMessage()) + "，回退全量下载");
+        return false;
+    }
+
+    private static String baseCodes(List<PatchInfo> patches) {
+        StringBuilder sb = new StringBuilder();
+        for (PatchInfo info : patches) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(info.baseCode);
+        }
+        return sb.length() == 0 ? "-" : sb.toString();
+    }
+
+    /** 对单条基线执行下载 + 合成 + 校验；成功进入安装流程并返回 true，失败抛异常交由上层回退。 */
+    private static boolean applyOnePatch(Activity activity, Release release, PatchInfo info, File baseApk, File target,
+                                         ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) {
         try {
             handler.post(() -> progress.setMessage("正在校验本机安装包…"));
-            if (!digestFile(baseApk).equalsIgnoreCase(release.patchBaseSha256)) {
-                diag(activity, "delta skip: base apk sha mismatch");
+            if (!digestFile(baseApk).equalsIgnoreCase(info.baseSha256)) {
+                diag(activity, "delta skip: base apk sha mismatch base=" + info.baseCode);
                 return false;
             }
-            File patchFile = new File(target.getParentFile(), "update-" + release.versionCode + ".patch");
+            File patchFile = new File(target.getParentFile(), "update-" + info.baseCode + ".patch");
             patchFile.delete();
             Exception lastError = null;
-            for (int i = 0; i < release.patchUrls.size(); i++) {
-                String url = release.patchUrls.get(i);
+            for (int i = 0; i < info.urls.size(); i++) {
+                String url = info.urls.get(i);
                 final int srcNo = i + 1;
-                final int srcTotal = release.patchUrls.size();
+                final int srcTotal = info.urls.size();
                 try {
                     if (cancelled.get()) throw new Exception("已取消");
                     handler.post(() -> progress.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
-                    diag(activity, "delta download " + srcNo + "/" + srcTotal + ": " + url);
-                    downloadSimple(url, patchFile, release.patchSize, bar, handler, progress, cancelled);
-                    if (release.patchSize > 0 && patchFile.length() != release.patchSize) throw new Exception("差量包大小不正确");
-                    if (!digestFile(patchFile).equalsIgnoreCase(release.patchSha256)) throw new Exception("差量包 SHA-256 校验失败");
+                    diag(activity, "delta download base=" + info.baseCode + " " + srcNo + "/" + srcTotal + ": " + url);
+                    downloadSimple(url, patchFile, info.size, bar, handler, progress, cancelled);
+                    if (info.size > 0 && patchFile.length() != info.size) throw new Exception("差量包大小不正确");
+                    if (!digestFile(patchFile).equalsIgnoreCase(info.sha256)) throw new Exception("差量包 SHA-256 校验失败");
                     handler.post(() -> progress.setMessage("正在合成新版本…"));
                     File deltaOut = new File(target.getParentFile(), target.getName() + ".delta");
                     BsPatch.apply(baseApk, patchFile, deltaOut);
@@ -938,7 +1028,7 @@ public final class AppUpdater {
                             && digestFile(deltaOut).equalsIgnoreCase(release.sha256);
                     if (!ok) throw new Exception("合成结果校验失败");
                     moveToTarget(deltaOut, target);
-                    diag(activity, "delta ok: " + patchFile.getName());
+                    diag(activity, "delta ok: base=" + info.baseCode + " " + patchFile.getName());
                     cleanupOldUpdates(activity, release.versionCode);
                     handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
                     return true;
@@ -948,7 +1038,7 @@ public final class AppUpdater {
                     if (cancelled.get()) throw error instanceof RuntimeException ? (RuntimeException) error : new RuntimeException(error);
                 }
             }
-            diag(activity, "delta all failed => " + lastError + "，回退全量下载");
+            diag(activity, "delta base=" + info.baseCode + " all sources failed => " + lastError);
             return false;
         } catch (RuntimeException error) {
             throw error;
@@ -995,7 +1085,7 @@ public final class AppUpdater {
     }
 
     /** 清理 Download/DSH-Go 中版本号不等于 keepCode 的历史 update-*.{apk,patch} 文件。 */
-    private static void cleanupOldUpdates(Context context, long keepCode) {
+    static void cleanupOldUpdates(Context context, long keepCode) {
         try {
             File dir = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go");
             File[] files = dir.listFiles();
@@ -1399,7 +1489,7 @@ public final class AppUpdater {
         }, "app-update-install").start();
     }
 
-    private static long installVersion(Context context) {
+    static long installVersion(Context context) {
         try {
             PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
             return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;

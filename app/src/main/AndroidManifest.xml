@@ -304,6 +304,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- 应用内升级安装完成：自动拉起 App 并提示新版本 -->
+        <receiver
+            android:name=".ui.setting.UpdateInstalledReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.file_provider"

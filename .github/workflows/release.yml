@@ -1,0 +1,124 @@
+name: Release Update
+
+# 应用内更新发布流水线：推 tag（v261226_xxxx 形如）即自动完成
+# 构建 → 签名 → 多基线差量 → 清单签名 → 上传 Release → 同步清单到 main/master
+#
+# 需要配置的 Secrets（与 build.yml 相同的三个 + 新增两个）:
+#   KEYSTORE_BASE64        发布 keystore（tt-release.keystore 的 base64）
+#   KEYSTORE_PASSWORD      keystore 密码
+#   KEY_ALIAS              key 别名
+#   KEY_PASSWORD           key 密码
+#   MANIFEST_PRIVATE_KEY_B64  清单签名 EC 私钥 PEM 的 base64（manifest-ec-private.pem）
+#   GH_PAT                 有仓库读写权限的 Personal Access Token（推清单到 main/master）
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout（含子模块）
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 接受 SDK 许可（组件由 Gradle 自动下载）
+        run: |
+          export PATH=$PATH:/usr/local/lib/android/sdk/cmdline-tools/latest/bin
+          yes | sdkmanager --licenses > /dev/null || true
+
+      - name: 构建 Release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -x :ddcontroller:bundleReleaseAar --no-daemon --stacktrace
+
+      - name: 签名
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "${KEYSTORE_BASE64}" | base64 -d > touchtool.jks
+          BT=$(ls $ANDROID_HOME/build-tools/ | sort -V | tail -1)
+          UNSIGNED=$(ls app/build/outputs/apk/release/*-release-unsigned.apk 2>/dev/null | head -1)
+          [ -z "$UNSIGNED" ] && UNSIGNED=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          $ANDROID_HOME/build-tools/$BT/zipalign -p -f 4 "$UNSIGNED" touchtool-b.apk
+          $ANDROID_HOME/build-tools/$BT/apksigner sign \
+            --ks touchtool.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            touchtool-b.apk
+          $ANDROID_HOME/build-tools/$BT/apksigner verify touchtool-b.apk
+          echo "APK: $(sha256sum touchtool-b.apk)"
+
+      - name: 下载最近 3 个 Release 的旧版（多基线差量输入）
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          mkdir -p prev
+          gh release list --limit 5 --json tagName,createdAt \
+            | python3 -c "import json,sys; [print(r['tagName']) for r in json.load(sys.stdin)]" > tags.txt
+          n=0
+          while read -r t; do
+            [ "$t" = "${GITHUB_REF_NAME}" ] && continue
+            [ $n -ge 3 ] && break
+            gh release download "$t" -R "$GITHUB_REPOSITORY" \
+              -p "touchtool-b.apk" -p "update.json" -D "prev/$t" 2>/dev/null || continue
+            n=$((n+1))
+          done < tags.txt
+          ls -la prev/ || true
+
+      - name: 生成清单与差量包
+        env:
+          MANIFEST_PRIVATE_KEY_B64: ${{ secrets.MANIFEST_PRIVATE_KEY_B64 }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff
+          echo "${MANIFEST_PRIVATE_KEY_B64}" | base64 -d > manifest-ec-private.pem
+          chmod 600 manifest-ec-private.pem
+          PREV_ARGS=()
+          for d in prev/*/; do
+            [ -f "$d/update.json" ] && [ -f "$d/touchtool-b.apk" ] || continue
+            PREV_ARGS+=(--prev-manifest "$d/update.json" --prev-apk "$d/touchtool-b.apk")
+          done
+          python3 tools/gen_update.py \
+            --apk touchtool-b.apk \
+            --tag "${GITHUB_REF_NAME}" \
+            --notes "${NOTES:-在线更新发布（自动流水线）}" \
+            --key manifest-ec-private.pem \
+            "${PREV_ARGS[@]}" \
+            --out-dir .
+
+      - name: 上传资产到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" \
+            --notes "在线更新发布（自动流水线）" || true
+          gh release upload "${GITHUB_REF_NAME}" touchtool-b.apk update.json touchtool-b-*.patch --clobber
+
+      - name: 同步清单到 main/master
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add update.json
+          git commit -m "chore: 同步 ${GITHUB_REF_NAME} 清单到 main/master"
+          git push origin HEAD:main
+          git push origin HEAD:master || true

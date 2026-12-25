@@ -28,8 +28,29 @@ public final class BsPatch {
     private BsPatch() {
     }
 
-    /** 将 patchFile 应用到 baseFile，结果写入 outFile。 */
+    /** 将 patchFile 应用到 baseFile，结果原子写入 outFile（先写 .tmp，成功后 rename，中途失败不留半截文件）。 */
     public static void apply(File baseFile, File patchFile, File outFile) throws IOException {
+        File tmpFile = new File(outFile.getParentFile(), outFile.getName() + ".tmp");
+        boolean ok = false;
+        try {
+            applyInner(baseFile, patchFile, tmpFile);
+            ok = true;
+        } finally {
+            if (!ok && tmpFile.isFile()) tmpFile.delete();
+        }
+        if (outFile.exists()) outFile.delete();
+        if (!tmpFile.renameTo(outFile)) {
+            try (InputStream in = new BufferedInputStream(new FileInputStream(tmpFile));
+                 OutputStream out2 = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) != -1) out2.write(buf, 0, n);
+            }
+            tmpFile.delete();
+        }
+    }
+
+    private static void applyInner(File baseFile, File patchFile, File outFile) throws IOException {
         byte[] patchData;
         try (InputStream in = new BufferedInputStream(new FileInputStream(patchFile))) {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
