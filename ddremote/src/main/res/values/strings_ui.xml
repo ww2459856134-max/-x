@@ -540,4 +540,10 @@
     <string name="ui_copy_diag">Copy</string>
     <string name="ui_diag_empty">No diagnostics yet</string>
     <string name="ui_clear_diag">Clear</string>
+    <string name="ui_browser_pair">Browser control</string>
+    <string name="ui_browser_pair_title">Control from another browser</string>
+    <string name="ui_browser_pair_desc">On the same Wi-Fi, open this link or scan the code with the device that will control this Android device. Accept the certificate warning once, then use the pairing code.</string>
+    <string name="ui_browser_pair_hint">The link contains a temporary pairing code. Do not share it.</string>
+    <string name="ui_browser_pair_copy">Copy link</string>
+    <string name="ui_browser_pair_expired">The pairing code has expired. Create a new code.</string>
 </resources>
