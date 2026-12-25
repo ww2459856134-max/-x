@@ -58,6 +58,7 @@ import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.action.ActionType;
+import top.bogey.touch_tool.bean.action.logic.IfConditionAction;
 import top.bogey.touch_tool.bean.action.list.ListActionLinkEventHandler;
 import top.bogey.touch_tool.bean.action.list.MakeListAction;
 import top.bogey.touch_tool.bean.action.map.MakeMapAction;
@@ -410,6 +411,8 @@ public final class PinActionDispatcher {
                     pin2.setUid(string);
                     action.addPin(pin);
                     action.addPin(pin2);
+                } else if (action instanceof IfConditionAction ifAction) {
+                    ifAction.addCondition();
                 } else {
                     action.addPin(new Pin(new PinString(), 0, true, true));
                 }
@@ -420,7 +423,7 @@ public final class PinActionDispatcher {
                 this.onRefreshCard.invoke(card.actionId);
                 break;
             case 10:
-                CardInspectorBottomSheet.INSTANCE.show(this.hostView, currentTask, action, null, new PinActionDispatcher$$ExternalSyntheticLambda9(this, card));
+                CardInspectorBottomSheet.INSTANCE.show(this.hostView, currentTask, action, new PinActionDispatcher$$ExternalSyntheticLambda8(this, card), new PinActionDispatcher$$ExternalSyntheticLambda9(this, card));
                 break;
             case 11:
             case 12:
@@ -437,6 +440,12 @@ public final class PinActionDispatcher {
 
     /* JADX INFO: Access modifiers changed from: private */
     public static final Unit dispatchCardButton$lambda$3(PinActionDispatcher pinActionDispatcher, CardNode cardNode, Pin pin, Function0 afterAssign) {
+        Intrinsics.checkNotNullParameter(pin, "pin");
+        Intrinsics.checkNotNullParameter(afterAssign, "afterAssign");
+        Function3<CardNode, Pin, Function0<Unit>, Unit> function3 = pinActionDispatcher.onOpenNetAssign;
+        if (function3 != null) {
+            function3.invoke(cardNode, pin, afterAssign);
+        }
         return Unit.INSTANCE;
     }
 
@@ -758,7 +767,7 @@ public final class PinActionDispatcher {
         Action action = card.action;
         Pin pin = pinNode.pin;
         if (pinNode.isCustomPin) {
-            CardInspectorBottomSheet.INSTANCE.show(this.hostView, currentTask, action, null, new PinActionDispatcher$$ExternalSyntheticLambda14(this, card));
+            CardInspectorBottomSheet.INSTANCE.show(this.hostView, currentTask, action, new PinActionDispatcher$$ExternalSyntheticLambda13(this, card), new PinActionDispatcher$$ExternalSyntheticLambda14(this, card));
             return;
         }
         switch (WhenMappings.$EnumSwitchMapping$2[pinNode.widgetKind.ordinal()]) {
@@ -933,6 +942,12 @@ public final class PinActionDispatcher {
 
     /* JADX INFO: Access modifiers changed from: private */
     public static final Unit dispatchPinWidget$lambda$16(PinActionDispatcher pinActionDispatcher, CardNode cardNode, Pin targetPin, Function0 afterAssign) {
+        Intrinsics.checkNotNullParameter(targetPin, "targetPin");
+        Intrinsics.checkNotNullParameter(afterAssign, "afterAssign");
+        Function3<CardNode, Pin, Function0<Unit>, Unit> function3 = pinActionDispatcher.onOpenNetAssign;
+        if (function3 != null) {
+            function3.invoke(cardNode, targetPin, afterAssign);
+        }
         return Unit.INSTANCE;
     }
 
