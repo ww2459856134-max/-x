@@ -1417,18 +1417,22 @@ public class MainAccessibilityService extends AccessibilityService {
     private void readClipboardWithFocus(WindowManager wm, View view, int attempt) {
         clipboardHandler.post(() -> {
             if (focusClipView != view) return;
-            String content = readClipboardDirect();
+            // 参考透明 Activity 方案的时序经验：onResume 时窗口可能尚未获得焦点，
+            // 必须确认 view.hasWindowFocus() 为 true 才读，否则 SecurityException/空值
+            boolean focused = view.hasWindowFocus();
+            String content = focused ? readClipboardDirect() : null;
             boolean got = content != null && !content.isEmpty() && !content.equals(lastClipboardContent);
             if (got) {
                 removeFocusClipView(wm, view);
                 lastClipboardContent = content;
                 top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "第" + (attempt + 1) + "次读到新内容 长度=" + content.length());
                 taskInfoSummary.setClipboardInfo(content);
-            } else if (attempt < 15) {
+            } else if (attempt < 50) {
+                // 总窗口 2 秒：MIUI 焦点切换可能偏慢，靠 hasWindowFocus 精确判定而非盲等
                 clipboardHandler.postDelayed(() -> readClipboardWithFocus(wm, view, attempt + 1), 40);
             } else {
                 removeFocusClipView(wm, view);
-                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "未读到新内容（焦点未切换或剪贴板未变化）");
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "未读到新内容（焦点" + (focused ? "已获得但内容未变化" : "未切换") + "）");
             }
         });
     }
