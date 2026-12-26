@@ -427,6 +427,8 @@
     <string name="task_setting_detail_log_desc">统一开关任务的“记录日志细节”。开启“记录日志细节”的任务会在执行时记录每一步的执行，但会导致任务执行变慢</string>
     <string name="setting_clip_debug_log">剪贴板调试日志</string>
     <string name="setting_clip_debug_log_desc">记录剪贴板监听的信号捕获、焦点读取等明细日志，便于排查触发问题；关闭后仅记录检测到新内容等关键节点，日志更清爽</string>
+    <string name="setting_clip_repeat_trigger">重复内容也触发</string>
+    <string name="setting_clip_repeat_trigger_desc">同一内容再次复制（间隔 3 秒以上）也会重新触发任务；默认同一内容只触发一次</string>
 
     <string name="task_setting_log_reset_on_start">任务日志重置</string>
     <string name="task_setting_log_reset_on_start_desc">任务开始时，会清空任务日志</string>

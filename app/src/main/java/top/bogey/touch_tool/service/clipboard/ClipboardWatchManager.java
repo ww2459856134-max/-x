@@ -77,6 +77,8 @@ public final class ClipboardWatchManager {
 
     /** 去重基线：监听/任务写剪贴板（markWrite）共用，并持久化到 SharedPreferences */
     private volatile String lastContent = null;
+    /** 最近一次成功交付的时钟（uptimeMillis），用于重复内容再触发的间隔判定 */
+    private volatile long lastDeliverAt = 0;
     private boolean baselineLoaded = false;
 
     private long lastPollAt = 0;
@@ -115,6 +117,8 @@ public final class ClipboardWatchManager {
     private static final long FOCUS_WINDOW_TIMEOUT_MS = 2000;
     private static final int NO_CHANGE_COOLDOWN_STREAK = 3;
     private static final long NO_CHANGE_COOLDOWN_MS = 5000;
+    /** 重复内容再触发的最小间隔：超过视为用户再次复制，小于视为同一次复制的重复读取 */
+    private static final long REPEAT_TRIGGER_INTERVAL_MS = 3000;
     private static final String PREFS_NAME = "clip_watch_prefs";
     private static final String PREF_KEY_LAST_CONTENT = "lastContent";
 
@@ -184,10 +188,11 @@ public final class ClipboardWatchManager {
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
         String content = readDirect(context);
-        if (content != null && !content.equals(lastContent)) {
-            deliver(context, content);
-            lastReadFoundNew = true;
-            return;
+        if (content != null && (!content.equals(lastContent) || repeatDue())) {
+            if (deliver(context, content)) {
+                lastReadFoundNew = true;
+                return;
+            }
         }
         debugLog("信号捕获", "系统剪贴板变化回调");
         scheduleActionRead(context);
@@ -204,10 +209,11 @@ public final class ClipboardWatchManager {
         String fgPkg = foregroundPkg(context);
         if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
         String content = readDirect(context);
-        if (content != null && !content.equals(lastContent)) {
-            deliver(context, content);
-            lastReadFoundNew = true;
-            return;
+        if (content != null && (!content.equals(lastContent) || repeatDue())) {
+            if (deliver(context, content)) {
+                lastReadFoundNew = true;
+                return;
+            }
         }
         debugLog("信号捕获", "Shizuku 反射监听回调");
         scheduleActionRead(context);
@@ -427,6 +433,12 @@ public final class ClipboardWatchManager {
     /** 去重 + 交付；读到旧内容时累计无变化冷却。返回是否真正交付了新内容 */
     private boolean deliver(Context context, String content) {
         if (content.equals(lastContent)) {
+            // 重复内容也触发：距上次交付超过 3 秒视为用户再次复制，重新执行
+            // （3 秒内视为同一次复制的重复读取，不重复执行）
+            if (SettingSaver.CLIP_REPEAT_TRIGGER.get()
+                    && SystemClock.uptimeMillis() - lastDeliverAt > REPEAT_TRIGGER_INTERVAL_MS) {
+                return deliverNew(context, content, true);
+            }
             noChangeStreak++;
             if (noChangeStreak >= NO_CHANGE_COOLDOWN_STREAK && SystemClock.uptimeMillis() >= cooldownUntil) {
                 cooldownUntil = SystemClock.uptimeMillis() + NO_CHANGE_COOLDOWN_MS;
@@ -435,8 +447,14 @@ public final class ClipboardWatchManager {
             }
             return false;
         }
+        return deliverNew(context, content, false);
+    }
+
+    /** 新内容（或开启重复触发后的再次复制）交付：去重状态更新 + 来源兜底 + 通知任务 */
+    private boolean deliverNew(Context context, String content, boolean repeated) {
         noChangeStreak = 0;
         cooldownUntil = 0;
+        lastDeliverAt = SystemClock.uptimeMillis();
         saveBaseline(context, content);
         // 交付兜底：来源缺失或被系统代理包污染时，用前台应用补一次
         // （用户刚复制完，前台大概率就是真实来源）
@@ -444,10 +462,16 @@ public final class ClipboardWatchManager {
             String fg = foregroundPkg(context);
             if (fg != null && !isClipProxyPackage(fg)) lastSignalPkg = fg;
         }
-        AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length()
+        AppLog.add("Clip", repeated ? "重复内容再次触发" : "检测到新剪贴板内容", "长度=" + content.length()
                 + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
         return true;
+    }
+
+    /** 是否允许重复内容立即交付：开启了重复触发且距上次交付已超间隔 */
+    private boolean repeatDue() {
+        return SettingSaver.CLIP_REPEAT_TRIGGER.get()
+                && SystemClock.uptimeMillis() - lastDeliverAt > REPEAT_TRIGGER_INTERVAL_MS;
     }
 
     /** 普通通道读剪贴板原文（不更新去重状态） */
