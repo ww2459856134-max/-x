@@ -88,6 +88,10 @@ public final class ClipboardWatchManager {
     private int noChangeStreak = 0;
     private long cooldownUntil = 0;
 
+    /** 最近信号的来源应用包名：交付时带给触发器做来源过滤 */
+    private volatile String lastSignalPkg = null;
+    private long lastNonTextLogAt = 0;
+
     private View focusView = null;
     private Handler handler = null;
 
@@ -172,6 +176,8 @@ public final class ClipboardWatchManager {
         ensureBaseline(context);
         if (!screenOn(context)) return;
         if (lastReadFoundNew) return;
+        // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）
+        lastSignalPkg = foregroundPkg(context);
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
         String content = readDirect(context);
@@ -190,6 +196,7 @@ public final class ClipboardWatchManager {
         ensureBaseline(context);
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : null;
+        if (pkg != null && !pkg.equals(context.getPackageName())) lastSignalPkg = pkg;
         switch (event.getEventType()) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
                 handleWindowChanged(context, pkg);
@@ -404,8 +411,9 @@ public final class ClipboardWatchManager {
         noChangeStreak = 0;
         cooldownUntil = 0;
         saveBaseline(context, content);
-        AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
-        TaskInfoSummary.getInstance().setClipboardInfo(content);
+        AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length()
+                + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
+        TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
     }
 
     /** 普通通道读剪贴板原文（不更新去重状态） */
@@ -415,11 +423,47 @@ public final class ClipboardWatchManager {
             if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() <= 0) return null;
+            // 非文本内容（图片/URI 等）感知：明确告诉用户"复制了但不是文本"，
+            // 否则一直读不到会像失灵（本工具触发器只支持文本）
+            try {
+                if (clip.getDescription().getMimeTypeCount() > 0) {
+                    String mime = clip.getDescription().getMimeType(0);
+                    if (mime != null && !mime.startsWith("text/")) {
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastNonTextLogAt > 10000) {
+                            lastNonTextLogAt = now;
+                            AppLog.add("Clip", "焦点读取", "剪贴板为非文本内容（" + mime + "），仅支持文本触发");
+                        }
+                        return null;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
             CharSequence text = clip.getItemAt(0).coerceToText(context);
             return (text == null || text.length() == 0) ? null : text.toString();
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 当前前台应用包名：取焦点应用窗口的根包名（系统回调来源兜底） */
+    private String foregroundPkg(Context context) {
+        try {
+            AccessibilityService service = (AccessibilityService) context;
+            if (service.getWindows() == null) return null;
+            for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
+                if (window != null && window.isFocused()
+                        && window.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    AccessibilityNodeInfo root = window.getRoot();
+                    if (root != null) {
+                        CharSequence pkg = root.getPackageName();
+                        return pkg != null ? pkg.toString() : null;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     // ---------------------------------- 抑制判定 ----------------------------------

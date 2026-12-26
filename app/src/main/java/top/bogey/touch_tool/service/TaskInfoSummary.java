@@ -538,7 +538,11 @@ public class TaskInfoSummary {
     }
 
     public void setClipboardInfo(String content) {
-        clipboardInfo = new ClipboardInfo(content);
+        setClipboardInfo(content, null);
+    }
+
+    public void setClipboardInfo(String content, String sourcePkg) {
+        clipboardInfo = new ClipboardInfo(content, sourcePkg);
         tryStartActions(top.bogey.touch_tool.bean.action.start.ClipboardStartAction.class);
     }
 
@@ -630,7 +634,8 @@ public class TaskInfoSummary {
     public record CloudInfo(String uid, String topic, String msg) {
     }
 
-    public record ClipboardInfo(String content) {
+    /** content 剪贴板文本；sourcePkg 复制来源应用包名（未知为 null），供触发器做来源过滤 */
+    public record ClipboardInfo(String content, String sourcePkg) {
     }
 
     public record LocationInfo(double lat, double lng) {
