@@ -211,6 +211,7 @@ public final class ClipboardWatchManager {
     /** WEAK_WINDOW：窗口切换/弹窗——复制菜单关闭后的典型信号 */
     private void handleWindowChanged(Context context, String pkg) {
         if (pkg == null || pkg.equals(context.getPackageName())) return;
+        if (!screenOn(context)) return;
         if (isImePackage(context, pkg)) return;
         if (isSystemDialogPackage(pkg)) {
             // 系统弹窗（指纹/应用锁/通知栏）出现：期间所有读取都要推迟
@@ -290,12 +291,25 @@ public final class ClipboardWatchManager {
 
     /** 单次读取：弹 1px 聚焦悬浮窗 → 100ms 后直接读 → 两档补读 → 移除（2 秒兜底） */
     private void readOnce(Context context, boolean allowSecondRead) {
+        readOnce(context, allowSecondRead, 0);
+    }
+
+    private void readOnce(Context context, boolean allowSecondRead, int busyRetry) {
         if (lastReadFoundNew) return;
         if (!Settings.canDrawOverlays(context)) {
             AppLog.add("Clip", "焦点读取", "缺少悬浮窗权限，无法抢焦点读取");
             return;
         }
-        if (focusView != null) return;
+        if (focusView != null) {
+            // 上一读取序列还在进行（补读/二次读取窗口最长约 1.4 秒）：
+            // 排队延迟重试而不是丢弃——复制信号落在这个窗口内不能丢
+            if (busyRetry < 3) {
+                handler.postDelayed(() -> readOnce(context, allowSecondRead, busyRetry + 1), 200);
+            } else {
+                debugLog("焦点读取", "读取窗口持续占用，放弃本次信号");
+            }
+            return;
+        }
         try {
             WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
             View view = new View(context);
