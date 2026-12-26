@@ -175,7 +175,6 @@ public class PinWidgetString extends PinWidget<PinString> {
             case URL -> {
                 String url;
                 top.bogey.touch_tool.bean.action.Action cardAction = card.getAction();
-                android.util.Log.d("Card", "触发链接渲染: action=" + (cardAction == null ? "null" : cardAction.getClass().getName()) + " type=" + (cardAction == null ? "null" : cardAction.getType()));
                 if (cardAction instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud) {
                     // 云端触发：显示完整触发链接（私钥+主题实时拼入），点击复制最新链接
                     url = cloud.buildTriggerLink();

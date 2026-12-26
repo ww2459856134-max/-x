@@ -36,6 +36,10 @@ public class CloudStartAction extends StartAction {
     public CloudStartAction(JsonObject jsonObject) {
         super(jsonObject);
         reAddPins(topicPin, linkPin, msgPin);
+        // linkPin 是纯展示型针脚（内容由 UI 实时生成）：reAddPin 的字符串族兼容分支会把
+        // 旧版本针脚（如 v386 前的私钥针脚）的值/类型同步进来，导致显示脏数据（tt:// 深链）。
+        // 加载后强制重置为干净的 URL 型空值。
+        linkPin.setValue(new PinUrlString());
     }
 
     @Override
