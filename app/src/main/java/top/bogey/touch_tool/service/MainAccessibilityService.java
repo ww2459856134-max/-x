@@ -101,6 +101,8 @@ import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.ui.PermissionActivity;
 import top.bogey.touch_tool.ui.custom.float_view.KeepAliveFloatView;
 import top.bogey.touch_tool.ui.play.PlayFloatView;
+import top.bogey.touch_tool.service.clipboard.ClipboardWatchManager;
+import top.bogey.touch_tool.utils.AppLog;
 import top.bogey.touch_tool.utils.AppUtil;
 import top.bogey.touch_tool.utils.ThreadUtil;
 import top.bogey.touch_tool.utils.callback.BooleanResultCallback;
@@ -127,12 +129,12 @@ public class MainAccessibilityService extends AccessibilityService {
         if (event == null) return;
 
         // 剪贴板触发器检查放在最前：弹出菜单等无源事件的 className/packageName 可能为 null，
-        // 不能让后面的空值保护拦掉剪贴板检查（方法内部自带节流、去重与开关判断）
-        int eventType = event.getEventType();
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            checkClipboard();
+        // 不能让后面的空值保护拦掉剪贴板检查（v3 管理器内部自带节流、去重与抑制判断）
+        if (hasEnabledActions(ClipboardStartAction.class)) {
+            ClipboardWatchManager.getInstance().onEvent(this, event);
         }
 
+        int eventType = event.getEventType();
         if (event.getClassName() == null) return;
         // 无源事件（系统界面等）packageName 可为 null，直接解引用会崩
         if (event.getPackageName() == null) return;
@@ -1104,83 +1106,44 @@ public class MainAccessibilityService extends AccessibilityService {
 
     private long lastClipboardCheckTime = 0;
     private static final long CLIPBOARD_CHECK_INTERVAL = 500;
-    // 去重基线：轮询与任务写剪贴板（markClipboardWrite）共用
-    private String lastClipboardContent = null;
+    // 去重基线在 ClipboardWatchManager（监听回调/无障碍信号/任务写剪贴板三方共用）
 
-    // 每秒轮询兜底：部分场景（如应用内复制菜单关闭）不派发可靠的窗口事件，
-    // 仅靠事件驱动会漏检；有启用的剪贴板触发任务时才轮询，代价为每秒一次 Binder 读
-    private final Handler clipboardHandler = new Handler(Looper.getMainLooper());
+    /**
+     * 剪贴板监听 v3（移植 ClipDitto 配方）：系统剪贴板变化回调作为主信号
+     * （HyperOS 可能不下发，由无障碍信号兜底），注册后不再需要秒级轮询。
+     */
     private boolean clipboardPolling = false;
-    private final Runnable clipboardPollRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!clipboardPolling) return;
-            checkClipboard();
-            clipboardHandler.postDelayed(this, 1000);
-        }
-    };
+
+    private final ClipboardManager.OnPrimaryClipChangedListener clipChangedListener =
+            () -> ClipboardWatchManager.getInstance().onSystemClipChanged(this);
 
     public void updateClipboardWatcher() {
         boolean need = hasEnabledActions(ClipboardStartAction.class);
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) return;
         if (need && !clipboardPolling) {
             clipboardPolling = true;
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询开启", "每秒检测一次剪贴板（前台读取）");
-            clipboardHandler.post(clipboardPollRunnable);
+            AppLog.add("Clip", "监听开启", "剪贴板回调 + 无障碍信号（v3）");
+            try {
+                clipboard.addPrimaryClipChangedListener(clipChangedListener);
+            } catch (Throwable t) {
+                Log.e("TAG", "addPrimaryClipChangedListener: " + t.getMessage());
+            }
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询停止", "没有启用的剪贴板触发任务");
-            clipboardHandler.removeCallbacks(clipboardPollRunnable);
+            AppLog.add("Clip", "监听停止", "没有启用的剪贴板触发任务");
+            try {
+                clipboard.removePrimaryClipChangedListener(clipChangedListener);
+            } catch (Throwable t) {
+                Log.e("TAG", "removePrimaryClipChangedListener: " + t.getMessage());
+            }
         }
     }
 
     // 任务写剪贴板时记录，避免「写剪贴板 → 剪贴板触发器」自触发
     public void markClipboardWrite(String content) {
-        lastClipboardContent = content;
+        ClipboardWatchManager.getInstance().markWrite(content);
     }
-
-    // 剪贴板触发器 v3：仅保留前台每秒轮询（本应用在前台时普通通道读取可靠）。
-    // MIUI/澎湃OS 的后台剪贴板拦截（焦点检查）无法绕过，后台监听方案（AppOps 放行、
-    // Shizuku 直读、焦点抢取、信号捕获）经多轮实测均告失败，已全部移除。
-    private void checkClipboard() {
-        if (!hasEnabledActions(ClipboardStartAction.class)) return;
-        long now = System.currentTimeMillis();
-        if (now - lastClipboardCheckTime < CLIPBOARD_CHECK_INTERVAL) return;
-        lastClipboardCheckTime = now;
-
-        // 心跳诊断：每 10 次检查记录一次读取结果，用于区分「轮询没跑」「读取被系统拦截」「检测正常」
-        clipboardPollCount++;
-        boolean heartbeat = clipboardPollCount % 10 == 0;
-
-        try {
-            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard == null || !clipboard.hasPrimaryClip()) {
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
-                return;
-            }
-            ClipData clip = clipboard.getPrimaryClip();
-            if (clip == null || clip.getItemCount() <= 0) {
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
-                return;
-            }
-            CharSequence text = clip.getItemAt(0).coerceToText(this);
-            if (text == null || text.length() == 0) {
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到空内容（可能被系统拦截）");
-                return;
-            }
-            String content = text.toString();
-            if (content.equals(lastClipboardContent)) {
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到长度=" + content.length() + "（旧内容）");
-                return;
-            }
-            lastClipboardContent = content;
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
-            taskInfoSummary.setClipboardInfo(content);
-        } catch (Exception e) {
-            Log.e("TAG", "checkClipboard: " + e.getMessage());
-        }
-    }
-
-    private int clipboardPollCount = 0;
 
     // 剪贴板触发器 ------------------------------------------------------------------------ end
 
