@@ -490,11 +490,13 @@ public final class ClipboardWatchManager {
         return SystemClock.uptimeMillis() < popupRestUntil;
     }
 
-    /** Shizuku（shell uid）直读剪贴板：不抢焦点不弹窗；模式未开/未连接返回 null */
+    /** Shizuku（shell uid）直读剪贴板：不抢焦点不弹窗；模式未开/未连接返回 null。
+     *  用独立专用实例，不依赖全局提权渠道设置 */
     private String readViaShizuku() {
         if (SettingSaver.CLIP_LISTEN_MODE.get() != 1) return null;
         try {
-            return top.bogey.touch_tool.service.super_user.SuperUser.getInstance().getClipboardTextDirect();
+            return top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser
+                    .getClipInstance().getClipboardText();
         } catch (Throwable t) {
             return null;
         }

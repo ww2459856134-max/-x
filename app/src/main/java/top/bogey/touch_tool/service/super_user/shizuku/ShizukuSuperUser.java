@@ -101,6 +101,18 @@ public class ShizukuSuperUser implements ISuperUser {
      */
     public static final int USER_SERVICE_VERSION = 19;
 
+    /** 剪贴板直读专用单例：与全局提权渠道设置无关，反射监听模式下独立绑定 UserService 读剪贴板 */
+    private static volatile ShizukuSuperUser clipInstance;
+
+    public static ShizukuSuperUser getClipInstance() {
+        if (clipInstance == null) {
+            synchronized (ShizukuSuperUser.class) {
+                if (clipInstance == null) clipInstance = new ShizukuSuperUser();
+            }
+        }
+        return clipInstance;
+    }
+
     @Keep
     public ShizukuSuperUser() {
         Context context = MainApplication.getInstance();
