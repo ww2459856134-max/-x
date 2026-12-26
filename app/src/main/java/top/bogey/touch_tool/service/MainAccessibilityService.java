@@ -135,13 +135,52 @@ public class MainAccessibilityService extends AccessibilityService {
 
         // 复制动作捕获：点击「复制」菜单项的瞬间弹 1px 透明可获焦悬浮窗抢焦点，
         // 让本应用短暂成为焦点应用后读取剪贴板（Tasker 同款方案，详见 tryFocusClipboardRead）
-        if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && hasEnabledActions(ClipboardStartAction.class)) {
-            StringBuilder clickedText = new StringBuilder();
-            for (CharSequence c : event.getText()) clickedText.append(c).append(' ');
-            String clicked = clickedText.toString();
-            if (clicked.contains("复制") || clicked.toLowerCase().contains("copy")) {
-                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制点击：" + clicked.trim());
-                tryFocusClipboardRead();
+        // QQ 等自绘菜单的点击事件不带文本，需两条补充路径：
+        //   1. 点击事件带源节点时，向上遍历父节点找「复制」文本
+        //   2. 检测到 Menu/Popup 类窗口时开启 3 秒「菜单窗口期」，期间无文本点击也视为复制点击
+        if (hasEnabledActions(ClipboardStartAction.class)) {
+            if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                StringBuilder clickedText = new StringBuilder();
+                for (CharSequence c : event.getText()) clickedText.append(c).append(' ');
+                String clicked = clickedText.toString().trim();
+                boolean matched = clicked.contains("复制") || clicked.toLowerCase().contains("copy");
+                String matchSource = null;
+                if (!matched) {
+                    // 路径 1：源节点向上遍历
+                    AccessibilityNodeInfo src = event.getSource();
+                    for (int i = 0; src != null && i < 5; i++) {
+                        String t = nodeTextOf(src);
+                        if (t.contains("复制") || t.toLowerCase().contains("copy")) {
+                            matched = true;
+                            matchSource = "节点:" + t;
+                            break;
+                        }
+                        src = src.getParent();
+                    }
+                }
+                if (!matched && System.currentTimeMillis() < menuCopyWindowUntil) {
+                    // 路径 2：菜单窗口期内的点击
+                    matched = true;
+                    matchSource = "菜单窗口期";
+                }
+                if (matched) {
+                    top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制点击" + (matchSource != null ? "（" + matchSource + "）" : "：" + clicked));
+                    tryFocusClipboardRead();
+                } else if (!clicked.isEmpty() || event.getSource() != null) {
+                    // 诊断：无文本点击节流记录，便于定位自绘菜单的事件形态
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmptyClickLog > 10000) {
+                        lastEmptyClickLog = now;
+                        String cls = event.getClassName() != null ? event.getClassName().toString() : "?";
+                        top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "点击事件未匹配（文本:\"" + clicked + "\" 类:" + cls + " 菜单窗口期:" + (menuCopyWindowUntil > now) + "）");
+                    }
+                }
+            } else if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                String cls = event.getClassName() != null ? event.getClassName().toString() : "";
+                if (cls.contains("Menu") || cls.contains("Popup") || cls.contains("Overflow")) {
+                    // 疑似弹出菜单：开 3 秒菜单窗口期
+                    menuCopyWindowUntil = System.currentTimeMillis() + 3000;
+                }
             }
         }
 
@@ -1383,6 +1422,19 @@ public class MainAccessibilityService extends AccessibilityService {
     private static final long FOCUS_CLIP_READ_DEBOUNCE = 2000;
     private long lastFocusClipRead = 0;
     private View focusClipView = null;
+    // 自绘复制菜单窗口期：检测到 Menu/Popup 类窗口后 3 秒内，无文本点击也视为复制点击
+    private volatile long menuCopyWindowUntil = 0;
+    private long lastEmptyClickLog = 0;
+
+    private static String nodeTextOf(AccessibilityNodeInfo node) {
+        if (node == null) return "";
+        StringBuilder sb = new StringBuilder();
+        CharSequence t = node.getText();
+        if (t != null) sb.append(t);
+        CharSequence d = node.getContentDescription();
+        if (d != null) sb.append(' ').append(d);
+        return sb.toString();
+    }
 
     private void tryFocusClipboardRead() {
         long now = System.currentTimeMillis();
