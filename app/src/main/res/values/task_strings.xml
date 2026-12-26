@@ -115,7 +115,7 @@
     <string name="cloud_start_action">云端触发</string>
     <string name="cloud_start_action_desc">通过巴法云消息通道实现外网触发：任何设备访问一行网址（或接入小爱同学）即可远程执行任务，无需内网穿透。私钥先在「设置 → 云端触发私钥」配置，主题由 App 自动创建</string>
     <string name="cloud_start_action_topic">主题</string>
-    <string name="cloud_start_action_link">触发链接（点击复制）</string>
+    <string name="cloud_start_action_link">链接</string>
     <string name="cloud_start_action_msg">消息</string>
 
     <!-- 动作-Logic -->
