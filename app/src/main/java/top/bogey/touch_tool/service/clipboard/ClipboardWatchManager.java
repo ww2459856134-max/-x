@@ -193,6 +193,26 @@ public final class ClipboardWatchManager {
         scheduleActionRead(context);
     }
 
+    /**
+     * Shizuku 反射监听回调（shell uid 服务进程注册的系统监听器跨进程回调到这里）：
+     * 系统级精确信号，注册不受三方前台焦点检查限制。读取链与系统回调完全一致。
+     */
+    public void onShizukuClipChanged(Context context) {
+        ensureBaseline(context);
+        if (!screenOn(context)) return;
+        if (lastReadFoundNew) return;
+        String fgPkg = foregroundPkg(context);
+        if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
+        String content = readDirect(context);
+        if (content != null && !content.equals(lastContent)) {
+            deliver(context, content);
+            lastReadFoundNew = true;
+            return;
+        }
+        debugLog("信号捕获", "Shizuku 反射监听回调");
+        scheduleActionRead(context);
+    }
+
     /** 无障碍事件分发入口 */
     public void onEvent(Context context, AccessibilityEvent event) {
         if (event == null) return;
@@ -371,8 +391,10 @@ public final class ClipboardWatchManager {
     /** 首读/补读命中后的收尾：去重交付、移除窗口、必要时安排二次读取 */
     private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt, String content) {
         if (content != null) {
-            deliver(context, content);
-            lastReadFoundNew = true;
+            // 只有真正交付了新内容才置位；读到旧值不能置位，否则弱信号（常早于
+            // 剪贴板写入）会吞掉随后的系统/反射回调，新内容永远无法交付
+            boolean delivered = deliver(context, content);
+            lastReadFoundNew = delivered;
         }
         if (focusView == view) {
             try {
@@ -402,8 +424,8 @@ public final class ClipboardWatchManager {
         finishRead(context, wm, view, allowSecondRead, attempt, null);
     }
 
-    /** 去重 + 交付；读到旧内容时累计无变化冷却 */
-    private void deliver(Context context, String content) {
+    /** 去重 + 交付；读到旧内容时累计无变化冷却。返回是否真正交付了新内容 */
+    private boolean deliver(Context context, String content) {
         if (content.equals(lastContent)) {
             noChangeStreak++;
             if (noChangeStreak >= NO_CHANGE_COOLDOWN_STREAK && SystemClock.uptimeMillis() >= cooldownUntil) {
@@ -411,7 +433,7 @@ public final class ClipboardWatchManager {
                 noChangeStreak = 0;
                 debugLog("焦点读取", "连续读到旧内容，点击信号冷却 5 秒");
             }
-            return;
+            return false;
         }
         noChangeStreak = 0;
         cooldownUntil = 0;
@@ -425,6 +447,7 @@ public final class ClipboardWatchManager {
         AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length()
                 + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
+        return true;
     }
 
     /** 普通通道读剪贴板原文（不更新去重状态） */

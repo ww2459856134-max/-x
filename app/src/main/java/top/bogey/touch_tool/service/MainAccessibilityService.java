@@ -1123,11 +1123,16 @@ public class MainAccessibilityService extends AccessibilityService {
         if (clipboard == null) return;
         if (need && !clipboardPolling) {
             clipboardPolling = true;
-            AppLog.add("Clip", "监听开启", "剪贴板回调 + 无障碍信号（v3）");
+            AppLog.add("Clip", "监听开启", "剪贴板回调 + 无障碍信号（v3）"
+                    + (top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_LISTEN_MODE.get() == 1 ? " + Shizuku 反射监听" : ""));
             try {
                 clipboard.addPrimaryClipChangedListener(clipChangedListener);
             } catch (Throwable t) {
                 Log.e("TAG", "addPrimaryClipChangedListener: " + t.getMessage());
+            }
+            // 反射监听模式：额外绑定 Shizuku 服务进程注册系统监听器（标准监听保留兜底）
+            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_LISTEN_MODE.get() == 1) {
+                top.bogey.touch_tool.service.clipboard.ClipListenerShizuku.getInstance().ensureBound(this);
             }
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
@@ -1137,6 +1142,7 @@ public class MainAccessibilityService extends AccessibilityService {
             } catch (Throwable t) {
                 Log.e("TAG", "removePrimaryClipChangedListener: " + t.getMessage());
             }
+            top.bogey.touch_tool.service.clipboard.ClipListenerShizuku.getInstance().unbind();
         }
     }
 

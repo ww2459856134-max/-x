@@ -97,8 +97,9 @@ public class ShizukuSuperUser implements ISuperUser {
      * 是否复用旧服务进程；用 APK versionCode 会导致装新包后旧服务一直被复用，改动不生效）。
      * v2：SurfaceControl 直建主屏镜像 + getMainMirrorDiag 分步诊断。
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
+     * v19：新增剪贴板反射监听（registerClipListener/unregisterClipListener，shell uid 注册系统监听器）。
      */
-    public static final int USER_SERVICE_VERSION = 18;
+    public static final int USER_SERVICE_VERSION = 19;
 
     @Keep
     public ShizukuSuperUser() {

@@ -1,6 +1,7 @@
 package top.bogey.touch_tool.service.super_user.shizuku;
 
 import android.content.Context;
+import android.content.ClipboardManager;
 import android.os.Binder;
 import android.os.SystemClock;
 import android.view.InputEvent;
@@ -1275,5 +1276,54 @@ public class ShizukuService extends IShizukuService.Stub {
             }
         }
         throw new NoSuchMethodException("找不到含 VirtualDisplayConfig 的 createVirtualDisplay");
+    }
+
+    // ---------------------------- 剪贴板反射监听（shell uid 注册系统监听器） ----------------------------
+
+    /** App 进程注册的反向回调 */
+    private volatile IClipCallback clipCallback = null;
+    /** shell 进程内注册的系统剪贴板监听器（注册一次，换回调对象时复用） */
+    private ClipboardManager.OnPrimaryClipChangedListener clipListener = null;
+
+    /**
+     * 注册剪贴板变化监听：在 Shizuku 服务进程（shell uid）内用标准 API 注册
+     * OnPrimaryClipChangedListener，系统剪贴板一变即经 IClipCallback 跨进程回调
+     * App。shell 身份注册的监听不受三方应用焦点检查限制，回调时序为系统级精确。
+     */
+    @Override
+    public void registerClipListener(IClipCallback callback) {
+        if (callback == null || serviceContext == null) return;
+        clipCallback = callback;
+        try {
+            ClipboardManager cm = (ClipboardManager) serviceContext.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            if (clipListener == null) {
+                clipListener = () -> new Thread(() -> {
+                    IClipCallback cb = clipCallback;
+                    if (cb == null) return;
+                    try {
+                        cb.onClipChanged(null);
+                    } catch (Throwable ignored) {
+                    }
+                }, "clip-callback").start();
+                cm.addPrimaryClipChangedListener(clipListener);
+                bootLog("剪贴板反射监听已注册 uid=" + android.os.Process.myUid());
+            }
+        } catch (Throwable t) {
+            bootLog("注册剪贴板监听失败: " + t);
+        }
+    }
+
+    @Override
+    public void unregisterClipListener() {
+        clipCallback = null;
+        try {
+            if (clipListener != null && serviceContext != null) {
+                ClipboardManager cm = (ClipboardManager) serviceContext.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.removePrimaryClipChangedListener(clipListener);
+            }
+        } catch (Throwable ignored) {
+        }
+        clipListener = null;
     }
 }
