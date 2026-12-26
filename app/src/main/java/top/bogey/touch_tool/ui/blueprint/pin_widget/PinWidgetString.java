@@ -174,7 +174,9 @@ public class PinWidgetString extends PinWidget<PinString> {
         switch (pinBase.getSubType()) {
             case URL -> {
                 String url;
-                if (card.getAction() instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud) {
+                top.bogey.touch_tool.bean.action.Action cardAction = card.getAction();
+                android.util.Log.d("Card", "触发链接渲染: action=" + (cardAction == null ? "null" : cardAction.getClass().getName()) + " type=" + (cardAction == null ? "null" : cardAction.getType()));
+                if (cardAction instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud) {
                     // 云端触发：显示完整触发链接（私钥+主题实时拼入），点击复制最新链接
                     url = cloud.buildTriggerLink();
                     binding.pickButton.setOnClickListener(v -> {
@@ -183,7 +185,7 @@ public class PinWidgetString extends PinWidget<PinString> {
                         AppUtil.copyToClipboard(getContext(), link);
                     });
                 } else {
-                    url = "tt://do_action?" + InstantActivity.TASK_ID + "=" + card.getTask().getId() + "&" + InstantActivity.ACTION_ID + "=" + card.getAction().getId();
+                    url = "tt://do_action?" + InstantActivity.TASK_ID + "=" + card.getTask().getId() + "&" + InstantActivity.ACTION_ID + "=" + cardAction.getId();
                     binding.pickButton.setOnClickListener(v -> AppUtil.copyToClipboard(getContext(), url));
                 }
                 binding.editText.setText(url);
