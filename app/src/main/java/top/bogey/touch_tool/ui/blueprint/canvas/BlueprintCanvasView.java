@@ -23,6 +23,8 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.OverScroller;
+import android.widget.TextView;
+import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 import com.google.android.gms.common.internal.ServiceSpecificExtraArgs;
 import java.util.ArrayList;
@@ -66,11 +68,15 @@ import top.bogey.touch_tool.ui.blueprint.engine.CardButtonHit;
 import top.bogey.touch_tool.ui.blueprint.engine.CardButtonKind;
 import top.bogey.touch_tool.ui.blueprint.engine.CardNode;
 import top.bogey.touch_tool.ui.blueprint.engine.PinNode;
+import top.bogey.touch_tool.ui.blueprint.engine.PinWidgetKind;
+import top.bogey.touch_tool.ui.blueprint.engine.SlotShape;
+import com.tencent.mmkv.MMKV;
 import top.bogey.touch_tool.ui.blueprint.pin.PinCachedView;
 import top.bogey.touch_tool.ui.blueprint.selecter.select_action.SelectActionByPinDialog;
 import top.bogey.touch_tool.utils.AppLog;
 import top.bogey.touch_tool.utils.AppUtil;
 import top.bogey.touch_tool.utils.DisplayUtil;
+import top.bogey.touch_tool.utils.GsonUtil;
 import top.bogey.touch_tool.utils.callback.ResultCallback;
 
 /* JADX INFO: compiled from: BlueprintCanvasView.kt */
@@ -1325,6 +1331,7 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         stopEdgeScroll();
         this.gestureMachine.onCancel();
         clearCachedPins();
+        restoreCachedPinsFromPersistent();
         this.bitmapCache.cancelPendingTasks();
         long jNanoTime = System.nanoTime();
         top.bogey.touch_tool.utils.DevDiag.mark("scene.loadTask " + task.getTitle());
@@ -1932,9 +1939,13 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
 
     /* JADX INFO: Access modifiers changed from: private */
     public final void addCachedPinEntry(ViewGroup cacheBox, PinNode pinNode, boolean isDragPin, Map<String, String> selectedLinks) {
-        if (this.cachedEntries.size() >= 4) {
-            return;
+        if (this.cachedEntries.size() >= MAX_CACHED_PINS) {
+            // 上限从 4 提升到 6；满了后先进先出移除最早一条并提示，而不是直接丢弃新针脚
+            CachedPinEntry oldest = this.cachedEntries.get(0);
+            Toast.makeText(getContext(), "暂存已满，最早的一条针脚已被替换", Toast.LENGTH_SHORT).show();
+            removeCachedPinEntry(oldest);
         }
+        removeCacheGuide();
         PinCachedView pinCachedView = new PinCachedView(getContext(), pinNode.pin);
         PinCachedView pinCachedView2 = pinCachedView;
         DisplayUtil.setViewHeight(pinCachedView2, (int) DisplayUtil.dp2px(getContext(), 102.0f));
@@ -1942,6 +1953,7 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         this.cachedEntries.add(cachedPinEntry);
         cacheBox.addView(pinCachedView2);
         pinCachedView.setOnTouchListener(new BlueprintCanvasView$$ExternalSyntheticLambda11(this, new Ref.FloatRef(), new Ref.FloatRef(), new Ref.BooleanRef(), cachedPinEntry));
+        saveCachedPinsToPersistent();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2007,6 +2019,8 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         if (viewGroup != null) {
             viewGroup.removeView(entry.getView());
         }
+        saveCachedPinsToPersistent();
+        if (this.cachedEntries.isEmpty()) showCacheGuide();
     }
 
     final void clearCachedPins() {
@@ -2017,6 +2031,120 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         }
         this.pendingPickedCacheEntry = null;
         this.draggingFromCache = false;
+    }
+
+    // ==================== 暂存针脚持久化（跨任务/跨会话保留） ====================
+    private static final MMKV cachePinMmkv = MMKV.mmkvWithID("CACHED_PIN_DB", MMKV.SINGLE_PROCESS_MODE);
+    private static final int MAX_CACHED_PINS = 6;
+    private static final String KEY_CACHED_PINS = "cached_pins_json";
+    private static final String KEY_GUIDE_HIDDEN = "cache_guide_hidden";
+    private TextView cacheGuideView;
+
+    // 把当前暂存条目序列化到 MMKV：Pin 用 Gson 正常序列化，附带连线语义所需的 isDragPin/slotShape/widgetKind/selectedLinks
+    private void saveCachedPinsToPersistent() {
+        try {
+            com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+            com.google.gson.JsonArray arr = new com.google.gson.JsonArray();
+            for (CachedPinEntry entry : this.cachedEntries) {
+                com.google.gson.JsonObject obj = new com.google.gson.JsonObject();
+                obj.addProperty("pin", GsonUtil.toJson(entry.getPinNode().pin));
+                obj.addProperty("isDragPin", entry.isDragPin());
+                PinNode node = entry.getPinNode();
+                obj.addProperty("slotShape", node.slotShape != null ? node.slotShape.name() : SlotShape.NORMAL_CIRCLE.name());
+                obj.addProperty("widgetKind", node.widgetKind != null ? node.widgetKind.name() : PinWidgetKind.NONE.name());
+                if (!entry.getSelectedLinks().isEmpty()) {
+                    obj.add("links", GsonUtil.gson.toJsonTree(entry.getSelectedLinks()));
+                }
+                arr.add(obj);
+            }
+            root.add("entries", arr);
+            cachePinMmkv.encode(KEY_CACHED_PINS, GsonUtil.toJson(root));
+        } catch (Exception e) {
+            AppLog.e(e);
+        }
+    }
+
+    // 进入任务页（loadTask）后从 MMKV 恢复暂存条目：跨任务、跨会话均保留
+    private void restoreCachedPinsFromPersistent() {
+        if (this.cacheBoxGroup == null || !this.cachedEntries.isEmpty()) return;
+        try {
+            String json = cachePinMmkv.decodeString(KEY_CACHED_PINS, null);
+            if (json == null || json.isEmpty()) return;
+            com.google.gson.JsonObject root = GsonUtil.gson.fromJson(json, com.google.gson.JsonObject.class);
+            if (root == null || !root.has("entries")) return;
+            com.google.gson.JsonArray arr = root.getAsJsonArray("entries");
+            for (int i = 0; i < arr.size() && this.cachedEntries.size() < MAX_CACHED_PINS; i++) {
+                com.google.gson.JsonElement el = arr.get(i);
+                if (el == null || !el.isJsonObject()) continue;
+                com.google.gson.JsonObject obj = el.getAsJsonObject();
+                Pin pin = GsonUtil.getAsObject(obj, "pin", Pin.class, null);
+                if (pin == null) continue;
+                boolean isDragPin = GsonUtil.getAsBoolean(obj, "isDragPin", true);
+                SlotShape slotShape;
+                try {
+                    slotShape = SlotShape.valueOf(GsonUtil.getAsString(obj, "slotShape", SlotShape.NORMAL_CIRCLE.name()));
+                } catch (Exception e) {
+                    slotShape = SlotShape.NORMAL_CIRCLE;
+                }
+                PinWidgetKind widgetKind;
+                try {
+                    widgetKind = PinWidgetKind.valueOf(GsonUtil.getAsString(obj, "widgetKind", PinWidgetKind.NONE.name()));
+                } catch (Exception e) {
+                    widgetKind = PinWidgetKind.NONE;
+                }
+                Map<String, String> links = new HashMap<>();
+                if (obj.has("links")) {
+                    Map<String, String> parsed = GsonUtil.getAsObject(obj, "links",
+                            com.google.gson.reflect.TypeToken.getParameterized(HashMap.class, String.class, String.class).getType(), null);
+                    if (parsed != null) links.putAll(parsed);
+                }
+                PinNode node = new PinNode(pin, pin.getId(), pin.isOut(), pin.isVertical(), pin.isDynamic(), false, slotShape, widgetKind);
+                PinCachedView view = new PinCachedView(getContext(), pin);
+                DisplayUtil.setViewHeight(view, (int) DisplayUtil.dp2px(getContext(), 102.0f));
+                CachedPinEntry entry = new CachedPinEntry(view, node, isDragPin, links);
+                this.cachedEntries.add(entry);
+                this.cacheBoxGroup.addView(view);
+                view.setOnTouchListener(new BlueprintCanvasView$$ExternalSyntheticLambda11(this, new Ref.FloatRef(), new Ref.FloatRef(), new Ref.BooleanRef(), entry));
+            }
+            AppLog.d("CacheBox", "恢复暂存针脚 " + this.cachedEntries.size() + " 条");
+        } catch (Exception e) {
+            AppLog.e(e);
+        }
+        if (this.cachedEntries.isEmpty()) showCacheGuide();
+    }
+
+    // 空盒引导态：暂存为空时显示提示条，长按可隐藏（记忆到 MMKV）
+    private void showCacheGuide() {
+        if (this.cacheBoxGroup == null || this.cacheGuideView != null) return;
+        if (cachePinMmkv.decodeBool(KEY_GUIDE_HIDDEN, false)) return;
+        TextView guide = new TextView(getContext());
+        guide.setTag("cache_guide");
+        guide.setText("拖针脚到这里暂存 · 长按隐藏此提示");
+        guide.setTextSize(12);
+        guide.setTextColor(0xFF757575);
+        guide.setGravity(android.view.Gravity.CENTER);
+        guide.setPadding(24, 12, 24, 12);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0x14FFFFFF);
+        bg.setStroke(2, 0x55888888, 8, 6);
+        bg.setCornerRadius(24);
+        guide.setBackground(bg);
+        guide.setOnLongClickListener(v -> {
+            cachePinMmkv.encode(KEY_GUIDE_HIDDEN, true);
+            removeCacheGuide();
+            Toast.makeText(getContext(), "已隐藏暂存提示", Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        this.cacheGuideView = guide;
+        this.cacheBoxGroup.addView(guide);
+    }
+
+    private void removeCacheGuide() {
+        if (this.cacheGuideView != null) {
+            ViewGroup viewGroup = this.cacheBoxGroup;
+            if (viewGroup != null) viewGroup.removeView(this.cacheGuideView);
+            this.cacheGuideView = null;
+        }
     }
 
     /* JADX INFO: Access modifiers changed from: private */
