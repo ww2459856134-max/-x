@@ -200,9 +200,23 @@ public class MainAccessibilityService extends AccessibilityService {
                         top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "检测到含「复制」的内容变化，开启菜单窗口期");
                     }
                 }
+            } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+                // 路径 3：复制成功的「已复制」Toast 提示——QQ/MIUI 复制后都会弹，
+                // Toast 事件必带文本，是自绘菜单之外最可靠的复制信号
+                if (hasEnabledActions(ClipboardStartAction.class)) {
+                    CharSequence cn = event.getClassName();
+                    if (cn != null && cn.toString().contains("Toast")) {
+                        StringBuilder toastText = new StringBuilder();
+                        for (CharSequence c : event.getText()) toastText.append(c).append(' ');
+                        String toast = toastText.toString();
+                        if (toast.contains("复制") || toast.toLowerCase().contains("copied") || toast.toLowerCase().contains("copy")) {
+                            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制提示：" + toast.trim());
+                            tryFocusClipboardRead();
+                        }
+                    }
+                }
             }
         }
-
         if (event.getClassName() == null) return;
         // 无源事件（系统界面等）packageName 可为 null，直接解引用会崩
         if (event.getPackageName() == null) return;
