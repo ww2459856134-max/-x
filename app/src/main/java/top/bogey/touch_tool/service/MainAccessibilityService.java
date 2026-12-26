@@ -80,6 +80,7 @@ import top.bogey.touch_tool.bean.action.start.BroadcastStartAction;
 import top.bogey.touch_tool.bean.action.start.ClipboardStartAction;
 import top.bogey.touch_tool.bean.action.start.FileStartAction;
 import top.bogey.touch_tool.bean.action.start.GeofenceStartAction;
+import top.bogey.touch_tool.service.clipboard.ClipboardWatchManager;
 import top.bogey.touch_tool.bean.action.start.NodeAppearStartAction;
 import top.bogey.touch_tool.bean.action.start.NotificationButtonStartAction;
 import top.bogey.touch_tool.bean.action.start.StartAction;
@@ -133,89 +134,10 @@ public class MainAccessibilityService extends AccessibilityService {
             checkClipboard();
         }
 
-        // 复制动作捕获：点击「复制」菜单项的瞬间弹 1px 透明可获焦悬浮窗抢焦点，
-        // 让本应用短暂成为焦点应用后读取剪贴板（Tasker 同款方案，详见 tryFocusClipboardRead）
-        // QQ 等自绘菜单的点击事件不带文本，需两条补充路径：
-        //   1. 点击事件带源节点时，向上遍历父节点找「复制」文本
-        //   2. 检测到 Menu/Popup 类窗口时开启 3 秒「菜单窗口期」，期间无文本点击也视为复制点击
+        // 剪贴板监听 v2：复制信号捕获（点击文本/节点遍历/菜单窗口期/复制Toast/文本选中）
+        // 与焦点抢取读取统一收拢在 ClipboardWatchManager，本方法只做事件转发
         if (hasEnabledActions(ClipboardStartAction.class)) {
-            if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-                StringBuilder clickedText = new StringBuilder();
-                for (CharSequence c : event.getText()) clickedText.append(c).append(' ');
-                String clicked = clickedText.toString().trim();
-                boolean matched = clicked.contains("复制") || clicked.toLowerCase().contains("copy");
-                String matchSource = null;
-                if (!matched) {
-                    // 路径 1：源节点向上遍历
-                    AccessibilityNodeInfo src = event.getSource();
-                    for (int i = 0; src != null && i < 5; i++) {
-                        String t = nodeTextOf(src);
-                        if (t.contains("复制") || t.toLowerCase().contains("copy")) {
-                            matched = true;
-                            matchSource = "节点:" + t;
-                            break;
-                        }
-                        src = src.getParent();
-                    }
-                }
-                if (!matched && System.currentTimeMillis() < menuCopyWindowUntil) {
-                    // 路径 2：菜单窗口期内的点击
-                    matched = true;
-                    matchSource = "菜单窗口期";
-                }
-                if (matched) {
-                    top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制点击" + (matchSource != null ? "（" + matchSource + "）" : "：" + clicked));
-                    tryFocusClipboardRead();
-                } else {
-                    // 诊断：未匹配点击节流记录（含空文本点击），便于定位自绘菜单的事件形态
-                    long now = System.currentTimeMillis();
-                    if (now - lastEmptyClickLog > 10000) {
-                        lastEmptyClickLog = now;
-                        String cls = event.getClassName() != null ? event.getClassName().toString() : "?";
-                        top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "点击事件未匹配（文本:\"" + clicked + "\" 类:" + cls + " 菜单窗口期:" + (menuCopyWindowUntil > now) + "）");
-                    }
-                }
-            } else if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                String cls = event.getClassName() != null ? event.getClassName().toString() : "";
-                long now = System.currentTimeMillis();
-                if (cls.contains("Menu") || cls.contains("Popup") || cls.contains("Overflow")) {
-                    // 疑似弹出菜单：开 3 秒菜单窗口期
-                    menuCopyWindowUntil = now + 3000;
-                } else if (now - lastMenuScanLog > 1000) {
-                    // QQ 等自绘菜单类名不含 Menu/Popup：节流扫描当前窗口节点树，
-                    // 找到「复制」节点同样开 3 秒菜单窗口期
-                    lastMenuScanLog = now;
-                    if (scanWindowForCopyNode()) {
-                        menuCopyWindowUntil = now + 3000;
-                        top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "检测到含「复制」的窗口（" + cls + "），开启菜单窗口期");
-                    }
-                }
-            } else if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-                // 内容变化也节流扫描（自绘菜单展开常只发 content 事件）
-                long now = System.currentTimeMillis();
-                if (now - lastMenuScanLog > 1000) {
-                    lastMenuScanLog = now;
-                    if (scanWindowForCopyNode()) {
-                        menuCopyWindowUntil = now + 3000;
-                        top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "检测到含「复制」的内容变化，开启菜单窗口期");
-                    }
-                }
-            } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
-                // 路径 3：复制成功的「已复制」Toast 提示——QQ/MIUI 复制后都会弹，
-                // Toast 事件必带文本，是自绘菜单之外最可靠的复制信号
-                if (hasEnabledActions(ClipboardStartAction.class)) {
-                    CharSequence cn = event.getClassName();
-                    if (cn != null && cn.toString().contains("Toast")) {
-                        StringBuilder toastText = new StringBuilder();
-                        for (CharSequence c : event.getText()) toastText.append(c).append(' ');
-                        String toast = toastText.toString();
-                        if (toast.contains("复制") || toast.toLowerCase().contains("copied") || toast.toLowerCase().contains("copy")) {
-                            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制提示：" + toast.trim());
-                            tryFocusClipboardRead();
-                        }
-                    }
-                }
-            }
+            ClipboardWatchManager.getInstance().onEvent(this, event);
         }
         if (event.getClassName() == null) return;
         // 无源事件（系统界面等）packageName 可为 null，直接解引用会崩
@@ -1188,7 +1110,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
     private long lastClipboardCheckTime = 0;
     private static final long CLIPBOARD_CHECK_INTERVAL = 500;
-    private String lastClipboardContent = null;
+    // 去重基线迁移至 ClipboardWatchManager（轮询/焦点读取/任务写剪贴板三方共用）
 
     // 每秒轮询兜底：部分场景（如应用内复制菜单关闭）不派发可靠的窗口事件，
     // 仅靠事件驱动会漏检；有启用的剪贴板触发任务时才轮询，代价为每秒一次 Binder 读
@@ -1219,7 +1141,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
     // 任务写剪贴板时记录，避免「写剪贴板 → 剪贴板触发器」自触发
     public void markClipboardWrite(String content) {
-        lastClipboardContent = content;
+        ClipboardWatchManager.getInstance().markWrite(content);
     }
 
     // 窗口切换/轮询时检查剪贴板是否有新内容。事件驱动 + 每秒轮询兜底，
@@ -1262,13 +1184,7 @@ public class MainAccessibilityService extends AccessibilityService {
                 return;
             }
             String content = text.toString();
-            if (content.equals(lastClipboardContent)) {
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到长度=" + content.length() + "（旧内容）");
-                return;
-            }
-            lastClipboardContent = content;
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
-            taskInfoSummary.setClipboardInfo(content);
+            ClipboardWatchManager.getInstance().onPollContent(this, content, "轮询心跳", "检测到新剪贴板内容", heartbeat);
         } catch (Exception e) {
             Log.e("TAG", "checkClipboard: " + e.getMessage());
         }
@@ -1304,13 +1220,7 @@ public class MainAccessibilityService extends AccessibilityService {
                 top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 兜底", "读取失败或无内容");
                 return false;
             }
-            if (content.equals(lastClipboardContent)) {
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 心跳", "读到长度=" + content.length() + "（旧内容）");
-                return true;
-            }
-            lastClipboardContent = content;
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 检测到新剪贴板内容", "长度=" + content.length());
-            taskInfoSummary.setClipboardInfo(content);
+            ClipboardWatchManager.getInstance().onPollContent(this, content, "Shizuku 心跳", "Shizuku 检测到新剪贴板内容", heartbeat);
             return true;
         } catch (Throwable t) {
             lastShizukuClipFail = now;
@@ -1443,136 +1353,7 @@ public class MainAccessibilityService extends AccessibilityService {
         }
     }
 
-    // 焦点读取（Tasker 同款方案）--------------------------------------------------------------
-
-    /**
-     * Android 10+ 后台读剪贴板被系统「焦点检查」硬拦：只有前台焦点应用/默认输入法可读，
-     * 权限层（appops=allow 已实测）与 shell uid（HyperOS 实测读取失败）都绕不开。
-     * 解法：检测到复制动作瞬间弹一个 1px 透明、可获焦、不可触摸的悬浮窗（已有悬浮窗权限），
-     * 系统焦点切到本应用后进程即被视为「焦点应用」，普通通道立即可读；读到内容立刻移除窗口，
-     * 全程毫秒级且不可见。读取带 40ms 轮询（焦点切换有延迟）与 2 秒去抖。
-     */
-    private static final long FOCUS_CLIP_READ_DEBOUNCE = 2000;
-    private long lastFocusClipRead = 0;
-    private View focusClipView = null;
-    // 自绘复制菜单窗口期：检测到 Menu/Popup 类窗口后 3 秒内，无文本点击也视为复制点击
-    private volatile long menuCopyWindowUntil = 0;
-    private long lastEmptyClickLog = 0;
-    private long lastMenuScanLog = 0;
-
-    /**
-     * 节流扫描当前活动窗口节点树（限深限节点数）找「复制」/「copy」文本，
-     * 用于识别 QQ 等类名不含 Menu/Popup 的自绘复制菜单。
-     */
-    private boolean scanWindowForCopyNode() {
-        try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null) return false;
-            java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>();
-            queue.add(root);
-            int visited = 0;
-            while (!queue.isEmpty() && visited < 120) {
-                AccessibilityNodeInfo n = queue.poll();
-                visited++;
-                String t = nodeTextOf(n).trim();
-                // 菜单项文本就是「复制」二字，要求短文本避免聊天内容里恰好含「复制」误判
-                if ((t.length() <= 8 && t.contains("复制")) || (t.length() <= 8 && t.toLowerCase().contains("copy"))) return true;
-                if (n.getChildCount() > 0 && visited < 100) {
-                    for (int i = 0; i < n.getChildCount() && queue.size() < 100; i++) {
-                        AccessibilityNodeInfo c = n.getChild(i);
-                        if (c != null) queue.add(c);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return false;
-    }
-
-    private static String nodeTextOf(AccessibilityNodeInfo node) {
-        if (node == null) return "";
-        StringBuilder sb = new StringBuilder();
-        CharSequence t = node.getText();
-        if (t != null) sb.append(t);
-        CharSequence d = node.getContentDescription();
-        if (d != null) sb.append(' ').append(d);
-        return sb.toString();
-    }
-
-    private void tryFocusClipboardRead() {
-        long now = System.currentTimeMillis();
-        if (now - lastFocusClipRead < FOCUS_CLIP_READ_DEBOUNCE) return;
-        lastFocusClipRead = now;
-        if (!Settings.canDrawOverlays(this)) {
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "缺少悬浮窗权限，无法抢焦点读取");
-            return;
-        }
-        if (focusClipView != null) return;
-        try {
-            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-            View view = new View(this);
-            WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-            params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
-            params.format = PixelFormat.TRANSLUCENT;
-            params.width = 1;
-            params.height = 1;
-            params.gravity = Gravity.TOP | Gravity.START;
-            // 可获焦（不设 FLAG_NOT_FOCUSABLE）+ 不可触摸不挡操作 + 1px 布局无边界
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-            focusClipView = view;
-            wm.addView(view, params);
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "透明窗口已弹出，等待焦点切换");
-            readClipboardWithFocus(wm, view, 0);
-        } catch (Throwable t) {
-            focusClipView = null;
-            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "窗口弹出失败: " + t);
-        }
-    }
-
-    private void readClipboardWithFocus(WindowManager wm, View view, int attempt) {
-        clipboardHandler.post(() -> {
-            if (focusClipView != view) return;
-            // 参考透明 Activity 方案的时序经验：onResume 时窗口可能尚未获得焦点，
-            // 必须确认 view.hasWindowFocus() 为 true 才读，否则 SecurityException/空值
-            boolean focused = view.hasWindowFocus();
-            String content = focused ? readClipboardDirect() : null;
-            boolean got = content != null && !content.isEmpty() && !content.equals(lastClipboardContent);
-            if (got) {
-                removeFocusClipView(wm, view);
-                lastClipboardContent = content;
-                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "第" + (attempt + 1) + "次读到新内容 长度=" + content.length());
-                taskInfoSummary.setClipboardInfo(content);
-            } else if (attempt < 50) {
-                // 总窗口 2 秒：MIUI 焦点切换可能偏慢，靠 hasWindowFocus 精确判定而非盲等
-                clipboardHandler.postDelayed(() -> readClipboardWithFocus(wm, view, attempt + 1), 40);
-            } else {
-                removeFocusClipView(wm, view);
-                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "未读到新内容（焦点" + (focused ? "已获得但内容未变化" : "未切换") + "）");
-            }
-        });
-    }
-
-    private void removeFocusClipView(WindowManager wm, View view) {
-        try {
-            wm.removeView(view);
-        } catch (Throwable ignored) {
-        }
-        if (focusClipView == view) focusClipView = null;
-    }
-
-    /** 普通通道读剪贴板原文（不更新去重状态），焦点读取专用 */
-    private String readClipboardDirect() {
-        try {
-            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
-            ClipData clip = clipboard.getPrimaryClip();
-            if (clip == null || clip.getItemCount() <= 0) return null;
-            CharSequence text = clip.getItemAt(0).coerceToText(this);
-            return (text == null || text.length() == 0) ? null : text.toString();
-        } catch (Exception e) {
-            return null;
-        }
-    }
+    // 焦点读取（Tasker 同款方案）已迁移至 ClipboardWatchManager（监听 v2）--------------
 
     // 剪贴板触发器 ------------------------------------------------------------------------ end
 
