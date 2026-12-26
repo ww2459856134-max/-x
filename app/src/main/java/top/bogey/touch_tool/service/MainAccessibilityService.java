@@ -120,6 +120,13 @@ public class MainAccessibilityService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
 
+        // 剪贴板触发器检查放在最前：弹出菜单等无源事件的 className/packageName 可能为 null，
+        // 不能让后面的空值保护拦掉剪贴板检查（方法内部自带节流、去重与开关判断）
+        int eventType = event.getEventType();
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            checkClipboard();
+        }
+
         if (event.getClassName() == null) return;
         // 无源事件（系统界面等）packageName 可为 null，直接解引用会崩
         if (event.getPackageName() == null) return;
@@ -128,12 +135,9 @@ public class MainAccessibilityService extends AccessibilityService {
         String className = event.getClassName().toString();
         if (packageName.isEmpty() || className.isEmpty()) return;
 
-        int eventType = event.getEventType();
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             // 控件出现触发器检查，方法内部自带节流与开关判断
             checkNodeAppear(packageName);
-            // 剪贴板触发器检查（窗口切换/内容变化时读取，方法内部自带节流、去重与开关判断）
-            checkClipboard();
         }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // 桌面应用需要检查实际界面与事件是否匹配
@@ -285,6 +289,7 @@ public class MainAccessibilityService extends AccessibilityService {
             resetAllFileObservers();
             updateWebhookServer();
             updateCloudClient();
+            updateClipboardWatcher();
             replaceNodeAppear(null);
             updateGeofenceListener();
             rebuildTaskButtons();
@@ -305,6 +310,7 @@ public class MainAccessibilityService extends AccessibilityService {
             cancelAllAlarm();
             cancelAllBroadcast();
             cancelAllFileObservers();
+            updateClipboardWatcher();
             top.bogey.touch_tool.service.webhook.WebhookServer.stop();
             top.bogey.touch_tool.service.cloud.CloudClient.stop();
             nodeAppearEnabled = false;
@@ -1093,6 +1099,30 @@ public class MainAccessibilityService extends AccessibilityService {
     private long lastClipboardCheckTime = 0;
     private static final long CLIPBOARD_CHECK_INTERVAL = 500;
     private String lastClipboardContent = null;
+
+    // 每秒轮询兜底：部分场景（如应用内复制菜单关闭）不派发可靠的窗口事件，
+    // 仅靠事件驱动会漏检；有启用的剪贴板触发任务时才轮询，代价为每秒一次 Binder 读
+    private final Handler clipboardHandler = new Handler(Looper.getMainLooper());
+    private boolean clipboardPolling = false;
+    private final Runnable clipboardPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!clipboardPolling) return;
+            checkClipboard();
+            clipboardHandler.postDelayed(this, 1000);
+        }
+    };
+
+    public void updateClipboardWatcher() {
+        boolean need = hasEnabledActions(ClipboardStartAction.class);
+        if (need && !clipboardPolling) {
+            clipboardPolling = true;
+            clipboardHandler.post(clipboardPollRunnable);
+        } else if (!need && clipboardPolling) {
+            clipboardPolling = false;
+            clipboardHandler.removeCallbacks(clipboardPollRunnable);
+        }
+    }
 
     // 任务写剪贴板时记录，避免「写剪贴板 → 剪贴板触发器」自触发
     public void markClipboardWrite(String content) {
