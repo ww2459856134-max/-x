@@ -1423,6 +1423,9 @@
     <string name="setting_cloud_ocr_secret_desc">点击输入，与API Key配对使用</string>
     <string name="setting_cloud_uid">云端触发私钥</string>
     <string name="setting_cloud_uid_desc">巴法云(cloud.bemfa.com)控制台的私钥UID，供「云端触发」卡片使用；邮箱注册即可获取</string>
+    <string name="setting_cloud_link">复制云端触发链接</string>
+    <string name="setting_cloud_link_desc">自动拼好私钥，改下主题和内容后复制，任意浏览器打开即触发</string>
+    <string name="setting_cloud_link_need_uid">请先在上方填写云端触发私钥</string>
     <string name="setting_hid_device">HID 设备（ESP32）</string>
     <string name="setting_hid_device_desc">点击配置 ESP32 设备IP与端口，HID中继、点击图片等动作共用</string>
     <string name="setting_hid_ble_mode">HID 蓝牙直连</string>
