@@ -117,9 +117,6 @@
     <string name="clipboard_start_action_desc">复制新内容后自动触发任务（切换界面时检测，内容可从「内容」针脚取出），匹配词可留空</string>
     <string name="clipboard_start_action_match">匹配词</string>
     <string name="clipboard_start_action_content">内容</string>
-    <string name="clipboard_start_action_app_filter">来源应用</string>
-    <string name="clipboard_start_action_app_filter_desc">点击选择应用，仅在选中的应用内复制时触发，可不选（不限来源）</string>
-    <string name="clipboard_start_action_regex">正则匹配</string>
     <string name="cloud_start_action_desc">通过巴法云消息通道实现外网触发：任何设备访问一行网址（或接入小爱同学）即可远程执行任务，无需内网穿透。私钥先在「设置 → 云端触发私钥」配置，主题由 App 自动创建</string>
     <string name="cloud_start_action_topic">主题</string>
     <string name="cloud_start_action_link">链接</string>

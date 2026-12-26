@@ -88,10 +88,6 @@ public final class ClipboardWatchManager {
     private int noChangeStreak = 0;
     private long cooldownUntil = 0;
 
-    /** 最近信号的来源应用包名：交付时带给触发器做来源过滤 */
-    private volatile String lastSignalPkg = null;
-    private long lastNonTextLogAt = 0;
-
     private View focusView = null;
     private Handler handler = null;
 
@@ -171,46 +167,21 @@ public final class ClipboardWatchManager {
         }
     }
 
-    /**
-     * Shizuku 反射监听回调（shell uid 注册的系统监听器跨进程回调到这里）：
-     * 系统级精确信号，不受冷却限制；读取链与系统回调完全一致。
-     */
-    public void onShizukuClipChanged(Context context) {
-        ensureBaseline(context);
-        if (!screenOn(context)) return;
-        // 同 onSystemClipChanged：反射回调是最精确的信号，不受 lastReadFoundNew 拦截
-        lastSignalPkg = foregroundPkg(context);
-        String content = readDirect(context);
-        if (content != null && !content.equals(lastContent)) {
-            deliver(context, content);
-            lastReadFoundNew = true;
-            lastPollAt = SystemClock.uptimeMillis();
-            return;
-        }
-        debugLog("信号捕获", "Shizuku 反射监听回调");
-        scheduleForcedRead(context);
-    }
-
     /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
     public void onSystemClipChanged(Context context) {
         ensureBaseline(context);
         if (!screenOn(context)) return;
-        // 注意：不能用 lastReadFoundNew 拦在这里——弱信号（窗口切换等）经常在剪贴板
-        // 写入前就抢读，读到旧值也会置位该标志；若系统回调被拦，新内容永远无法交付。
-        // 系统回调是最精确的信号，任何情况下都允许直读 + 强制读取。
-        // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）
-        lastSignalPkg = foregroundPkg(context);
+        if (lastReadFoundNew) return;
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
         String content = readDirect(context);
         if (content != null && !content.equals(lastContent)) {
             deliver(context, content);
             lastReadFoundNew = true;
-            lastPollAt = SystemClock.uptimeMillis(); // 防止随后的弱信号重复弹窗
             return;
         }
         debugLog("信号捕获", "系统剪贴板变化回调");
-        scheduleForcedRead(context);
+        scheduleActionRead(context);
     }
 
     /** 无障碍事件分发入口 */
@@ -219,7 +190,6 @@ public final class ClipboardWatchManager {
         ensureBaseline(context);
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : null;
-        if (pkg != null && !pkg.equals(context.getPackageName())) lastSignalPkg = pkg;
         switch (event.getEventType()) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
                 handleWindowChanged(context, pkg);
@@ -313,17 +283,6 @@ public final class ClipboardWatchManager {
         handler.postDelayed(() -> readOnce(context, true), 50);
     }
 
-    /**
-     * 强制读取：系统回调/反射回调专用，绕过 150ms 节流。
-     * 场景：弱信号先弹窗读到旧值（剪贴板尚未写入），随后真回调到达时若被节流
-     * 挡掉，新内容就永远错过——精确信号不允许节流。
-     */
-    private void scheduleForcedRead(Context context) {
-        lastReadFoundNew = false;
-        if (handler == null) handler = new Handler(Looper.getMainLooper());
-        handler.postDelayed(() -> readOnce(context, true), 50);
-    }
-
     /** SELECTION/被抑制的 ACTION 路径：等选区/动画稳定后再读 */
     private void scheduleSettledRead(Context context) {
         if (handler == null) handler = new Handler(Looper.getMainLooper());
@@ -400,10 +359,8 @@ public final class ClipboardWatchManager {
     /** 首读/补读命中后的收尾：去重交付、移除窗口、必要时安排二次读取 */
     private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt, String content) {
         if (content != null) {
-            // 只有真正交付了新内容才置位；读到旧值不能置位，否则后续的系统回调/
-            // 反射回调会被 lastReadFoundNew 拦截，新内容永远无法交付
-            boolean delivered = deliver(context, content);
-            lastReadFoundNew = delivered;
+            deliver(context, content);
+            lastReadFoundNew = true;
         }
         if (focusView == view) {
             try {
@@ -433,8 +390,8 @@ public final class ClipboardWatchManager {
         finishRead(context, wm, view, allowSecondRead, attempt, null);
     }
 
-    /** 去重 + 交付；读到旧内容时累计无变化冷却。返回是否真正交付了新内容 */
-    private boolean deliver(Context context, String content) {
+    /** 去重 + 交付；读到旧内容时累计无变化冷却 */
+    private void deliver(Context context, String content) {
         if (content.equals(lastContent)) {
             noChangeStreak++;
             if (noChangeStreak >= NO_CHANGE_COOLDOWN_STREAK && SystemClock.uptimeMillis() >= cooldownUntil) {
@@ -442,15 +399,13 @@ public final class ClipboardWatchManager {
                 noChangeStreak = 0;
                 debugLog("焦点读取", "连续读到旧内容，点击信号冷却 5 秒");
             }
-            return false;
+            return;
         }
         noChangeStreak = 0;
         cooldownUntil = 0;
         saveBaseline(context, content);
-        AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length()
-                + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
-        TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
-        return true;
+        AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
+        TaskInfoSummary.getInstance().setClipboardInfo(content);
     }
 
     /** 普通通道读剪贴板原文（不更新去重状态） */
@@ -460,47 +415,11 @@ public final class ClipboardWatchManager {
             if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() <= 0) return null;
-            // 非文本内容（图片/URI 等）感知：明确告诉用户"复制了但不是文本"，
-            // 否则一直读不到会像失灵（本工具触发器只支持文本）
-            try {
-                if (clip.getDescription().getMimeTypeCount() > 0) {
-                    String mime = clip.getDescription().getMimeType(0);
-                    if (mime != null && !mime.startsWith("text/")) {
-                        long now = SystemClock.uptimeMillis();
-                        if (now - lastNonTextLogAt > 10000) {
-                            lastNonTextLogAt = now;
-                            AppLog.add("Clip", "焦点读取", "剪贴板为非文本内容（" + mime + "），仅支持文本触发");
-                        }
-                        return null;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
             CharSequence text = clip.getItemAt(0).coerceToText(context);
             return (text == null || text.length() == 0) ? null : text.toString();
         } catch (Exception e) {
             return null;
         }
-    }
-
-    /** 当前前台应用包名：取焦点应用窗口的根包名（系统回调来源兜底） */
-    private String foregroundPkg(Context context) {
-        try {
-            AccessibilityService service = (AccessibilityService) context;
-            if (service.getWindows() == null) return null;
-            for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
-                if (window != null && window.isFocused()
-                        && window.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    AccessibilityNodeInfo root = window.getRoot();
-                    if (root != null) {
-                        CharSequence pkg = root.getPackageName();
-                        return pkg != null ? pkg.toString() : null;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
     }
 
     // ---------------------------------- 抑制判定 ----------------------------------

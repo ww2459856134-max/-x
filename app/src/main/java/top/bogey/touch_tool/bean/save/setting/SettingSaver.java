@@ -109,8 +109,6 @@ public class SettingSaver {
     public final static SettingSave<Boolean> TASK_DETAIL_LOG = new SettingSave<>("TASK_DETAIL_LOG", true);
     /// 剪贴板监听调试日志（信号捕获/首读补读等明细；关键节点始终记录）
     public final static SettingSave<Boolean> CLIP_DEBUG_LOG = new SettingSave<>("CLIP_DEBUG_LOG", true);
-    /// 剪贴板监听模式：0=标准公开监听（不提权），1=Shizuku 反射监听（shell uid 注册系统监听器）
-    public final static SettingSave<Integer> CLIP_LISTEN_MODE = new SettingSave<>("CLIP_LISTEN_MODE", 0);
     public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
 
     /// 图像识别多尺度档扫描（1.0/0.9/1.1/0.8/1.25 缩放模板梯子）：

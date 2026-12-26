@@ -532,12 +532,6 @@ public class SettingView extends Fragment {
             controller.navigate(SettingViewDirections.actionSettingToSettingPlayView());
         });
 
-        // 剪贴板后台监听
-        binding.clipListenSetting.setOnClickListener(v -> {
-            NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
-            controller.navigate(SettingViewDirections.actionSettingToSettingClipboardView());
-        });
-
         // 小窗优化
         binding.supportFreeFormSwitch.setOnSwitchClickListener(v -> SettingSaver.FREE_FORM_OPTIMIZE.set(binding.supportFreeFormSwitch.isChecked()));
         binding.supportFreeFormSwitch.setChecked(SettingSaver.FREE_FORM_OPTIMIZE.get());

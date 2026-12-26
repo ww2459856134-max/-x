@@ -458,23 +458,6 @@
 
     <!-- 设置-偏好设置-手动执行 -->
     <string name="preference_setting_manual_play">手动执行</string>
-    <string name="setting_clipboard_listen">剪贴板后台监听</string>
-    <string name="setting_clipboard_listen_desc">监听模式选择：标准公开监听（不提权）或 Shizuku 反射监听（系统直回调，时序精确）</string>
-    <string name="setting_clip_listen_status_title">当前工作状态</string>
-    <string name="setting_clip_listen_mode_title">监听模式</string>
-    <string name="setting_clip_listen_mode_standard">标准公开监听（不提权）</string>
-    <string name="setting_clip_listen_mode_standard_desc">仅用标准 SDK 接口：系统剪贴板回调 + 无障碍信号（点击/选中/提示）捕获复制时机，再用焦点窗口读取内容。无需 Shizuku，兼容所有设备。</string>
-    <string name="setting_clip_listen_mode_shizuku">Shizuku 反射监听（系统底直回调）</string>
-    <string name="setting_clip_listen_mode_shizuku_desc">通过 Shizuku 在 shell 身份的服务进程内注册系统剪贴板监听器，剪贴板一变系统直接跨进程回调——复制时机零猜测，MIUI 假旧值/信号缺失场景显著改善。需 Shizuku 运行中；标准监听保留兜底。切换模式后需重启无障碍服务或重新开关一次剪贴板任务生效。</string>
-    <string name="setting_clip_status_standard">标准监听模式</string>
-    <string name="setting_clip_status_standard_desc">剪贴板变化由无障碍信号与系统回调捕获（当前配置模式）</string>
-    <string name="setting_clip_status_shizuku_off">Shizuku · 服务未连接</string>
-    <string name="setting_clip_status_shizuku_off_desc">未检测到正在运行的 Shizuku 服务，将回退到标准监听。请先在 Shizuku 应用中启动服务。</string>
-    <string name="setting_clip_status_shizuku_wait">Shizuku · 等待注册</string>
-    <string name="setting_clip_status_shizuku_wait_desc">Shizuku 已运行，等待无障碍服务启动后完成反射监听注册（需有启用的剪贴板触发任务）</string>
-    <string name="setting_clip_status_shizuku_ok">Shizuku 反射监听 · 已注册</string>
-    <string name="setting_clip_status_shizuku_ok_desc">剪贴板变化由系统直接回调，标准监听同时保留兜底</string>
-    <string name="setting_clip_listen_note">说明：无论哪种模式，读取内容都需要短暂的焦点窗口（1px 透明、无感知）；反射监听只让「何时变了」更精确，两种模式信号汇入同一条读取链。</string>
     <string name="preference_setting_manual_play_desc_1">设置手动执行悬浮窗功能细节</string>
     <string name="preference_setting_manual_play_desc_2">启用手动执行决定手动执行悬浮窗是否或何时显示，手动执行悬浮窗只在关联应用或界面打开时才显示。</string>
 
