@@ -47,8 +47,8 @@ import top.bogey.touch_tool.utils.AppLog;
  *   - 悬浮窗：1px、alpha=0、FLAG_NOT_TOUCH_MODAL|FLAG_NOT_TOUCHABLE、
  *     softInputMode=UNCHANGED|ADJUST_NOTHING（绝不收键盘，否则输入框从
  *     无障碍树里消失）
- *   - 添加后固定等 200ms 直接读（不查 hasWindowFocus）；读空 150ms 后补一次
- *   - ACTION 信号双次读取：0ms 一次 + 900ms 补一次（复制事件先于剪贴板写入）
+ *   - 添加后固定等 100ms 直接读（不查 hasWindowFocus）；读空 100ms/250ms 两档补读
+ *   - ACTION 信号双次读取：0ms 一次 + 500ms 补一次（复制事件先于剪贴板写入）
  */
 public final class ClipboardWatchManager {
     private static final ClipboardWatchManager INSTANCE = new ClipboardWatchManager();
@@ -79,11 +79,12 @@ public final class ClipboardWatchManager {
 
     // ---------------------------------- 常量 ----------------------------------
 
-    private static final long SIGNAL_THROTTLE_MS = 350;
-    private static final long FOCUS_READ_DELAY_MS = 200;
-    private static final long FOCUS_READ_RETRY_MS = 150;
-    private static final long ACTION_SECOND_READ_MS = 900;
-    private static final long SELECTION_SETTLE_MS = 1200;
+    private static final long SIGNAL_THROTTLE_MS = 150;
+    private static final long FOCUS_READ_DELAY_MS = 100;
+    private static final long FOCUS_READ_RETRY_MS = 100;
+    private static final long FOCUS_READ_RETRY2_MS = 250;
+    private static final long ACTION_SECOND_READ_MS = 500;
+    private static final long SELECTION_SETTLE_MS = 600;
     private static final long SELECTION_RECENT_MS = 3000;
     private static final long SYS_DIALOG_RECENT_MS = 2500;
     private static final long IME_CACHE_MS = 60000;
@@ -184,7 +185,7 @@ public final class ClipboardWatchManager {
     private void scheduleActionRead(Context context) {
         long now = SystemClock.uptimeMillis();
         if (now - lastPollAt < SIGNAL_THROTTLE_MS) {
-            AppLog.add("Clip", "信号捕获", "节流中（350ms 内重复信号，跳过）");
+            AppLog.add("Clip", "信号捕获", "节流中（150ms 内重复信号，跳过）");
             return;
         }
         lastPollAt = now;
@@ -226,18 +227,18 @@ public final class ClipboardWatchManager {
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
             focusView = view;
             wm.addView(view, params);
-            AppLog.add("Clip", "焦点读取", "透明窗口已弹出，200ms 后读取");
+            AppLog.add("Clip", "焦点读取", "透明窗口已弹出，100ms 后读取");
             if (handler == null) handler = new Handler(Looper.getMainLooper());
             handler.postDelayed(() -> {
                 String content = readDirect(context);
                 AppLog.add("Clip", "焦点读取", "首读" + (content == null ? "为空" : "长度=" + content.length()));
                 if (content == null) {
-                    // 焦点可能尚未授予本窗口，稍等重试一次再放弃
-                    handler.postDelayed(() -> finishRead(context, wm, view, allowSecondRead), FOCUS_READ_RETRY_MS);
+                    // 焦点可能尚未授予本窗口，两档补读后再放弃
+                    handler.postDelayed(() -> finishRead(context, wm, view, allowSecondRead, 1), FOCUS_READ_RETRY_MS);
                 } else {
                     deliver(content);
                     lastReadFoundNew = true;
-                    finishRead(context, wm, view, false);
+                    finishRead(context, wm, view, false, 0);
                 }
             }, FOCUS_READ_DELAY_MS);
         } catch (Throwable t) {
@@ -246,14 +247,17 @@ public final class ClipboardWatchManager {
         }
     }
 
-    private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead) {
-        // 补读（读空后的重试）
+    private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt) {
+        // 补读（读空后的重试，最多两档）
         if (focusView == view) {
             String content = readDirect(context);
-            AppLog.add("Clip", "焦点读取", "补读" + (content == null ? "仍为空" : "长度=" + content.length()));
+            AppLog.add("Clip", "焦点读取", "补读" + attempt + (content == null ? "仍为空" : "长度=" + content.length()));
             if (content != null) {
                 deliver(content);
                 lastReadFoundNew = true;
+            } else if (attempt == 1) {
+                handler.postDelayed(() -> finishRead(context, wm, view, false, 2), FOCUS_READ_RETRY2_MS);
+                return;
             }
         }
         if (focusView == view) {
