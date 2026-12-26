@@ -276,22 +276,23 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                        android:id="@+id/permissionGroupEntry"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="?attr/defaultOffset"
+                        android:layout_marginTop="?attr/defaultOffset"
+                        app:rowCorner="single"
+                        app:description="@string/app_setting_permission_group_desc"
+                        app:icon="@drawable/icon_lock"
+                        app:title="@string/permission_setting" />
+
                     <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content">
-
-                        <Space
-                            android:layout_width="?attr/minTouchTargetSize"
-                            android:layout_height="wrap_content" />
-
-                        <com.google.android.material.textview.MaterialTextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_margin="?attr/defaultPadding"
-                            android:text="@string/permission_setting"
-                            android:textSize="12sp" />
-
-                    </LinearLayout>
+                        android:id="@+id/permissionGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSelect
                         android:id="@+id/superUserSelect"
@@ -428,6 +429,8 @@
                         app:description="@string/permission_setting_location_desc"
                         app:icon="@drawable/icon_my_location"
                         app:title="@string/permission_setting_location" />
+
+                    </LinearLayout>
 
             </LinearLayout>
 

@@ -42,6 +42,7 @@ import java.util.List;
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
+import top.bogey.touch_tool.ui.setting.widget.SettingRevealAnimator;
 import top.bogey.touch_tool.databinding.DialogLogBinding;
 import top.bogey.touch_tool.databinding.ViewSettingBinding;
 import top.bogey.touch_tool.service.MainAccessibilityService;
@@ -173,6 +174,15 @@ public class SettingView extends Fragment {
         // 隐藏后台
         binding.hideBackSwitch.setOnSwitchClickListener(v -> SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.set(activity, binding.hideBackSwitch.isChecked()));
         binding.hideBackSwitch.setChecked(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get());
+
+        // 权限设置：一级入口，点击展开/收起整组权限行
+        binding.permissionGroup.setVisibility(View.GONE);
+        SettingRevealAnimator permissionReveal = new SettingRevealAnimator(binding.permissionGroup);
+        binding.permissionGroupEntry.setOnClickListener(v -> {
+            boolean expand = binding.permissionGroup.getVisibility() != View.VISIBLE;
+            permissionReveal.apply(expand, true);
+            binding.permissionGroupEntry.setDescription(getString(expand ? R.string.app_setting_permission_group_on : R.string.app_setting_permission_group_desc));
+        });
 
         // 忽略电量限制：已忽略则去应用详情，否则去授权页
         binding.ignoreBatterySetting.setOnClickListener(v -> {
