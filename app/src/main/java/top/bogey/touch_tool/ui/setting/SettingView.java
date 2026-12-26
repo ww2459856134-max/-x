@@ -406,21 +406,6 @@ public class SettingView extends Fragment {
         }));
         binding.cloudUid.setDescription(maskKey(SettingSaver.CLOUD_BEMFA_UID.get()));
 
-        // 云端触发：一键复制完整触发链接（私钥自动拼入，改主题/内容后复制即可）
-        binding.cloudTriggerLink.setOnClickListener(v -> {
-            String uid = SettingSaver.CLOUD_BEMFA_UID.get();
-            if (uid == null || uid.trim().isEmpty()) {
-                Toast.makeText(requireContext(), R.string.setting_cloud_link_need_uid, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            String link = "http://apis.bemfa.com/va/sendMessage?uid=" + uid.trim() + "&topic=qianDao&type=3&msg=hello";
-            AppUtil.showEditDialog(requireContext(), R.string.setting_cloud_link, link, result -> {
-                if (result != null && !result.trim().isEmpty()) {
-                    AppUtil.copyToClipboard(requireContext(), result.trim(), true);
-                }
-            });
-        });
-
         binding.cloudOcrSecretKey.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.setting_cloud_ocr_secret, SettingSaver.BAIDU_OCR_SECRET_KEY.get(), result -> {
             SettingSaver.BAIDU_OCR_SECRET_KEY.set(result == null ? "" : result.trim());
             binding.cloudOcrSecretKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_SECRET_KEY.get()));

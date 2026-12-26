@@ -280,17 +280,6 @@
                     app:title="@string/setting_cloud_uid" />
 
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
-                    android:id="@+id/cloudTriggerLink"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="?attr/defaultOffset"
-                    android:layout_marginTop="?attr/defaultOffset"
-                    app:rowCorner="middle"
-                    app:description="@string/setting_cloud_link_desc"
-                    app:icon="@drawable/icon_save"
-                    app:title="@string/setting_cloud_link" />
-
-                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
                     android:id="@+id/hidDevice"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

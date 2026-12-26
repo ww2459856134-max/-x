@@ -173,10 +173,21 @@ public class PinWidgetString extends PinWidget<PinString> {
 
         switch (pinBase.getSubType()) {
             case URL -> {
-                String url = "tt://do_action?" + InstantActivity.TASK_ID + "=" + card.getTask().getId() + "&" + InstantActivity.ACTION_ID + "=" + card.getAction().getId();
+                String url;
+                if (card.getAction() instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud) {
+                    // 云端触发：显示完整触发链接（私钥+主题实时拼入），点击复制最新链接
+                    url = cloud.buildTriggerLink();
+                    binding.pickButton.setOnClickListener(v -> {
+                        String link = cloud.buildTriggerLink();
+                        binding.editText.setText(link);
+                        AppUtil.copyToClipboard(getContext(), link);
+                    });
+                } else {
+                    url = "tt://do_action?" + InstantActivity.TASK_ID + "=" + card.getTask().getId() + "&" + InstantActivity.ACTION_ID + "=" + card.getAction().getId();
+                    binding.pickButton.setOnClickListener(v -> AppUtil.copyToClipboard(getContext(), url));
+                }
                 binding.editText.setText(url);
                 binding.pickButton.setIconResource(R.drawable.icon_content_copy);
-                binding.pickButton.setOnClickListener(v -> AppUtil.copyToClipboard(getContext(), url));
             }
             case SHORTCUT -> {
                 binding.editBox.setVisibility(GONE);

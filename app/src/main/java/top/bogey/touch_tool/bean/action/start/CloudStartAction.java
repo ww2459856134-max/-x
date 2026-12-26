@@ -8,6 +8,7 @@ import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinBase;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleLineString;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinString;
+import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinUrlString;
 import top.bogey.touch_tool.bean.pin.special_pin.NotLinkAblePin;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.service.TaskInfoSummary;
@@ -23,16 +24,18 @@ import top.bogey.touch_tool.service.TaskRunnable;
  */
 public class CloudStartAction extends StartAction {
     private final transient Pin topicPin = new NotLinkAblePin(new PinSingleLineString(), R.string.cloud_start_action_topic);
+    // 触发链接针脚：显示完整触发 URL（私钥自动拼入），点击复制，与「外部调用」卡片的深链针脚同款交互
+    private final transient Pin linkPin = new NotLinkAblePin(new PinUrlString(), R.string.cloud_start_action_link);
     private final transient Pin msgPin = new Pin(new PinString(), R.string.cloud_start_action_msg, true);
 
     public CloudStartAction() {
         super(ActionType.CLOUD_START);
-        addPins(topicPin, msgPin);
+        addPins(topicPin, linkPin, msgPin);
     }
 
     public CloudStartAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(topicPin, msgPin);
+        reAddPins(topicPin, linkPin, msgPin);
     }
 
     @Override
@@ -65,5 +68,14 @@ public class CloudStartAction extends StartAction {
     public String getTopic() {
         String value = topicPin.getValue(PinString.class).getValue();
         return value == null ? null : value.trim();
+    }
+
+    /** 生成完整触发链接：私钥取自全局设置，主题取自卡片，msg 给默认示例 */
+    public String buildTriggerLink() {
+        String uid = getUid();
+        if (uid == null || uid.isEmpty()) return "http://apis.bemfa.com/va/sendMessage?uid=请先在设置页填写云端触发私钥&topic=" + (getTopic() == null || getTopic().isEmpty() ? "qianDao" : getTopic()) + "&type=3&msg=hello";
+        String topic = getTopic();
+        if (topic == null || topic.isEmpty()) topic = "qianDao";
+        return "http://apis.bemfa.com/va/sendMessage?uid=" + uid + "&topic=" + topic + "&type=3&msg=hello";
     }
 }
