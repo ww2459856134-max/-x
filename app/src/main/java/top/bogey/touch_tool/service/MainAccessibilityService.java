@@ -1240,7 +1240,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
     /** AppOps 放行状态：0=未放行（待重试） 1=已放行 */
     private int clipAppOpsAllowed = 0;
-    private int clipAppOpsFailCount = 0;
+    
     private long lastClipAppOpsTry = 0;
     private static final long CLIP_APPOPS_RETRY_INTERVAL = 30000;
 
@@ -1306,19 +1306,32 @@ public class MainAccessibilityService extends AccessibilityService {
         }
         try {
             String pkg = getPackageName();
-            clipShizukuService.runCommand("appops set " + pkg + " READ_CLIPBOARD allow");
-            clipShizukuService.runCommand("cmd appops set --uid " + android.os.Process.myUid() + " READ_CLIPBOARD allow");
+            int uid = android.os.Process.myUid();
+            // 放行命令：包级 + uid 级各执行一遍（不同 ROM 挂在不同层级）
+            top.bogey.touch_tool.service.super_user.CmdResult setPkg = clipShizukuService.runCommand("appops set " + pkg + " READ_CLIPBOARD allow");
+            top.bogey.touch_tool.service.super_user.CmdResult setUid = clipShizukuService.runCommand("cmd appops set --uid " + uid + " READ_CLIPBOARD allow");
+            // 查询真实状态：HyperOS「智能允许」是私有实现，用户手动改「允许」后这里
+            // 应看到 allow；若显示 ignore/default 或无输出，说明改的地方不对或另有拦截
             top.bogey.touch_tool.service.super_user.CmdResult query = clipShizukuService.runCommand("appops get " + pkg + " READ_CLIPBOARD");
+            top.bogey.touch_tool.service.super_user.CmdResult queryUid = clipShizukuService.runCommand("cmd appops get --uid " + uid + " READ_CLIPBOARD");
             String out = query == null ? null : query.getOutput();
+            String outUid = queryUid == null ? null : queryUid.getOutput();
             boolean ok = out != null && out.toLowerCase().contains("allow");
             if (ok) {
                 clipAppOpsAllowed = 1;
                 top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 放行", "READ_CLIPBOARD 已放行，普通通道恢复后台读取");
             } else {
-                clipAppOpsFailCount++;
-                if (clipAppOpsFailCount <= 3) {
-                    top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 放行", "放行命令已执行，查询结果：" + (out == null ? "无输出" : out.trim()));
-                }
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 诊断",
+                        "包级:" + (out == null || out.trim().isEmpty() ? "（无输出）" : out.trim())
+                                + "｜uid级:" + (outUid == null || outUid.trim().isEmpty() ? "（无输出）" : outUid.trim())
+                                + "｜set退出码:" + (setPkg == null ? "-" : setPkg.getExitCode()) + "/" + (setUid == null ? "-" : setUid.getExitCode()));
+            }
+            // 系统判定记录：剪贴板读取被拒/放行时框架层会留日志，直接看系统怎么说
+            top.bogey.touch_tool.service.super_user.CmdResult sysLog = clipShizukuService.runCommand(
+                    "logcat -d -t 800 | grep -iE 'clipboard|clip' | tail -20");
+            String logOut = sysLog == null ? null : sysLog.getOutput();
+            if (logOut != null && !logOut.trim().isEmpty()) {
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "系统判定", logOut.trim().replace("\n", " ⏎ "));
             }
         } catch (Throwable t) {
             clipShizukuService = null;
