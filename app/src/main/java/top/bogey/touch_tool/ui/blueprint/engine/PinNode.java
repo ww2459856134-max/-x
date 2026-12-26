@@ -27,12 +27,6 @@ public final class PinNode {
     public boolean isOut;
     public boolean isVertical;
     public final BoxF localRowRect;
-    public String netFlagEllipsized;
-    public final BoxF netFlagWorldRect;
-    public boolean netHasConflict;
-    public boolean netIsOrphan;
-    public String netName;
-    public int netPeerCount;
     public final BoxF pickerLocalRect;
     public final Pin pin;
     public int pinColorKey;
@@ -79,8 +73,5 @@ public final class PinNode {
         this.ellipsizedSummary = "";
         this.valueAreaMinText = "";
         this.valueAreaMaxText = "";
-        this.netName = "";
-        this.netFlagWorldRect = new BoxF(0.0f, 0.0f, 0.0f, 0.0f, 15, null);
-        this.netFlagEllipsized = "";
     }
 }

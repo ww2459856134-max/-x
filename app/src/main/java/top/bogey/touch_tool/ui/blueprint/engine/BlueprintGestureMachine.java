@@ -107,9 +107,7 @@ public final class BlueprintGestureMachine {
 
         void onPinInsertClick(CardNode card, PinNode pinNode);
 
-        void onPinNetAssignRequest(CardNode card, PinNode pinNode);
 
-        void onPinNetFlagClick(CardNode card, PinNode pinNode);
 
         void onPinPickerClick(CardNode card, PinNode pinNode);
 
@@ -133,7 +131,6 @@ public final class BlueprintGestureMachine {
         PIN_COPY,
         PIN_PICKER,
         PIN_WIDGET,
-        PIN_NET_FLAG,
         PIN_INSERT;
 
         static final /* synthetic */ EnumEntries $ENTRIES = EnumEntriesKt.enumEntries(values());
@@ -233,7 +230,6 @@ public final class BlueprintGestureMachine {
             } catch (NoSuchFieldError unused14) {
             }
             try {
-                iArr2[PendingTapKind.PIN_NET_FLAG.ordinal()] = 6;
             } catch (NoSuchFieldError unused15) {
             }
             try {
@@ -558,13 +554,6 @@ public final class BlueprintGestureMachine {
             this.pressedCard = pinWidgetArea.getCard();
             this.pressedPin = pinWidgetArea.getPinNode();
             this.scene.bringToFront(pinWidgetArea.getCard());
-        } else if (blueprintHitResultHitTest instanceof BlueprintHitResult.PinNetFlag) {
-            this.state = State.PRESS_BUTTON;
-            this.pendingTapKind = PendingTapKind.PIN_NET_FLAG;
-            BlueprintHitResult.PinNetFlag pinNetFlag = (BlueprintHitResult.PinNetFlag) blueprintHitResultHitTest;
-            this.pressedCard = pinNetFlag.getCard();
-            this.pressedPin = pinNetFlag.getPinNode();
-            this.scene.bringToFront(pinNetFlag.getCard());
         } else if (blueprintHitResultHitTest instanceof BlueprintHitResult.PinSlot) {
             this.state = State.PRESS_PIN;
             BlueprintHitResult.PinSlot pinSlot = (BlueprintHitResult.PinSlot) blueprintHitResultHitTest;
@@ -817,12 +806,6 @@ public final class BlueprintGestureMachine {
                                 callbacks4.onPinWidgetClick(cardNode2, pinNode5);
                             }
                             break;
-                        case 6:
-                            PinNode pinNode6 = this.pressedPin;
-                            if (pinNode6 != null && (callbacks5 = this.callbacks) != null) {
-                                callbacks5.onPinNetFlagClick(cardNode2, pinNode6);
-                            }
-                            break;
                         case 7:
                             break;
                         default:
@@ -840,7 +823,6 @@ public final class BlueprintGestureMachine {
             case 4:
                 if (!this.movedPastSlop) {
                     this.scene.clearSelection();
-                    this.scene.activeNetName = "";
                 }
                 break;
             case 6:
@@ -1009,22 +991,6 @@ public final class BlueprintGestureMachine {
             }
             return;
         }
-        if (pin.linkAble()) {
-            CardNode cardNode3 = this.pressedCard;
-            if (cardNode3 == null) {
-                cardNode3 = this.scene.nodeMap.get(pin.getOwnerId());
-            }
-            this.state = State.NONE;
-            Callbacks callbacks6 = this.callbacks;
-            if (callbacks6 != null) {
-                callbacks6.onPerformHaptic(false);
-            }
-            if (cardNode3 == null || (callbacks = this.callbacks) == null) {
-                return;
-            }
-            callbacks.onPinNetAssignRequest(cardNode3, pinNode);
-            return;
-        }
         this.state = State.NONE;
     }
 
@@ -1129,19 +1095,7 @@ public final class BlueprintGestureMachine {
             callbacks2.onCancelPinTapTimeout();
         }
         Pin pin = pinNode.pin;
-        if (!pin.isLinked()) {
-            if (pin.linkAble()) {
-                CardNode cardNode = this.pressedCard;
-                if (cardNode == null) {
-                    cardNode = this.scene.nodeMap.get(pin.getOwnerId());
-                }
-                if (cardNode != null && (callbacks = this.callbacks) != null) {
-                    callbacks.onPinNetAssignRequest(cardNode, pinNode);
-                }
-            }
-            this.lastTappedPin = null;
-            return;
-        }
+
         if (this.lastTappedPin == pinNode) {
             this.scene.clearPinLinksWithUndo(pin);
             this.lastTappedPin = null;
@@ -1160,14 +1114,6 @@ public final class BlueprintGestureMachine {
         PinNode pinNode = blueprintGestureMachine.lastTappedPin;
         blueprintGestureMachine.lastTappedPin = null;
         if (pinNode != null) {
-            if (!pinNode.pin.hasDirectLinks() && pinNode.pin.hasNetName()) {
-                CardNode cardNode = blueprintGestureMachine.scene.nodeMap.get(pinNode.pin.getOwnerId());
-                if (cardNode == null || (callbacks = blueprintGestureMachine.callbacks) == null) {
-                    return;
-                }
-                callbacks.onPinNetFlagClick(cardNode, pinNode);
-                return;
-            }
             Callbacks callbacks2 = blueprintGestureMachine.callbacks;
             if (callbacks2 != null) {
                 callbacks2.onFocusLinkedCard(pinNode.pin);

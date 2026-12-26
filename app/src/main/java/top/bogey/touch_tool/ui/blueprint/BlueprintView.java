@@ -996,18 +996,6 @@ public class BlueprintView extends Fragment {
                     arrayList.add(action);
                     z = true;
                 }
-                if (!z) {
-                    for (Pin pin : action.getPins()) {
-                        if (pin != null && pin.hasNetName()) {
-                            String netName = pin.getNetName();
-                            String lowerCase = zIsChecked3 ? netName : netName.toLowerCase();
-                            if (!zIsChecked4 ? !(lowerCase.contains(string) || (zIsChecked && AppUtil.isPinyinContains(netName, string))) : !(pattern != null && pattern.matcher(lowerCase).find())) {
-                                arrayList.add(action);
-                                break;
-                            }
-                        }
-                    }
-                }
             }
         }
         return arrayList;

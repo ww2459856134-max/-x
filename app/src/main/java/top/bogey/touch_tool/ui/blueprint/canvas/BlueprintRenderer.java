@@ -94,10 +94,7 @@ public final class BlueprintRenderer {
     public boolean hasUncachedVisibleCards;
     float[] majorLineBuf;
     float[] minorLineBuf;
-    final ArrayList<CardNode> netFlagCandidateCards;
-    final BoxF netFlagViewportWorld;
     final Function1<String, Unit> onAsyncAssetReady;
-    DashPathEffect orphanFlagDashEffect;
     final BlueprintThemePalette palette;
     final BoxF patchDirtyWorldTmp;
     int[] pendingBakeCoords;
@@ -123,8 +120,6 @@ public final class BlueprintRenderer {
     final RectF tempRectF3;
     final Rect tempSrcRect;
     final ArrayList<CardNode> tileBakeCards;
-    final ArrayList<CardNode> tileBakeNetCards;
-    final BoxF tileBakeNetWorld;
     final BoxF tileBakeQueryWorld;
     final BoxF tileBakeWorld;
     final BlueprintTileCache tileCache;
@@ -328,16 +323,12 @@ public final class BlueprintRenderer {
         this.visibleCards = new ArrayList<>(64);
         this.visibleEdges = new ArrayList<>(128);
         this.selectedEdges = new ArrayList<>(32);
-        this.netFlagViewportWorld = new BoxF(0.0f, 0.0f, 0.0f, 0.0f, 15, null);
-        this.netFlagCandidateCards = new ArrayList<>(64);
         this.bottomOnlyRadii = new float[8];
         this.draggingCardIds = new HashSet<>(16);
         this.tileBakeWorld = new BoxF(0.0f, 0.0f, 0.0f, 0.0f, 15, null);
         this.tileBakeQueryWorld = new BoxF(0.0f, 0.0f, 0.0f, 0.0f, 15, null);
-        this.tileBakeNetWorld = new BoxF(0.0f, 0.0f, 0.0f, 0.0f, 15, null);
         this.tileContentBounds = new BoxF(0.0f, 0.0f, 0.0f, 0.0f, 15, null);
         this.tileBakeCards = new ArrayList<>(64);
-        this.tileBakeNetCards = new ArrayList<>(64);
         this.tileDstRectF = new RectF();
         this.crossSrcRect = new Rect();
         this.dynamicCardIds = new HashSet<>(16);
@@ -832,9 +823,6 @@ public final class BlueprintRenderer {
         this.frameStats.cacheHits = i7;
         this.frameStats.coldRecords = i6;
         this.frameStats.directDraws = i5;
-        long jNanoTime6 = System.nanoTime();
-        drawNetLabelFlags(canvas, scene, f14, this.draggingCardIds, f, f3, i3);
-        this.frameStats.netFlagsNs = System.nanoTime() - jNanoTime6;
         if (this.perfConfig.hideEdges || scene.selectedIds.isEmpty()) {
             camera2D = camera;
         } else {
@@ -845,9 +833,6 @@ public final class BlueprintRenderer {
         }
         if (gesture != null && (gesture.getState() == BlueprintGestureMachine.State.DRAG_PIN || gesture.getState() == BlueprintGestureMachine.State.DRAG_LINK)) {
             drawActiveDragPreview(canvas, scene, gesture, camera2D.scale, f14);
-        }
-        if (scene.activeNetName.length() > 0 && i3 == 0) {
-            drawActiveNetRatsnest(canvas, scene, camera2D.scale, f14, this.draggingCardIds, f, f3);
         }
         if (gesture != null && gesture.getState() == BlueprintGestureMachine.State.MARQUEE_SELECT) {
             drawDashedWorldRect(canvas, gesture.marqueeWorldRect, f14, this.palette.colorPrimaryVariant, camera2D.scale);
@@ -1253,14 +1238,6 @@ public final class BlueprintRenderer {
                     } else {
                         this.renderCache.drawCard(canvas2, cardNode7, this.palette.themeVersion, new BlueprintRenderer$$ExternalSyntheticLambda16(this, f2));
                     }
-                    if (cardNode7.hasVisibleNetFlags) {
-                        float f9 = f8;
-                        float f10 = f7;
-                        drawNetFlagsForPinList(canvas, scene, cardNode7, cardNode7.topPins, gridSize, f10, f9, 0, this.viewportWorld, false);
-                        drawNetFlagsForPinList(canvas, scene, cardNode7, cardNode7.bottomPins, gridSize, f10, f9, 0, this.viewportWorld, false);
-                        drawNetFlagsForPinList(canvas, scene, cardNode7, cardNode7.leftPins, gridSize, f10, f9, 0, this.viewportWorld, false);
-                        drawNetFlagsForPinList(canvas, scene, cardNode7, cardNode7.rightPins, gridSize, f10, f9, 0, this.viewportWorld, false);
-                    }
                 }
                 i44++;
                 canvas2 = canvas;
@@ -1282,10 +1259,6 @@ public final class BlueprintRenderer {
         }
         if (gesture != null && (gesture.getState() == BlueprintGestureMachine.State.DRAG_PIN || gesture.getState() == BlueprintGestureMachine.State.DRAG_LINK)) {
             drawActiveDragPreview(canvas, scene, gesture, camera2D.scale, gridSize);
-        }
-        if (scene.activeNetName.length() > 0) {
-            drawActiveNetFlagsOverlay(canvas, scene, f);
-            drawActiveNetRatsnest(canvas, scene, camera2D.scale, gridSize, this.draggingCardIds, dragOffsetX, dragOffsetY);
         }
         if (gesture != null && gesture.getState() == BlueprintGestureMachine.State.MARQUEE_SELECT) {
             drawDashedWorldRect(canvas, gesture.marqueeWorldRect, gridSize, this.palette.colorPrimaryVariant, camera2D.scale);
@@ -1345,7 +1318,7 @@ public final class BlueprintRenderer {
         if (!scene.computeAllCardsBounds(out)) {
             return false;
         }
-        float f = -(gridSize * (!scene.netFlagPins.isEmpty() ? 14.0f : 2.0f));
+        float f = -(gridSize * 2.0f);
         out.inset(f, f);
         return !out.isEmpty();
     }
@@ -1432,26 +1405,8 @@ public final class BlueprintRenderer {
         if (!z) {
             return false;
         }
-        if (scene.netFlagPins.isEmpty()) {
-            return z;
-        }
-        this.tileBakeNetWorld.set(this.tileBakeQueryWorld);
-        float f2 = -(gridSize * 14.0f);
-        this.tileBakeNetWorld.inset(f2, f2);
-        scene.getSpatialGrid().queryRect(this.tileBakeNetWorld, this.tileBakeNetCards);
-        int size2 = this.tileBakeNetCards.size();
-        for (int i2 = 0; i2 < size2; i2++) {
-            CardNode cardNode3 = this.tileBakeNetCards.get(i2);
-            Intrinsics.checkNotNullExpressionValue(cardNode3, "get(...)");
-            CardNode cardNode4 = cardNode3;
-            if (cardNode4.hasVisibleNetFlags && !cardNode4.isMemo && hasAnyNetFlagIntersecting(cardNode4, this.tileBakeQueryWorld)) {
-                this.tileBakeNetCards.clear();
-                return z2;
-            }
-        }
-        z2 = z;
-        this.tileBakeNetCards.clear();
-        return z2;
+        this.tileBakeCards.clear();
+        return z;
     }
 
     final Bitmap bakeTileAt(int bucket, int tx, int ty, BlueprintScene scene, float gridSize) {
@@ -1481,27 +1436,9 @@ public final class BlueprintRenderer {
             }
             i++;
         }
-        this.tileBakeNetCards.clear();
         Ref.BooleanRef booleanRef = new Ref.BooleanRef();
-        if (!scene.netFlagPins.isEmpty()) {
-            this.tileBakeNetWorld.set(this.tileBakeQueryWorld);
-            float f2 = -(14.0f * gridSize);
-            this.tileBakeNetWorld.inset(f2, f2);
-            scene.getSpatialGrid().queryRect(this.tileBakeNetWorld, this.tileBakeNetCards);
-            int size2 = this.tileBakeNetCards.size();
-            for (int i2 = 0; i2 < size2; i2++) {
-                CardNode cardNode3 = this.tileBakeNetCards.get(i2);
-                Intrinsics.checkNotNullExpressionValue(cardNode3, "get(...)");
-                CardNode cardNode4 = cardNode3;
-                if (cardNode4.hasVisibleNetFlags && !cardNode4.isMemo && !this.dynamicRegularIds.contains(cardNode4.actionId) && hasAnyNetFlagIntersecting(cardNode4, this.tileBakeQueryWorld)) {
-                    booleanRef.element = true;
-                    break;
-                }
-            }
-        }
-        if (!z && !booleanRef.element) {
+        if (!z) {
             this.tileBakeCards.clear();
-            this.tileBakeNetCards.clear();
             return this.tileCache.bakeTile(bucket, tx, ty, true, new BlueprintRenderer$$ExternalSyntheticLambda11());
         }
         if (z && this.tileBakeCards.size() > 1) {
@@ -1509,13 +1446,11 @@ public final class BlueprintRenderer {
         }
         Bitmap bitmapBakeTile = this.tileCache.bakeTile(bucket, tx, ty, false, new BlueprintRenderer$$ExternalSyntheticLambda19(BlueprintTilePolicy.INSTANCE.bucketScale(bucket), this, scene, gridSize, booleanRef));
         this.tileBakeCards.clear();
-        this.tileBakeNetCards.clear();
         return bitmapBakeTile;
     }
 
     /* JADX INFO: Access modifiers changed from: private */
     public static final Unit bakeTileAt$lambda$12(BlueprintRenderer blueprintRenderer, float f, BlueprintScene blueprintScene, Canvas patchCanvas, BoxF patchClipWorld) {
-        boolean z;
         Intrinsics.checkNotNullParameter(patchCanvas, "patchCanvas");
         Intrinsics.checkNotNullParameter(patchClipWorld, "patchClipWorld");
         blueprintRenderer.tileBakeQueryWorld.set(patchClipWorld);
@@ -1535,28 +1470,8 @@ public final class BlueprintRenderer {
                 break;
             }
         }
-        blueprintRenderer.tileBakeNetCards.clear();
-        if (blueprintScene.netFlagPins.isEmpty()) {
-            z = false;
-        } else {
-            blueprintRenderer.tileBakeNetWorld.set(blueprintRenderer.tileBakeQueryWorld);
-            float f3 = -(14.0f * f);
-            blueprintRenderer.tileBakeNetWorld.inset(f3, f3);
-            blueprintScene.getSpatialGrid().queryRect(blueprintRenderer.tileBakeNetWorld, blueprintRenderer.tileBakeNetCards);
-            int size2 = blueprintRenderer.tileBakeNetCards.size();
-            for (int i2 = 0; i2 < size2; i2++) {
-                CardNode cardNode3 = blueprintRenderer.tileBakeNetCards.get(i2);
-                Intrinsics.checkNotNullExpressionValue(cardNode3, "get(...)");
-                CardNode cardNode4 = cardNode3;
-                if (cardNode4.hasVisibleNetFlags && !cardNode4.isMemo && !blueprintRenderer.dynamicRegularIds.contains(cardNode4.actionId) && blueprintRenderer.hasAnyNetFlagIntersecting(cardNode4, blueprintRenderer.tileBakeQueryWorld)) {
-                    z = true;
-                }
-            }
-            z = false;
-        }
-        blueprintRenderer.drawStaticRegularCardsAndFlags(patchCanvas, blueprintRenderer.tileBakeQueryWorld, blueprintScene, f, blueprintRenderer.tileBakeCards, blueprintRenderer.tileBakeNetCards, z, false, false);
+        blueprintRenderer.drawStaticRegularCards(patchCanvas, blueprintRenderer.tileBakeQueryWorld, blueprintScene, f, blueprintRenderer.tileBakeCards, false, false);
         blueprintRenderer.tileBakeCards.clear();
-        blueprintRenderer.tileBakeNetCards.clear();
         return Unit.INSTANCE;
     }
 
@@ -1592,7 +1507,7 @@ public final class BlueprintRenderer {
         tileCanvas.save();
         tileCanvas.scale(f, f);
         tileCanvas.translate(-blueprintRenderer.tileBakeWorld.left, -blueprintRenderer.tileBakeWorld.top);
-        blueprintRenderer.drawStaticRegularCardsAndFlags(tileCanvas, blueprintRenderer.tileBakeQueryWorld, blueprintScene, f2, blueprintRenderer.tileBakeCards, blueprintRenderer.tileBakeNetCards, booleanRef.element, false, false);
+        blueprintRenderer.drawStaticRegularCards(tileCanvas, blueprintRenderer.tileBakeQueryWorld, blueprintScene, f2, blueprintRenderer.tileBakeCards, false, false);
         tileCanvas.restore();
         return Unit.INSTANCE;
     }
@@ -1649,22 +1564,11 @@ public final class BlueprintRenderer {
         if (this.tileBakeCards.size() > 1) {
             CollectionsKt.sortWith(this.tileBakeCards, new BlueprintRenderer$$ExternalSyntheticLambda12(new BlueprintRenderer$$ExternalSyntheticLambda10()));
         }
-        this.tileBakeNetCards.clear();
-        if (!scene.netFlagPins.isEmpty()) {
-            this.tileBakeNetWorld.set(this.tileBakeQueryWorld);
-            float f2 = -(14.0f * gridSize);
-            this.tileBakeNetWorld.inset(f2, f2);
-            scene.getSpatialGrid().queryRect(this.tileBakeNetWorld, this.tileBakeNetCards);
-        }
         canvas.save();
         canvas.clipRect(this.tileDstRectF);
-        BoxF boxF = this.tileBakeQueryWorld;
-        ArrayList<CardNode> arrayList = this.tileBakeCards;
-        ArrayList<CardNode> arrayList2 = this.tileBakeNetCards;
-        drawStaticRegularCardsAndFlags(canvas, boxF, scene, gridSize, arrayList, arrayList2, !arrayList2.isEmpty(), this.renderCache.isSupported(canvas) && !this.perfConfig.disableRenderNode, true);
+        drawStaticRegularCards(canvas, this.tileBakeQueryWorld, scene, gridSize, this.tileBakeCards, this.renderCache.isSupported(canvas) && !this.perfConfig.disableRenderNode, true);
         canvas.restore();
         this.tileBakeCards.clear();
-        this.tileBakeNetCards.clear();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1682,19 +1586,8 @@ public final class BlueprintRenderer {
         if (this.tileBakeCards.size() > 1) {
             CollectionsKt.sortWith(this.tileBakeCards, new BlueprintRenderer$$ExternalSyntheticLambda3(new BlueprintRenderer$$ExternalSyntheticLambda2()));
         }
-        this.tileBakeNetCards.clear();
-        if (!scene.netFlagPins.isEmpty()) {
-            this.tileBakeNetWorld.set(this.viewportWorld);
-            float f = -(14.0f * gridSize);
-            this.tileBakeNetWorld.inset(f, f);
-            scene.getSpatialGrid().queryRect(this.tileBakeNetWorld, this.tileBakeNetCards);
-        }
-        BoxF boxF = this.viewportWorld;
-        ArrayList<CardNode> arrayList = this.tileBakeCards;
-        ArrayList<CardNode> arrayList2 = this.tileBakeNetCards;
-        drawStaticRegularCardsAndFlags(canvas, boxF, scene, gridSize, arrayList, arrayList2, !arrayList2.isEmpty(), this.renderCache.isSupported(canvas) && !this.perfConfig.disableRenderNode, true);
+        drawStaticRegularCards(canvas, this.viewportWorld, scene, gridSize, this.tileBakeCards, this.renderCache.isSupported(canvas) && !this.perfConfig.disableRenderNode, true);
         this.tileBakeCards.clear();
-        this.tileBakeNetCards.clear();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1707,40 +1600,21 @@ public final class BlueprintRenderer {
         return ((Number) function2.invoke(obj, obj2)).intValue();
     }
 
-    final void drawStaticRegularCardsAndFlags(Canvas targetCanvas, BoxF queryWorld, BlueprintScene scene, float gridSize, ArrayList<CardNode> cards, ArrayList<CardNode> netCards, boolean hasNetFlags, boolean useRenderCache, boolean skipSettling) {
-        BlueprintRenderer blueprintRenderer = this;
-        int size = cards.size();
-        for (int i = 0; i < size; i++) {
-            CardNode cardNode = cards.get(i);
-            Intrinsics.checkNotNullExpressionValue(cardNode, "get(...)");
-            CardNode cardNode2 = cardNode;
-            if (!cardNode2.isMemo && !blueprintRenderer.dynamicRegularIds.contains(cardNode2.actionId) && (!skipSettling || !blueprintRenderer.tileCache.isSettling(cardNode2.actionId))) {
+    final void drawStaticRegularCards(Canvas targetCanvas, BoxF queryWorld, BlueprintScene scene, float gridSize, ArrayList<CardNode> cards, boolean useRenderCache, boolean skipSettling) {
+        for (int i = 0; i < cards.size(); i++) {
+            CardNode cardNode2 = cards.get(i);
+            Intrinsics.checkNotNullExpressionValue(cardNode2, "get(...)");
+            if (!cardNode2.isMemo && !this.dynamicRegularIds.contains(cardNode2.actionId) && (!skipSettling || !this.tileCache.isSettling(cardNode2.actionId))) {
                 if (queryWorld.intersects(cardNode2.worldRect)) {
                     if (useRenderCache) {
-                        blueprintRenderer.renderCache.drawCard(targetCanvas, cardNode2, blueprintRenderer.palette.themeVersion, new BlueprintRenderer$$ExternalSyntheticLambda22(blueprintRenderer, gridSize));
+                        this.renderCache.drawCard(targetCanvas, cardNode2, this.palette.themeVersion, new BlueprintRenderer$$ExternalSyntheticLambda22(this, gridSize));
                     } else {
                         targetCanvas.save();
                         targetCanvas.translate(cardNode2.worldRect.left, cardNode2.worldRect.top);
-                        blueprintRenderer.drawRegularCardLod0Local(targetCanvas, cardNode2, gridSize);
+                        this.drawRegularCardLod0Local(targetCanvas, cardNode2, gridSize);
                         targetCanvas.restore();
                     }
                 }
-            }
-        }
-        if (hasNetFlags) {
-            int i2 = 0;
-            for (int size2 = netCards.size(); i2 < size2; size2 = size2) {
-                CardNode cardNode3 = netCards.get(i2);
-                Intrinsics.checkNotNullExpressionValue(cardNode3, "get(...)");
-                CardNode cardNode4 = cardNode3;
-                if (cardNode4.hasVisibleNetFlags && !cardNode4.isMemo && !blueprintRenderer.dynamicRegularIds.contains(cardNode4.actionId) && (!skipSettling || !blueprintRenderer.tileCache.isSettling(cardNode4.actionId))) {
-                    drawNetFlagsForPinList(targetCanvas, scene, cardNode4, cardNode4.topPins, gridSize, 0.0f, 0.0f, 0, queryWorld, true);
-                    drawNetFlagsForPinList(targetCanvas, scene, cardNode4, cardNode4.bottomPins, gridSize, 0.0f, 0.0f, 0, queryWorld, true);
-                    drawNetFlagsForPinList(targetCanvas, scene, cardNode4, cardNode4.leftPins, gridSize, 0.0f, 0.0f, 0, queryWorld, true);
-                    drawNetFlagsForPinList(targetCanvas, scene, cardNode4, cardNode4.rightPins, gridSize, 0.0f, 0.0f, 0, queryWorld, true);
-                }
-                i2++;
-                blueprintRenderer = this;
             }
         }
     }
@@ -1753,43 +1627,8 @@ public final class BlueprintRenderer {
         return Unit.INSTANCE;
     }
 
-    final boolean hasAnyNetFlagIntersecting(CardNode card, BoxF rect) {
-        return hasAnyNetFlagInList(card.topPins, rect) || hasAnyNetFlagInList(card.bottomPins, rect) || hasAnyNetFlagInList(card.leftPins, rect) || hasAnyNetFlagInList(card.rightPins, rect);
-    }
 
-    final boolean hasAnyNetFlagInList(ArrayList<PinNode> pins, BoxF rect) {
-        int size = pins.size();
-        for (int i = 0; i < size; i++) {
-            PinNode pinNode = pins.get(i);
-            Intrinsics.checkNotNullExpressionValue(pinNode, "get(...)");
-            PinNode pinNode2 = pinNode;
-            if (pinNode2.netName.length() > 0 && !pinNode2.netFlagWorldRect.isEmpty() && rect.intersects(pinNode2.netFlagWorldRect)) {
-                return true;
-            }
-        }
-        return false;
-    }
 
-    final void drawActiveNetFlagsOverlay(Canvas canvas, BlueprintScene scene, float gridSize) {
-        String str = scene.activeNetName;
-        if (str.length() == 0 || scene.netFlagPins.isEmpty()) {
-            return;
-        }
-        int size = scene.netFlagPins.size();
-        for (int i = 0; i < size; i++) {
-            PinNode pinNode = scene.netFlagPins.get(i);
-            Intrinsics.checkNotNullExpressionValue(pinNode, "get(...)");
-            PinNode pinNode2 = pinNode;
-            if (Intrinsics.areEqual(pinNode2.netName, str)) {
-                CardNode cardNode = scene.netFlagCards.get(i);
-                Intrinsics.checkNotNullExpressionValue(cardNode, "get(...)");
-                CardNode cardNode2 = cardNode;
-                if (!this.dynamicCardIds.contains(cardNode2.actionId) && !this.tileCache.isSettling(cardNode2.actionId)) {
-                    drawSingleNetFlag(canvas, scene, cardNode2, pinNode2, gridSize, 0.0f, 0.0f, 0, this.viewportWorld, false);
-                }
-            }
-        }
-    }
 
     final void ensureEffects(float gridSize) {
         float f = 2 * gridSize * 0.5f;
@@ -1799,7 +1638,6 @@ public final class BlueprintRenderer {
             this.cornerPathEffect = cornerPathEffect;
             this.dashPathEffect = new ComposePathEffect(cornerPathEffect, new DashPathEffect(new float[]{gridSize, gridSize}, 0.0f));
             this.ratsnestDashEffect = new DashPathEffect(new float[]{0.65f * gridSize, 0.45f * gridSize}, 0.0f);
-            this.orphanFlagDashEffect = new DashPathEffect(new float[]{0.4f * gridSize, gridSize * 0.3f}, 0.0f);
         }
         if (this.selectedColorFilter != null && this.cachedFilterMul == this.palette.selectedPinMul && this.cachedFilterAdd == this.palette.selectedPinAdd) {
             return;
@@ -3545,277 +3383,8 @@ public final class BlueprintRenderer {
         iconDrawable.draw(canvas);
     }
 
-    final void drawNetLabelFlags(Canvas canvas, BlueprintScene scene, float gridSize, Set<String> draggingIds, float dragOffsetX, float dragOffsetY, int lod) {
-        BlueprintRenderer blueprintRenderer = this;
-        if (scene.netFlagPins.isEmpty()) {
-            return;
-        }
-        float f = 14.0f * gridSize;
-        blueprintRenderer.netFlagViewportWorld.set(blueprintRenderer.viewportWorld.left - f, blueprintRenderer.viewportWorld.top - f, blueprintRenderer.viewportWorld.right + f, blueprintRenderer.viewportWorld.bottom + f);
-        scene.getSpatialGrid().queryRect(blueprintRenderer.netFlagViewportWorld, blueprintRenderer.netFlagCandidateCards);
-        if (blueprintRenderer.netFlagCandidateCards.isEmpty()) {
-            return;
-        }
-        int size = blueprintRenderer.netFlagCandidateCards.size();
-        int i = 0;
-        while (i < size) {
-            CardNode cardNode = blueprintRenderer.netFlagCandidateCards.get(i);
-            Intrinsics.checkNotNullExpressionValue(cardNode, "get(...)");
-            CardNode cardNode2 = cardNode;
-            if (cardNode2.hasVisibleNetFlags && !cardNode2.isMemo) {
-                boolean zContains = draggingIds.contains(cardNode2.actionId);
-                float f2 = zContains ? dragOffsetX : 0.0f;
-                float f3 = zContains ? dragOffsetY : 0.0f;
-                drawNetFlagsForPinList$default(this, canvas, scene, cardNode2, cardNode2.topPins, gridSize, f2, f3, lod, null, false, ViewUtils.EDGE_TO_EDGE_FLAGS, null);
-                drawNetFlagsForPinList$default(this, canvas, scene, cardNode2, cardNode2.bottomPins, gridSize, f2, f3, lod, null, false, ViewUtils.EDGE_TO_EDGE_FLAGS, null);
-                drawNetFlagsForPinList$default(this, canvas, scene, cardNode2, cardNode2.leftPins, gridSize, f2, f3, lod, null, false, ViewUtils.EDGE_TO_EDGE_FLAGS, null);
-                drawNetFlagsForPinList$default(this, canvas, scene, cardNode2, cardNode2.rightPins, gridSize, f2, f3, lod, null, false, ViewUtils.EDGE_TO_EDGE_FLAGS, null);
-            }
-            i++;
-            blueprintRenderer = this;
-        }
-    }
 
-    static /* synthetic */ void drawNetFlagsForPinList$default(BlueprintRenderer blueprintRenderer, Canvas canvas, BlueprintScene blueprintScene, CardNode cardNode, ArrayList arrayList, float f, float f2, float f3, int i, BoxF boxF, boolean z, int i2, Object obj) {
-        blueprintRenderer.drawNetFlagsForPinList(canvas, blueprintScene, cardNode, arrayList, f, f2, f3, i, (i2 & 256) != 0 ? blueprintRenderer.viewportWorld : boxF, (i2 & 512) != 0 ? false : z);
-    }
 
-    final void drawNetFlagsForPinList(Canvas canvas, BlueprintScene scene, CardNode card, ArrayList<PinNode> pins, float gridSize, float dx, float dy, int lod, BoxF clipWorld, boolean suppressActiveHighlight) {
-        if (pins.isEmpty()) {
-            return;
-        }
-        int size = pins.size();
-        for (int i = 0; i < size; i++) {
-            PinNode pinNode = pins.get(i);
-            Intrinsics.checkNotNullExpressionValue(pinNode, "get(...)");
-            drawSingleNetFlag(canvas, scene, card, pinNode, gridSize, dx, dy, lod, clipWorld, suppressActiveHighlight);
-        }
-    }
 
-    final void drawSingleNetFlag(Canvas canvas, BlueprintScene scene, CardNode card, PinNode pinNode, float gridSize, float dx, float dy, int lod, BoxF clipWorld, boolean suppressActiveHighlight) {
-        float f;
-        float f2;
-        int i;
-        if (pinNode.netName.length() == 0) {
-            return;
-        }
-        BoxF boxF = pinNode.netFlagWorldRect;
-        if (boxF.isEmpty()) {
-            return;
-        }
-        float f3 = boxF.left + dx;
-        float f4 = boxF.top + dy;
-        float f5 = boxF.right + dx;
-        float f6 = boxF.bottom + dy;
-        if (clipWorld.intersects(f3 - gridSize, f4 - gridSize, f5 + gridSize, f6 + gridSize)) {
-            Paint paint = this.palette.strokePaint;
-            Paint paint2 = this.palette.fillPaint;
-            TextPaint textPaint = this.palette.centerTextPaint;
-            float f7 = 0.42f * gridSize;
-            float f8 = card.worldRect.left + pinNode.slotLocalX + dx;
-            float f9 = card.worldRect.top + pinNode.slotLocalY + dy;
-            int iResolvePinLineColor = this.palette.resolvePinLineColor(pinNode);
-            boolean z = !suppressActiveHighlight && scene.activeNetName.length() > 0 && Intrinsics.areEqual(scene.activeNetName, pinNode.netName);
-            if (pinNode.netHasConflict) {
-                iResolvePinLineColor = this.palette.colorError;
-            }
-            if (lod == 1) {
-                paint2.setColor(iResolvePinLineColor);
-                paint2.setAlpha(200);
-                this.tempRectF2.set(f3, f4, f5, f6);
-                float f10 = 0.45f * gridSize;
-                canvas.drawRoundRect(this.tempRectF2, f10, f10, paint2);
-                paint2.setAlpha(255);
-                return;
-            }
-            this.flagPath.rewind();
-            if (!pinNode.isVertical) {
-                f = (f4 + f6) * 0.5f;
-                if (!pinNode.isOut) {
-                    this.flagPath.moveTo(f3, f4);
-                    float f11 = f5 - f7;
-                    this.flagPath.lineTo(f11, f4);
-                    this.flagPath.lineTo(f5, f);
-                    this.flagPath.lineTo(f11, f6);
-                    this.flagPath.lineTo(f3, f6);
-                    this.flagPath.close();
-                    f2 = ((f3 + f5) - f7) * 0.5f;
-                    f3 = f5;
-                } else {
-                    this.flagPath.moveTo(f3, f4);
-                    float f12 = f5 - f7;
-                    this.flagPath.lineTo(f12, f4);
-                    this.flagPath.lineTo(f5, f);
-                    this.flagPath.lineTo(f12, f6);
-                    this.flagPath.lineTo(f3, f6);
-                    this.flagPath.close();
-                    f2 = ((f5 + f3) - f7) * 0.5f;
-                }
-                f4 = f;
-            } else {
-                paint2 = paint2;
-                float f13 = (f3 + f5) * 0.5f;
-                if (!pinNode.isOut) {
-                    this.flagPath.moveTo(f3, f4);
-                    this.flagPath.lineTo(f5, f4);
-                    float f14 = f6 - f7;
-                    this.flagPath.lineTo(f5, f14);
-                    this.flagPath.lineTo(f13, f6);
-                    this.flagPath.lineTo(f3, f14);
-                    this.flagPath.close();
-                    f = ((f4 + f6) - f7) * 0.5f;
-                    f3 = f13;
-                    f2 = f3;
-                    f4 = f6;
-                } else {
-                    this.flagPath.moveTo(f3, f4);
-                    this.flagPath.lineTo(f5, f4);
-                    float f15 = f6 - f7;
-                    this.flagPath.lineTo(f5, f15);
-                    this.flagPath.lineTo(f13, f6);
-                    this.flagPath.lineTo(f3, f15);
-                    this.flagPath.close();
-                    f = ((f6 + f4) - f7) * 0.5f;
-                    f3 = f13;
-                    f2 = f3;
-                }
-            }
-            paint.setColor(iResolvePinLineColor);
-            paint.setAlpha(230);
-            float f16 = gridSize * 0.14f;
-            paint.setStrokeWidth(Math.max(1.5f, f16));
-            paint.setPathEffect(null);
-            float f17 = f2;
-            int i2 = iResolvePinLineColor;
-            canvas.drawLine(f8, f9, f3, f4, paint);
-            if (z) {
-                paint.setColor(i2);
-                paint.setAlpha(90);
-                paint.setStrokeWidth(0.34f * gridSize);
-                canvas.drawPath(this.flagPath, paint);
-            }
-            Paint paint3 = paint2;
-            paint3.setColor(this.palette.colorSurface);
-            paint3.setAlpha(242);
-            canvas.drawPath(this.flagPath, paint3);
-            paint3.setColor(i2);
-            if (z) {
-                i = 72;
-            } else {
-                i = pinNode.netHasConflict ? 52 : 36;
-            }
-            paint3.setAlpha(i);
-            canvas.drawPath(this.flagPath, paint3);
-            paint3.setAlpha(255);
-            paint.setColor(i2);
-            paint.setAlpha(240);
-            paint.setStrokeWidth(z ? Math.max(2.0f, f16) : Math.max(1.4f, 0.095f * gridSize));
-            paint.setPathEffect((!pinNode.netIsOrphan || z) ? null : this.orphanFlagDashEffect);
-            canvas.drawPath(this.flagPath, paint);
-            paint.setPathEffect(null);
-            paint.setAlpha(255);
-            if (pinNode.netFlagEllipsized.length() > 0) {
-                textPaint.setColor(pinNode.netHasConflict ? this.palette.colorError : this.palette.colorOnSurface);
-                textPaint.setTextSize(0.92f * gridSize);
-                canvas.drawText(pinNode.netFlagEllipsized, f17, f - ((textPaint.ascent() + textPaint.descent()) * 0.5f), textPaint);
-            }
-        }
-    }
 
-    final void drawActiveNetRatsnest(Canvas canvas, BlueprintScene scene, float scale, float gridSize, Set<String> draggingIds, float dragOffsetX, float dragOffsetY) {
-        String str = scene.activeNetName;
-        if (str.length() == 0) {
-            return;
-        }
-        int iResolvePinLineColor = this.palette.colorPrimary;
-        int size = scene.netFlagPins.size();
-        int i = 0;
-        int i2 = 0;
-        boolean z = false;
-        for (int i3 = 0; i3 < size; i3++) {
-            PinNode pinNode = scene.netFlagPins.get(i3);
-            Intrinsics.checkNotNullExpressionValue(pinNode, "get(...)");
-            PinNode pinNode2 = pinNode;
-            if (Intrinsics.areEqual(pinNode2.netName, str)) {
-                CardNode cardNode = scene.netFlagCards.get(i3);
-                Intrinsics.checkNotNullExpressionValue(cardNode, "get(...)");
-                CardNode cardNode2 = cardNode;
-                boolean zContains = draggingIds.contains(cardNode2.actionId);
-                float f = cardNode2.worldRect.left + pinNode2.slotLocalX + (zContains ? dragOffsetX : 0.0f);
-                float f2 = cardNode2.worldRect.top + pinNode2.slotLocalY + (zContains ? dragOffsetY : 0.0f);
-                if (i == 0 && i2 == 0) {
-                    iResolvePinLineColor = pinNode2.netHasConflict ? this.palette.colorError : this.palette.resolvePinLineColor(pinNode2);
-                    z = pinNode2.isVertical;
-                }
-                if (pinNode2.isOut) {
-                    int i4 = i * 2;
-                    int i5 = i4 + 1;
-                    float[] fArr = this.ratsOutCoords;
-                    if (i5 < fArr.length) {
-                        fArr[i4] = f;
-                        fArr[i5] = f2;
-                        i++;
-                    }
-                } else {
-                    int i6 = i2 * 2;
-                    int i7 = i6 + 1;
-                    float[] fArr2 = this.ratsInCoords;
-                    if (i7 < fArr2.length) {
-                        fArr2[i6] = f;
-                        fArr2[i7] = f2;
-                        i2++;
-                    }
-                }
-            }
-        }
-        if (i == 0 || i2 == 0) {
-            return;
-        }
-        Paint paint = this.palette.linkPaint;
-        PathEffect pathEffect = null;
-        paint.setShader(null);
-        paint.setColorFilter(null);
-        paint.setColor(iResolvePinLineColor);
-        paint.setAlpha(185);
-        paint.setStrokeWidth(Math.max(0.24f * gridSize, 1.5f / scale));
-        paint.setPathEffect(this.ratsnestDashEffect);
-        int i8 = 0;
-        while (i8 < i) {
-            float[] fArr3 = this.ratsOutCoords;
-            int i9 = i8 * 2;
-            float f3 = fArr3[i9];
-            float f4 = fArr3[i9 + 1];
-            int i10 = 0;
-            while (i10 < i2) {
-                float[] fArr4 = this.ratsInCoords;
-                int i11 = i10 * 2;
-                float f5 = fArr4[i11];
-                float f6 = fArr4[i11 + 1];
-                float f7 = (f3 + f5) * 0.5f;
-                float f8 = (f4 + f6) * 0.5f;
-                int i12 = i8;
-                int i13 = i;
-                int i14 = i2;
-                float fMin = Math.min(6.0f * gridSize, ((float) Math.hypot(f5 - f3, f6 - f4)) * 0.16f);
-                if (z) {
-                    f7 += fMin;
-                }
-                if (!z) {
-                    f8 -= fMin;
-                }
-                this.ratsnestPath.rewind();
-                this.ratsnestPath.moveTo(f3, f4);
-                this.ratsnestPath.quadTo(f7, f8, f5, f6);
-                canvas.drawPath(this.ratsnestPath, paint);
-                i10++;
-                i8 = i12;
-                i2 = i14;
-                i = i13;
-            }
-            i8++;
-            pathEffect = null;
-        }
-        paint.setPathEffect(pathEffect);
-        paint.setAlpha(255);
-    }
 }

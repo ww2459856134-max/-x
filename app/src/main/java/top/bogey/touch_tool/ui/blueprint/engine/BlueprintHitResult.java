@@ -5,7 +5,7 @@ import kotlin.jvm.internal.Intrinsics;
 
 /* JADX INFO: compiled from: CardModels.kt */
 /* JADX INFO: loaded from: classes4.dex */
-@Metadata(d1 = {"\u00006\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\n\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\bv\u0018\u00002\u00020\u0001:\n\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\u0082\u0001\n\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015ø\u0001\u0000\u0082\u0002\u0006\n\u0004\b!0\u0001¨\u0006\u0016À\u0006\u0001"}, d2 = {"Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult;", "", "Background", "MemoResizeHandle", "CardButton", "PinSlot", "PinRemoveButton", "PinCopyButton", "PinPickerIcon", "PinWidgetArea", "CardBody", "PinNetFlag", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$Background;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$CardBody;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$CardButton;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$MemoResizeHandle;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinCopyButton;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinNetFlag;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinPickerIcon;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinRemoveButton;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinSlot;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinWidgetArea;", "touchtool_release"}, k = 1, mv = {2, 0, 0}, xi = 0)
+@Metadata(d1 = {"\u00006\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\n\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\bv\u0018\u00002\u00020\u0001:\n\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\u0082\u0001\n\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015ø\u0001\u0000\u0082\u0002\u0006\n\u0004\b!0\u0001¨\u0006\u0016À\u0006\u0001"}, d2 = {"Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult;", "", "Background", "MemoResizeHandle", "CardButton", "PinSlot", "PinRemoveButton", "PinCopyButton", "PinPickerIcon", "PinWidgetArea", "CardBody", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$Background;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$CardBody;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$CardButton;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$MemoResizeHandle;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinCopyButton;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinNetFlag;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinPickerIcon;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinRemoveButton;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinSlot;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinWidgetArea;", "touchtool_release"}, k = 1, mv = {2, 0, 0}, xi = 0)
 public interface BlueprintHitResult {
 
     /* JADX INFO: compiled from: CardModels.kt */
@@ -549,67 +549,6 @@ public interface BlueprintHitResult {
 
         public final CardNode getCard() {
             return this.card;
-        }
-    }
-
-    /* JADX INFO: compiled from: CardModels.kt */
-    @Metadata(d1 = {"\u00000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\n\n\u0002\u0010\u000b\n\u0000\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\b\n\u0000\n\u0002\u0010\u000e\n\u0000\b\u0086\b\u0018\u00002\u00020\u0001B\u0017\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005¢\u0006\u0004\b\u0006\u0010\u0007J\t\u0010\f\u001a\u00020\u0003HÆ\u0003J\t\u0010\r\u001a\u00020\u0005HÆ\u0003J\u001d\u0010\u000e\u001a\u00020\u00002\b\b\u0002\u0010\u0002\u001a\u00020\u00032\b\b\u0002\u0010\u0004\u001a\u00020\u0005HÆ\u0001J\u0013\u0010\u000f\u001a\u00020\u00102\b\u0010\u0011\u001a\u0004\u0018\u00010\u0012HÖ\u0003J\t\u0010\u0013\u001a\u00020\u0014HÖ\u0001J\t\u0010\u0015\u001a\u00020\u0016HÖ\u0001R\u0011\u0010\u0002\u001a\u00020\u0003¢\u0006\b\n\u0000\u001a\u0004\b\b\u0010\tR\u0011\u0010\u0004\u001a\u00020\u0005¢\u0006\b\n\u0000\u001a\u0004\b\n\u0010\u000b¨\u0006\u0017"}, d2 = {"Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult$PinNetFlag;", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintHitResult;", "card", "Ltop/bogey/touch_tool/ui/blueprint/engine/CardNode;", "pinNode", "Ltop/bogey/touch_tool/ui/blueprint/engine/PinNode;", "<init>", "(Ltop/bogey/touch_tool/ui/blueprint/engine/CardNode;Ltop/bogey/touch_tool/ui/blueprint/engine/PinNode;)V", "getCard", "()Ltop/bogey/touch_tool/ui/blueprint/engine/CardNode;", "getPinNode", "()Ltop/bogey/touch_tool/ui/blueprint/engine/PinNode;", "component1", "component2", "copy", "equals", "", "other", "", "hashCode", "", "toString", "", "touchtool_release"}, k = 1, mv = {2, 0, 0}, xi = 0)
-    public static final /* data */ class PinNetFlag implements BlueprintHitResult {
-        final CardNode card;
-        final PinNode pinNode;
-
-        public static /* synthetic */ PinNetFlag copy$default(PinNetFlag pinNetFlag, CardNode cardNode, PinNode pinNode, int i, Object obj) {
-            if ((i & 1) != 0) {
-                cardNode = pinNetFlag.card;
-            }
-            if ((i & 2) != 0) {
-                pinNode = pinNetFlag.pinNode;
-            }
-            return pinNetFlag.copy(cardNode, pinNode);
-        }
-
-        
-
-        
-
-        public final PinNetFlag copy(CardNode card, PinNode pinNode) {
-            Intrinsics.checkNotNullParameter(card, "card");
-            Intrinsics.checkNotNullParameter(pinNode, "pinNode");
-            return new PinNetFlag(card, pinNode);
-        }
-
-        public boolean equals(Object other) {
-            if (this == other) {
-                return true;
-            }
-            if (!(other instanceof PinNetFlag)) {
-                return false;
-            }
-            PinNetFlag pinNetFlag = (PinNetFlag) other;
-            return Intrinsics.areEqual(this.card, pinNetFlag.card) && Intrinsics.areEqual(this.pinNode, pinNetFlag.pinNode);
-        }
-
-        public int hashCode() {
-            return (this.card.hashCode() * 31) + this.pinNode.hashCode();
-        }
-
-        public String toString() {
-            return "PinNetFlag(card=" + this.card + ", pinNode=" + this.pinNode + ")";
-        }
-
-        public PinNetFlag(CardNode card, PinNode pinNode) {
-            Intrinsics.checkNotNullParameter(card, "card");
-            Intrinsics.checkNotNullParameter(pinNode, "pinNode");
-            this.card = card;
-            this.pinNode = pinNode;
-        }
-
-        public final CardNode getCard() {
-            return this.card;
-        }
-
-        public final PinNode getPinNode() {
-            return this.pinNode;
         }
     }
 }

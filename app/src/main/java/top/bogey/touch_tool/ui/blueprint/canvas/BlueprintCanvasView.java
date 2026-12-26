@@ -283,7 +283,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         blueprintScene.setOnTileDirtyRect(new BlueprintCanvasView$$ExternalSyntheticLambda5(this));
         blueprintScene.getCommandStack().setOnStackChanged(new BlueprintCanvasView$$ExternalSyntheticLambda6(this));
         pinActionDispatcher.setOnStartInlineEdit(new BlueprintCanvasView$$ExternalSyntheticLambda7(this));
-        pinActionDispatcher.setOnOpenNetAssign(new BlueprintCanvasView$$ExternalSyntheticLambda8(this));
         blueprintGestureMachine.setCallbacks(new AnonymousClass12());
     }
 
@@ -715,24 +714,6 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         return Unit.INSTANCE;
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final Unit _init_$lambda$18(BlueprintCanvasView blueprintCanvasView, CardNode card, Pin pin, Function0 afterAssign) {
-        Intrinsics.checkNotNullParameter(card, "card");
-        Intrinsics.checkNotNullParameter(pin, "pin");
-        Intrinsics.checkNotNullParameter(afterAssign, "afterAssign");
-        PinNode pinNode = card.pinNodeMap.get(pin.getId());
-        if (pinNode != null) {
-            NetLabelDialog.INSTANCE.showAssignDialog(blueprintCanvasView, blueprintCanvasView.scene, card, pinNode, new BlueprintCanvasView$$ExternalSyntheticLambda26(blueprintCanvasView, afterAssign));
-        }
-        return Unit.INSTANCE;
-    }
-
-    static final Unit lambda$18$lambda$17(BlueprintCanvasView blueprintCanvasView, Function0 function0) {
-        blueprintCanvasView.invalidate();
-        function0.invoke();
-        return Unit.INSTANCE;
-    }
-
     /* JADX INFO: renamed from: top.bogey.touch_tool.ui.blueprint.canvas.BlueprintCanvasView$12, reason: invalid class name */
     /* JADX INFO: compiled from: BlueprintCanvasView.kt */
     @Metadata(d1 = {"\u0000a\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0010\t\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0010\u000b\n\u0002\b\u0002\n\u0002\u0010\u0007\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010$\n\u0002\u0010\u000e\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0006*\u0001\u0000\b\n\u0018\u00002\u00020\u0001J\u0018\u0010\u0002\u001a\u00020\u00032\u0006\u0010\u0004\u001a\u00020\u00052\u0006\u0010\u0006\u001a\u00020\u0007H\u0016J\b\u0010\b\u001a\u00020\u0003H\u0016J\u0018\u0010\t\u001a\u00020\u00032\u0006\u0010\u0004\u001a\u00020\u00052\u0006\u0010\u0006\u001a\u00020\u0007H\u0016J\b\u0010\n\u001a\u00020\u0003H\u0016J\u0010\u0010\u000b\u001a\u00020\u00032\u0006\u0010\f\u001a\u00020\rH\u0016J \u0010\u000e\u001a\u00020\u00032\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u00102\u0006\u0010\u0012\u001a\u00020\rH\u0016J\u0018\u0010\u0013\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0016\u001a\u00020\u0017H\u0016J\u0018\u0010\u0018\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0019\u001a\u00020\u001aH\u0016J\u0018\u0010\u001b\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0019\u001a\u00020\u001aH\u0016J\u0018\u0010\u001c\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0019\u001a\u00020\u001aH\u0016J\u0018\u0010\u001d\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0019\u001a\u00020\u001aH\u0016J\u0018\u0010\u001e\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0019\u001a\u00020\u001aH\u0016J\u0018\u0010\u001f\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0019\u001a\u00020\u001aH\u0016J\u0010\u0010 \u001a\u00020\u00032\u0006\u0010!\u001a\u00020\"H\u0016J<\u0010#\u001a\u00020\u00032\u0006\u0010$\u001a\u00020\u001a2\u0006\u0010%\u001a\u00020\r2\u0012\u0010&\u001a\u000e\u0012\u0004\u0012\u00020(\u0012\u0004\u0012\u00020(0'2\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0010H\u0016J<\u0010)\u001a\u00020\r2\u0006\u0010$\u001a\u00020\u001a2\u0006\u0010%\u001a\u00020\r2\u0012\u0010&\u001a\u000e\u0012\u0004\u0012\u00020(\u0012\u0004\u0012\u00020(0'2\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0010H\u0016J\u001a\u0010*\u001a\u0004\u0018\u00010+2\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0010H\u0016J\u0018\u0010,\u001a\u00020\r2\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0010H\u0016J\u0018\u0010-\u001a\u00020\r2\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0010H\u0016J\u0018\u0010.\u001a\u00020\u00032\u0006\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0010H\u0016J\u0010\u0010/\u001a\u00020\u00032\u0006\u0010\u0014\u001a\u00020\u0015H\u0016J\b\u00100\u001a\u00020\u0003H\u0016¨\u00061"}, d2 = {"top/bogey/touch_tool/ui/blueprint/canvas/BlueprintCanvasView$12", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintGestureMachine$Callbacks;", "onScheduleLongPress", "", "delayMs", "", "runnable", "Ljava/lang/Runnable;", "onCancelLongPress", "onSchedulePinTapTimeout", "onCancelPinTapTimeout", "onPerformHaptic", "isLongPress", "", "onCheckEdgeScroll", "screenX", "", "screenY", "active", "onCardButtonClick", "card", "Ltop/bogey/touch_tool/ui/blueprint/engine/CardNode;", "button", "Ltop/bogey/touch_tool/ui/blueprint/engine/CardButtonHit;", "onPinPickerClick", "pinNode", "Ltop/bogey/touch_tool/ui/blueprint/engine/PinNode;", "onPinWidgetClick", "onPinRemoveClick", "onPinCopyClick", "onPinNetFlagClick", "onPinNetAssignRequest", "onFocusLinkedCard", "pin", "Ltop/bogey/touch_tool/bean/pin/Pin;", "onShowActionSelector", "touchedPin", "isDragLink", "selectedLinks", "", "", "onDropPinToCacheBox", "hitCachePinAt", "Ltop/bogey/touch_tool/ui/blueprint/engine/BlueprintGestureMachine$CachePinPickup;", "isPointInCacheBoxArea", "hitMinimapAt", "dragMinimapTo", "onCardVisualDirty", "onInvalidate", "touchtool_release"}, k = 1, mv = {2, 0, 0}, xi = 0)
@@ -843,69 +824,11 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
-        public void onPinNetFlagClick(CardNode card, PinNode pinNode) {
-            Intrinsics.checkNotNullParameter(card, "card");
-            Intrinsics.checkNotNullParameter(pinNode, "pinNode");
-            NetLabelDialog netLabelDialog = NetLabelDialog.INSTANCE;
-            BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
-            netLabelDialog.showNetInspectorSheet(blueprintCanvasView, blueprintCanvasView.getScene(), card, pinNode, BlueprintCanvasView.this.editable, new BlueprintCanvasView$12$$ExternalSyntheticLambda0(BlueprintCanvasView.this), new BlueprintCanvasView$12$$ExternalSyntheticLambda1(BlueprintCanvasView.this));
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public static final Unit onPinNetFlagClick$lambda$2(BlueprintCanvasView blueprintCanvasView, String targetActionId) {
-            Intrinsics.checkNotNullParameter(targetActionId, "targetActionId");
-            blueprintCanvasView.focusCard(targetActionId);
-            return Unit.INSTANCE;
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public static final Unit onPinNetFlagClick$lambda$3(BlueprintCanvasView blueprintCanvasView) {
-            blueprintCanvasView.invalidate();
-            return Unit.INSTANCE;
-        }
-
-        @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
-        public void onPinNetAssignRequest(CardNode card, PinNode pinNode) {
-            Intrinsics.checkNotNullParameter(card, "card");
-            Intrinsics.checkNotNullParameter(pinNode, "pinNode");
-            if (BlueprintCanvasView.this.editable) {
-                NetLabelDialog netLabelDialog = NetLabelDialog.INSTANCE;
-                BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
-                netLabelDialog.showAssignDialog(blueprintCanvasView, blueprintCanvasView.getScene(), card, pinNode, new BlueprintCanvasView$12$$ExternalSyntheticLambda2(BlueprintCanvasView.this));
-            }
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public static final Unit onPinNetAssignRequest$lambda$4(BlueprintCanvasView blueprintCanvasView) {
-            blueprintCanvasView.invalidate();
-            return Unit.INSTANCE;
-        }
-
-        @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
         public void onFocusLinkedCard(Pin pin) {
             HashMap<String, PinNode> map;
             Intrinsics.checkNotNullParameter(pin, "pin");
             Task currentTask = BlueprintCanvasView.this.getScene().getCurrentTask();
             if (currentTask == null) {
-                return;
-            }
-            if (!pin.hasDirectLinks() && pin.hasNetName()) {
-                BlueprintCanvasView.this.getScene().activeNetName = pin.getNetName();
-                BlueprintCanvasView.this.invalidate();
-                List<Pin> netPeerPins = currentTask.getNetPeerPins(pin);
-                if (netPeerPins.size() == 1) {
-                    BlueprintCanvasView blueprintCanvasView = BlueprintCanvasView.this;
-                    String ownerId = netPeerPins.get(0).getOwnerId();
-                    Intrinsics.checkNotNullExpressionValue(ownerId, "getOwnerId(...)");
-                    blueprintCanvasView.focusCard(ownerId);
-                    return;
-                }
-                CardNode cardNode = BlueprintCanvasView.this.getScene().nodeMap.get(pin.getOwnerId());
-                PinNode pinNode = (cardNode == null || (map = cardNode.pinNodeMap) == null) ? null : map.get(pin.getId());
-                if (cardNode == null || pinNode == null) {
-                    return;
-                }
-                onPinNetFlagClick(cardNode, pinNode);
                 return;
             }
             Pin linkedPin = pin.getLinkedPin(currentTask);
@@ -1963,23 +1886,10 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
 
     /* JADX INFO: Access modifiers changed from: private */
     public static final void showActionSelectorForDroppedPin$lambda$34(Ref.BooleanRef booleanRef, boolean z, Map map, BlueprintCanvasView blueprintCanvasView, Pin pin, PinNode pinNode) {
-        HashMap<String, PinNode> map2;
-        PinNode pinNode2;
         booleanRef.element = true;
         if (z && !map.isEmpty()) {
             blueprintCanvasView.scene.restoreDetachedLinksSilent(pin, map);
         }
-        CardNode cardNode = blueprintCanvasView.scene.nodeMap.get(pin.getOwnerId());
-        PinNode pinNode3 = (cardNode == null || (map2 = cardNode.pinNodeMap) == null || (pinNode2 = map2.get(pin.getId())) == null) ? pinNode : pinNode2;
-        if (cardNode != null) {
-            NetLabelDialog.INSTANCE.showAssignDialog(blueprintCanvasView, blueprintCanvasView.scene, cardNode, pinNode3, new BlueprintCanvasView$$ExternalSyntheticLambda1(blueprintCanvasView));
-        }
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final Unit showActionSelectorForDroppedPin$lambda$34$lambda$33(BlueprintCanvasView blueprintCanvasView) {
-        blueprintCanvasView.invalidate();
-        return Unit.INSTANCE;
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2402,13 +2312,8 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         if (this.perfMonitor.getConfig().disableTileCache || (remainingBitmapCapacity = this.tileCache.getRemainingBitmapCapacity()) <= 0 || this.scene.regularNodes.isEmpty() || !this.scene.computeAllCardsBounds(this.allBoundsTmp)) {
             i = 0;
         } else {
-            if (this.scene.netFlagPins.isEmpty()) {
-                f = this.gridSize;
-                f2 = 2.0f;
-            } else {
-                f = this.gridSize;
-                f2 = 14.0f;
-            }
+            f = this.gridSize;
+            f2 = 2.0f;
             float f3 = -(f * f2);
             this.allBoundsTmp.inset(f3, f3);
             this.camera.fillViewportWorldRect(getWidth(), getHeight(), this.prewarmViewportBox);

@@ -224,7 +224,7 @@ public final class BlueprintTileCache {
         if (cardNode == null || cardNode.isMemo) {
             return;
         }
-        float f = scene.gridSize * (cardNode.hasVisibleNetFlags ? 14.0f : 2.0f);
+        float f = scene.gridSize * 2.0f;
         this.dirtyTmpBox.set(cardNode.worldRect);
         float f2 = -f;
         this.dirtyTmpBox.inset(f2, f2);
@@ -276,7 +276,7 @@ public final class BlueprintTileCache {
             Intrinsics.checkNotNullExpressionValue(str3, "get(...)");
             CardNode cardNode3 = scene.nodeMap.get(str3);
             if (cardNode3 != null && !cardNode3.isMemo) {
-                float f = cardNode3.hasVisibleNetFlags ? 14.0f : 2.0f;
+                float f = 2.0f;
                 this.dirtyTmpBox.set(cardNode3.worldRect);
                 float f2 = -(f * gridSize);
                 this.dirtyTmpBox.inset(f2, f2);

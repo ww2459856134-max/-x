@@ -30,7 +30,6 @@ public final class CardNode {
     public int gridMaxCy;
     public int gridMinCx;
     public int gridMinCy;
-    public boolean hasVisibleNetFlags;
     public float headerHeight;
     public float headerTop;
     public int iconResId;

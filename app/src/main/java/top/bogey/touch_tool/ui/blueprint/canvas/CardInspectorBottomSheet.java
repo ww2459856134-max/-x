@@ -700,28 +700,6 @@ public final class CardInspectorBottomSheet {
                     }
                 }
             }
-            if (rowItem2.getPins().size() == 1 && pin.linkAble() && this.onAssignNet != null) {
-                if (pin.hasNetName()) {
-                    i = com.google.android.material.R.attr.materialButtonTonalStyle;
-                } else {
-                    i = com.google.android.material.R.attr.materialButtonOutlinedStyle;
-                }
-                MaterialButton materialButton3 = new MaterialButton(this.context, null, i);
-                if (pin.hasNetName()) {
-                    string = "#" + pin.getNetName();
-                } else {
-                    string = materialButton3.getContext().getString(R.string.blueprint_net_badge_label);
-                    Intrinsics.checkNotNullExpressionValue(string, "getString(...)");
-                }
-                materialButton3.setText(string);
-                materialButton3.setTextSize(11.0f);
-                materialButton3.setMinHeight(0);
-                materialButton3.setMinimumHeight((int) DisplayUtil.dp2px(materialButton3.getContext(), 32.0f));
-                int i3 = this.pad;
-                materialButton3.setPadding(i3, 0, i3, 0);
-                materialButton3.setOnClickListener(new CardInspectorBottomSheet$InspectorAdapter$$ExternalSyntheticLambda12(this, pin, holder));
-                linearLayout.addView(materialButton3);
-            }
             if (pin.isDynamic()) {
                 MaterialButton materialButton4 = new MaterialButton(this.context, null, R.attr.iconButton);
                 materialButton4.setIconResource(R.drawable.icon_remove);
