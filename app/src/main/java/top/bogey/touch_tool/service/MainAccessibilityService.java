@@ -132,10 +132,10 @@ public class MainAccessibilityService extends AccessibilityService {
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             // 控件出现触发器检查，方法内部自带节流与开关判断
             checkNodeAppear(packageName);
+            // 剪贴板触发器检查（窗口切换/内容变化时读取，方法内部自带节流、去重与开关判断）
+            checkClipboard();
         }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // 剪贴板触发器检查（窗口切换时读取，方法内部自带节流与去重）
-            checkClipboard();
             // 桌面应用需要检查实际界面与事件是否匹配
             if (taskInfoSummary.isLauncherApp(packageName)) {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -1117,6 +1117,7 @@ public class MainAccessibilityService extends AccessibilityService {
             String content = text.toString();
             if (content.equals(lastClipboardContent)) return;
             lastClipboardContent = content;
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
             taskInfoSummary.setClipboardInfo(content);
         } catch (Exception e) {
             Log.e("TAG", "checkClipboard: " + e.getMessage());
