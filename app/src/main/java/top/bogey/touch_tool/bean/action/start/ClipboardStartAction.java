@@ -65,18 +65,23 @@ public class ClipboardStartAction extends StartAction {
         String content = info.content();
         if (content == null) return false;
 
-        // 来源应用过滤：选了应用但本次来源未知 → 不触发
-        List<String> filterPkgs = extractFilterPkgs();
-        if (!filterPkgs.isEmpty()) {
-            String source = info.sourcePkg();
-            if (source == null || source.isEmpty()) {
-                top.bogey.touch_tool.utils.AppLog.add("Clip", "触发器", "选了来源应用但本次来源未知，跳过触发");
-                return false;
+        // 来源应用过滤：复用 PinApplications.contains 的完整语义——
+        // 勾选「通用」= 匹配所有应用（还可配合排除应用），只勾应用则精确匹配
+        try {
+            PinBase filterValue = appFilterPin.getValue();
+            if (filterValue instanceof PinApplications apps && !apps.isEmpty()) {
+                String source = info.sourcePkg();
+                if (source == null || source.isEmpty()) {
+                    top.bogey.touch_tool.utils.AppLog.add("Clip", "触发器", "选了来源应用但本次来源未知，跳过触发");
+                    return false;
+                }
+                if (!apps.contains(new PinApplication(source))) {
+                    top.bogey.touch_tool.utils.AppLog.add("Clip", "触发器", "来源 " + source + " 不在过滤名单中，跳过触发");
+                    return false;
+                }
             }
-            if (!filterPkgs.contains(source)) {
-                top.bogey.touch_tool.utils.AppLog.add("Clip", "触发器", "来源 " + source + " 不在过滤名单中，跳过触发");
-                return false;
-            }
+        } catch (Throwable t) {
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "触发器", "来源过滤读取异常，已忽略: " + t);
         }
 
         // 内容匹配：普通包含匹配，或正则 find
@@ -119,15 +124,8 @@ public class ClipboardStartAction extends StartAction {
     private List<String> extractFilterPkgs() {
         try {
             PinBase value = appFilterPin.getValue();
-            if (!(value instanceof PinApplications)) return List.of();
-            List<String> pkgs = new java.util.ArrayList<>();
-            for (PinObject v : (PinApplications) value) {
-                if (v instanceof PinApplication app) {
-                    String p = app.getPackageName();
-                    if (p != null && !p.isEmpty()) pkgs.add(p);
-                }
-            }
-            return pkgs;
+            if (!(value instanceof PinApplications apps)) return List.of();
+            return new java.util.ArrayList<>(apps.getPackageNames());
         } catch (Throwable t) {
             top.bogey.touch_tool.utils.AppLog.add("Clip", "触发器", "来源过滤读取异常，已忽略: " + t);
             return List.of();
