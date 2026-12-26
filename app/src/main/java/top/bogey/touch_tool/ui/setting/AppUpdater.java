@@ -55,6 +55,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
@@ -399,9 +400,17 @@ public final class AppUpdater {
         File local = new File(Environment.getExternalStorageDirectory(), "Download/DSH-Go/update.json");
         if (local.isFile()) manualSources.add(local.getAbsolutePath());
         long now = System.currentTimeMillis();
-        manualSources.add("https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
-        manualSources.add("https://gh-proxy.com/https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json?t=" + now);
-        manualSources.add("https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/latest/download/update.json?t=" + now);
+        String rawMain = "https://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json";
+        // 清单可达性优先：raw 直连 + 多个代理镜像（DNS 污染场景 raw 直连可能整体失败）
+        manualSources.add(rawMain + "?t=" + now);
+        manualSources.add("https://gh-proxy.com/" + rawMain + "?t=" + now);
+        manualSources.add("https://ghfast.top/" + rawMain + "?t=" + now);
+        manualSources.add("https://gh-proxy.org/" + rawMain + "?t=" + now);
+        manualSources.add("https://edgeone.gh-proxy.org/" + rawMain + "?t=" + now);
+        String relLatest = "https://github.com/ww2459856134-max/-x/releases/latest/download/update.json";
+        manualSources.add("https://gh-proxy.com/" + relLatest + "?t=" + now);
+        manualSources.add(relLatest + "?t=" + now);
+        manualSources.add("doh://raw.githubusercontent.com/ww2459856134-max/-x/main/update.json");
         for (String fallback : DEFAULT_SOURCES) {
             // 带 ?t= 的同路径源已存在时不再重复追加，避免同一 CDN 路径重复请求
             boolean dup = false;
@@ -426,7 +435,9 @@ public final class AppUpdater {
     }
 
     private static Release fetchRelease(Context context, String source) throws Exception {
-        String body = readText(source, MANIFEST_LIMIT);
+        String body = source.startsWith("doh://")
+                ? readTextViaDoh(context, source, MANIFEST_LIMIT)
+                : readText(source, MANIFEST_LIMIT);
         JSONObject outer = new JSONObject(body);
         JSONObject json = verifySignedManifest(outer);
         Release release = new Release();
@@ -539,6 +550,144 @@ public final class AppUpdater {
             source = new File(source).toURI().toString();
         }
         return URI.create(source).resolve(value).toString();
+    }
+
+    private static final String[] DOH_SERVERS = {"https://223.5.5.5/resolve", "https://120.53.53.53/resolve"};
+
+    /**
+     * DoH 备援清单源：代理全挂 + DNS 污染的兜底通道。
+     * 用阿里/腾讯 DoH（IP 直连，不走域名解析）拿 A 记录，带 SNI 直连拉清单，
+     * 证书校验仍按原域名执行。格式：doh://<域名>/<路径>。
+     */
+    private static String readTextViaDoh(Context context, String source, long limit) throws Exception {
+        String rest = source.substring("doh://".length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0) throw new Exception("DoH 源格式不正确");
+        String hostname = rest.substring(0, slash);
+        String path = rest.substring(slash);
+        Exception last = null;
+        for (String server : DOH_SERVERS) {
+            try {
+                List<String> ips = dohResolve(server, hostname);
+                diag(context, "doh resolve " + hostname + " => " + ips);
+                for (String ip : ips) {
+                    try {
+                        return fetchByIp("https://" + ip + path, hostname, limit);
+                    } catch (Exception error) {
+                        last = error;
+                        diag(context, "doh fetch failed ip=" + ip + " => " + error);
+                    }
+                }
+            } catch (Exception error) {
+                last = error;
+                diag(context, "doh server failed: " + server + " => " + error);
+            }
+        }
+        throw last == null ? new Exception("DoH 备援失败") : last;
+    }
+
+    private static List<String> dohResolve(String server, String hostname) throws Exception {
+        HttpURLConnection http = (HttpURLConnection) new URL(server + "?name=" + hostname + "&type=A").openConnection();
+        http.setConnectTimeout(3000);
+        http.setReadTimeout(3000);
+        http.setRequestProperty("Accept", "application/dns-json");
+        int code = http.getResponseCode();
+        if (code != 200) throw new Exception("DoH HTTP " + code);
+        JSONObject json;
+        try (InputStream in = new BufferedInputStream(http.getInputStream())) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            json = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+        }
+        List<String> ips = new ArrayList<>();
+        JSONArray answers = json.optJSONArray("Answer");
+        if (answers != null) {
+            for (int i = 0; i < answers.length(); i++) {
+                JSONObject a = answers.optJSONObject(i);
+                if (a != null && a.optInt("type", 0) == 1) {
+                    String data = a.optString("data", "");
+                    if (data.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) ips.add(data);
+                }
+            }
+        }
+        if (ips.isEmpty()) throw new Exception("DoH 无 A 记录");
+        return ips;
+    }
+
+    /** 直连 IP 拉文本：SNI 与证书校验均按原域名（自定义 SSL 工厂 + HostnameVerifier）。 */
+    private static String fetchByIp(String ipUrl, String hostname, long limit) throws Exception {
+        javax.net.ssl.HttpsURLConnection https = (javax.net.ssl.HttpsURLConnection) new URL(ipUrl).openConnection();
+        https.setConnectTimeout(3000);
+        https.setReadTimeout(3000);
+        https.setInstanceFollowRedirects(true);
+        https.setSSLSocketFactory(sniFactory(hostname));
+        https.setHostnameVerifier((peer, session) -> hostname.equalsIgnoreCase(peer));
+        https.setRequestProperty("Host", hostname);
+        https.setRequestProperty("Cache-Control", "no-cache");
+        int code = https.getResponseCode();
+        if (code < 200 || code >= 300) {
+            https.disconnect();
+            throw new Exception("DoH 直连请求失败：HTTP " + code);
+        }
+        try (InputStream stream = new BufferedInputStream(https.getInputStream())) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = stream.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+                if (out.size() > limit) throw new Exception("更新清单过大");
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static javax.net.ssl.SSLSocketFactory sniFactory(String hostname) {
+        javax.net.ssl.SSLSocketFactory base = (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault();
+        return new javax.net.ssl.SSLSocketFactory() {
+            private void setSni(javax.net.ssl.SSLSocket socket) {
+                try {
+                    javax.net.ssl.SSLParameters p = socket.getSSLParameters();
+                    p.setServerNames(java.util.Collections.singletonList(new javax.net.ssl.SNIHostName(hostname)));
+                    socket.setSSLParameters(p);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            @Override public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws java.io.IOException {
+                javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) base.createSocket(s, host, port, autoClose);
+                setSni(socket);
+                return socket;
+            }
+
+            @Override public String[] getDefaultCipherSuites() { return base.getDefaultCipherSuites(); }
+            @Override public String[] getSupportedCipherSuites() { return base.getSupportedCipherSuites(); }
+
+            @Override public Socket createSocket(String host, int port) throws java.io.IOException {
+                javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) base.createSocket(host, port);
+                setSni(socket);
+                return socket;
+            }
+
+            @Override public Socket createSocket(String host, int port, java.net.InetAddress localHost, int localPort) throws java.io.IOException {
+                javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) base.createSocket(host, port, localHost, localPort);
+                setSni(socket);
+                return socket;
+            }
+
+            @Override public Socket createSocket(java.net.InetAddress host, int port) throws java.io.IOException {
+                javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) base.createSocket(host, port);
+                setSni(socket);
+                return socket;
+            }
+
+            @Override public Socket createSocket(java.net.InetAddress address, int port, java.net.InetAddress localAddress, int localPort) throws java.io.IOException {
+                javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) base.createSocket(address, port, localAddress, localPort);
+                setSni(socket);
+                return socket;
+            }
+        };
     }
 
     private static String readText(String source, long limit) throws Exception {
@@ -1008,7 +1157,8 @@ public final class AppUpdater {
                 return false;
             }
             File patchFile = new File(target.getParentFile(), "update-" + info.baseCode + ".patch");
-            patchFile.delete();
+            File patchPart = new File(patchFile.getParentFile(), patchFile.getName() + ".part");
+            if (patchFile.isFile()) patchFile.delete();
             Exception lastError = null;
             for (int i = 0; i < info.urls.size(); i++) {
                 String url = info.urls.get(i);
@@ -1018,9 +1168,13 @@ public final class AppUpdater {
                     if (cancelled.get()) throw new Exception("已取消");
                     handler.post(() -> progress.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
                     diag(activity, "delta download base=" + info.baseCode + " " + srcNo + "/" + srcTotal + ": " + url);
-                    downloadSimple(url, patchFile, info.size, bar, handler, progress, cancelled);
-                    if (info.size > 0 && patchFile.length() != info.size) throw new Exception("差量包大小不正确");
-                    if (!digestFile(patchFile).equalsIgnoreCase(info.sha256)) throw new Exception("差量包 SHA-256 校验失败");
+                    downloadWithResume(url, patchPart, info.size, bar, handler, progress, cancelled);
+                    if (info.size > 0 && patchPart.length() != info.size) throw new Exception("差量包大小不正确");
+                    if (!digestFile(patchPart).equalsIgnoreCase(info.sha256)) {
+                        patchPart.delete();   // 内容损坏，断点无意义，下个源重新下载
+                        throw new Exception("差量包 SHA-256 校验失败");
+                    }
+                    moveToTarget(patchPart, patchFile);
                     handler.post(() -> progress.setMessage("正在合成新版本…"));
                     File deltaOut = new File(target.getParentFile(), target.getName() + ".delta");
                     BsPatch.apply(baseApk, patchFile, deltaOut);
@@ -1047,29 +1201,51 @@ public final class AppUpdater {
         }
     }
 
-    /** 简单整段下载（差量包较小，不做断点续传），失败抛异常。 */
-    private static void downloadSimple(String url, File target, long expectedSize, ProgressBar bar, Handler handler,
-                                       AlertDialog progress, AtomicBoolean cancelled) throws Exception {
+    /** 支持断点续传的下载（差量包用）：.part 保留断点，源间切换零成本续传。 */
+    private static void downloadWithResume(String url, File part, long expectedSize, ProgressBar bar, Handler handler,
+                                           AlertDialog progress, AtomicBoolean cancelled) throws Exception {
+        long have = 0L;
+        if (part.isFile()) {
+            have = part.length();
+            if (expectedSize > 0 && have > expectedSize) {
+                part.delete();
+                have = 0L;
+            }
+        }
+        InputStream input;
+        boolean append = false;
         URLConnection connection = new URL(url).openConnection();
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(READ_TIMEOUT_MS);
         connection.setRequestProperty("Accept-Encoding", "identity");
         connection.setRequestProperty("User-Agent", "TouchtoolB-Updater/1.0");
-        InputStream input;
         if (connection instanceof HttpURLConnection) {
             HttpURLConnection http = (HttpURLConnection) connection;
             http.setInstanceFollowRedirects(true);
+            if (have > 0) http.setRequestProperty("Range", "bytes=" + have + "-");
             int code = http.getResponseCode();
-            if (code < 200 || code >= 300) throw new Exception("差量包下载失败：HTTP " + code);
+            if (code == 416) {
+                if (expectedSize > 0 && have == expectedSize) return;   // 断点已完整
+                throw new Exception("断点范围无效 HTTP 416");
+            }
+            if (code == 206) {
+                append = true;
+            } else if (code == 200) {
+                append = false;
+                have = 0L;
+            } else {
+                throw new Exception("差量包下载失败：HTTP " + code);
+            }
             input = http.getInputStream();
         } else {
             connection.connect();
             input = connection.getInputStream();
+            have = 0L;
+            append = false;
         }
-        try (input; OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
-            copyWithProgress(input, out, 0L, expectedSize, bar, handler, progress, hostLabel(url), cancelled);
-        }
-        if (expectedSize > 0 && target.length() != expectedSize) throw new Exception("差量包大小不正确");
+        OutputStream out = new BufferedOutputStream(new FileOutputStream(part, append));
+        copyWithProgress(input, out, have, expectedSize, bar, handler, progress, hostLabel(url), cancelled);
+        if (expectedSize > 0 && part.length() != expectedSize) throw new Exception("差量包大小不正确，已下载 " + part.length() + "/" + expectedSize);
     }
 
     private static String digestFile(File file) throws Exception {
@@ -1183,11 +1359,16 @@ public final class AppUpdater {
         }
     }
 
+    private static final long STALL_MS = 10_000L;
+    private static final long STALL_BYTES = 256L * 1024L;
+
     private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
         long lastPosted = 0;
         long lastTime = System.currentTimeMillis();
         long sessionStart = lastTime;
         long startBytes = done;
+        long stallBytes = done;
+        long stallTime = lastTime;
         try (input; output) {
             byte[] buffer = new byte[64 * 1024];
             int read;
@@ -1196,6 +1377,13 @@ public final class AppUpdater {
                 output.write(buffer, 0, read);
                 done += read;
                 long now = System.currentTimeMillis();
+                // 停滞检测：10 秒内累计进度不足 256KB 视为滴流卡死，抛出后由上层切下一源（断点保留）
+                if (done - stallBytes >= STALL_BYTES) {
+                    stallBytes = done;
+                    stallTime = now;
+                } else if (now - stallTime >= STALL_MS) {
+                    throw new Exception("下载停滞超过 10 秒（源 " + sourceLabel + "），自动切换");
+                }
                 if (done - lastPosted >= 256 * 1024 || now - lastTime >= 600) {
                     lastPosted = done;
                     lastTime = now;
