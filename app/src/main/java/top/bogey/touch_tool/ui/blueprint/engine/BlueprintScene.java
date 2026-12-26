@@ -27,6 +27,7 @@ import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.PinListener;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinValueArea;
 import top.bogey.touch_tool.bean.task.Task;
+import top.bogey.touch_tool.utils.AppLog;
 import top.bogey.touch_tool.ui.blueprint.CardLayoutHelper;
 import top.bogey.touch_tool.utils.AppUtil;
 
@@ -1184,6 +1185,7 @@ public final class BlueprintScene implements ActionListener, CardLayoutHelper.Ca
         Intrinsics.checkNotNullParameter(pinB, "pinB");
         Task task = this.currentTask;
         if (task == null || !pinA.linkAble(pinB)) {
+            AppLog.d("CacheBox", "connectPinsWithUndo 失败: task=" + (task != null) + " linkAble=" + (task != null && pinA.linkAble(pinB)) + " pinA.out=" + pinA.isOut() + " pinB.out=" + pinB.isOut());
             return false;
         }
         Pin pin = pinA.isOut() ? pinA : pinB;

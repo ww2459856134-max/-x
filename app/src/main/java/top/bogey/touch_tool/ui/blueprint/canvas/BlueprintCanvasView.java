@@ -1961,6 +1961,7 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         } else if (actionMasked == 1) {
             if (booleanRef.element) {
                 boolean zIsScreenPointInCacheArea = blueprintCanvasView.isScreenPointInCacheArea(rawX, rawY);
+                AppLog.d("CacheBox", "暂存拖出 up: 落点=" + rawX + "," + rawY + " 在暂存区=" + zIsScreenPointInCacheArea);
                 blueprintCanvasView.gestureMachine.onUp(rawX, rawY, motionEvent.getEventTime());
                 if (zIsScreenPointInCacheArea) {
                     view.setAlpha(1.0f);

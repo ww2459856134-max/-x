@@ -18,6 +18,7 @@ import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.action.normal.ShowTextAction;
 import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.task.Task;
+import top.bogey.touch_tool.utils.AppLog;
 
 /* JADX INFO: compiled from: BlueprintGestureMachine.kt */
 /* JADX INFO: loaded from: classes4.dex */
@@ -466,6 +467,7 @@ public final class BlueprintGestureMachine {
             CachePinPickup cachePinPickupHitCachePinAt = callbacks6 != null ? callbacks6.hitCachePinAt(sx, sy) : null;
             if (cachePinPickupHitCachePinAt != null) {
                 this.activeDragPin = cachePinPickupHitCachePinAt.getPinNode();
+                AppLog.d("CacheBox", "onDown 拾取暂存针脚 isDragPin=" + cachePinPickupHitCachePinAt.isDragPin());
                 if (cachePinPickupHitCachePinAt.isDragPin()) {
                     this.state = State.DRAG_PIN;
                 } else {
@@ -1139,24 +1141,32 @@ public final class BlueprintGestureMachine {
 
     final void handlePinDrop(float sx, float sy, float wx, float wy) {
         PinNode pinNode = this.activeDragPin;
+        AppLog.d("CacheBox", "handlePinDrop state=" + this.state + " sx=" + sx + " sy=" + sy + " wx=" + wx + " wy=" + wy);
         if (pinNode == null) {
+            AppLog.d("CacheBox", "handlePinDrop 中止: activeDragPin 为空");
             return;
         }
         boolean zConnectPinsWithUndo = false;
         boolean z = this.state == State.DRAG_PIN;
         Callbacks callbacks = this.callbacks;
-        if (callbacks != null && callbacks.isPointInCacheBoxArea(sx, sy)) {
+        boolean inCache = callbacks != null && callbacks.isPointInCacheBoxArea(sx, sy);
+        AppLog.d("CacheBox", "落点判定 inCache=" + inCache + " dragPin=" + z + " cachedLinks=" + this.detachedLinks.size());
+        if (inCache) {
             Callbacks callbacks2 = this.callbacks;
             if (callbacks2 != null && callbacks2.onDropPinToCacheBox(pinNode, z ^ true, this.detachedLinks, sx, sy)) {
+                AppLog.d("CacheBox", "落点在暂存区: 已入盒/放回");
                 return;
             }
         }
         CardNode cardNodeFindLinkableCardAt = this.scene.findLinkableCardAt(wx, wy, false);
+        AppLog.d("CacheBox", "命中卡片=" + (cardNodeFindLinkableCardAt != null ? cardNodeFindLinkableCardAt.actionId : "null"));
         if (cardNodeFindLinkableCardAt != null) {
             PinNode pinNodeFindLinkablePinAt = this.scene.findLinkablePinAt(cardNodeFindLinkableCardAt, wx, wy);
+            AppLog.d("CacheBox", "命中针脚=" + (pinNodeFindLinkablePinAt != null ? pinNodeFindLinkablePinAt.pin.getTitleId() + " out=" + pinNodeFindLinkablePinAt.pin.isOut() : "null"));
             if (pinNodeFindLinkablePinAt != null && pinNodeFindLinkablePinAt.pin != pinNode.pin) {
                 if (z) {
                     zConnectPinsWithUndo = this.scene.connectPinsWithUndo(pinNodeFindLinkablePinAt.pin, pinNode.pin);
+                    AppLog.d("CacheBox", "connect 结果=" + zConnectPinsWithUndo);
                 } else {
                     Pin pin = this.detachedLinkSourcePin;
                     if (pin != null) {
