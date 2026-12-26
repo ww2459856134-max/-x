@@ -41,6 +41,40 @@ public class ShizukuService extends IShizukuService.Stub {
     private android.hardware.display.VirtualDisplay mainMirrorFallbackVD;
     /** Shizuku 用户服务的 Context（shell uid），DisplayManager 镜像通道用它建屏。 */
     private Context serviceContext;
+    /** shell 身份的剪贴板上下文：ClipboardService 校验「调用包名属于调用 uid」，
+     *  shell uid 服务必须用 com.android.shell 包名调用才可能被放行（应用包名与 uid 2000 不匹配会被拒） */
+    private Context shellClipContext;
+    private boolean shellAppOpSet = false;
+
+    private Context getShellClipContext() {
+        if (shellClipContext != null) return shellClipContext;
+        try {
+            Context base = serviceContext != null ? serviceContext : top.bogey.touch_tool.MainApplication.getInstance();
+            shellClipContext = base.createPackageContext("com.android.shell", Context.CONTEXT_IGNORE_SECURITY);
+            bootLog("shell 剪贴板上下文创建成功（com.android.shell）");
+        } catch (Throwable t) {
+            bootLog("shell 剪贴板上下文创建失败: " + t);
+        }
+        return shellClipContext;
+    }
+
+    /** 给 com.android.shell 开 READ_CLIPBOARD AppOps（shell 身份执行，幂等） */
+    private void ensureShellAppOp() {
+        if (shellAppOpSet) return;
+        shellAppOpSet = true;
+        try {
+            new Thread(() -> {
+                try {
+                    java.lang.Process p = Runtime.getRuntime().exec(new String[]{"cmd", "appops", "set", "com.android.shell", "READ_CLIPBOARD", "allow"});
+                    p.waitFor();
+                    bootLog("com.android.shell READ_CLIPBOARD appops 已设为 allow");
+                } catch (Throwable t) {
+                    bootLog("appops 设置失败: " + t);
+                }
+            }, "clip-appop").start();
+        } catch (Throwable ignored) {
+        }
+    }
 
     public ShizukuService() {
         bootLog("服务进程启动 uid=" + android.os.Process.myUid() + " version=" + top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION);
@@ -121,37 +155,56 @@ public class ShizukuService extends IShizukuService.Stub {
      */
     @Override
     public String getClipboardText() {
+        ensureShellAppOp();
+        // 优先：com.android.shell 包名身份读取（uid/包名一致，绕开一致性校验拒绝）
+        try {
+            Context shellCtx = getShellClipContext();
+            if (shellCtx != null) {
+                String text = readClipText(shellCtx, "com.android.shell");
+                if (text != null) return text;
+                bootLog("getClipboardText: shell 包名身份读取未取到，回退应用包名身份");
+            }
+        } catch (Throwable t) {
+            bootLog("getClipboardText shell 身份异常: " + t);
+        }
+        // 回退：应用包名身份（HyperOS 上通常被 uid/包名一致性校验拒绝，保留兜底）
         try {
             Context ctx = serviceContext != null ? serviceContext : top.bogey.touch_tool.MainApplication.getInstance();
-            android.content.ClipboardManager cm =
-                    (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm == null) {
-                bootLog("getClipboardText: ClipboardManager 为空");
-                return null;
-            }
-            if (!cm.hasPrimaryClip()) {
-                bootLog("getClipboardText: hasPrimaryClip=false（系统判定 shell 进程不可读/剪贴板为空）");
-                return null;
-            }
-            android.content.ClipData clip = cm.getPrimaryClip();
-            if (clip == null) {
-                bootLog("getClipboardText: getPrimaryClip=null（系统拒绝 shell 后台读取）");
-                return null;
-            }
-            if (clip.getItemCount() <= 0) {
-                bootLog("getClipboardText: clip 无条目");
-                return null;
-            }
-            CharSequence text = clip.getItemAt(0).coerceToText(ctx);
-            if (text == null || text.length() == 0) {
-                bootLog("getClipboardText: 内容非文本或为空");
-                return null;
-            }
-            return text.toString();
+            return readClipText(ctx, ctx.getPackageName());
         } catch (Throwable t) {
             bootLog("getClipboardText 异常: " + t);
             return null;
         }
+    }
+
+    /** 用指定上下文读剪贴板文本，逐级输出失败原因 */
+    private String readClipText(Context ctx, String who) {
+        android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            bootLog("getClipboardText[" + who + "]: ClipboardManager 为空");
+            return null;
+        }
+        if (!cm.hasPrimaryClip()) {
+            bootLog("getClipboardText[" + who + "]: hasPrimaryClip=false");
+            return null;
+        }
+        android.content.ClipData clip = cm.getPrimaryClip();
+        if (clip == null) {
+            bootLog("getClipboardText[" + who + "]: getPrimaryClip=null（系统拒绝读取）");
+            return null;
+        }
+        if (clip.getItemCount() <= 0) {
+            bootLog("getClipboardText[" + who + "]: clip 无条目");
+            return null;
+        }
+        CharSequence text = clip.getItemAt(0).coerceToText(ctx);
+        if (text == null || text.length() == 0) {
+            bootLog("getClipboardText[" + who + "]: 内容非文本或为空");
+            return null;
+        }
+        bootLog("getClipboardText[" + who + "]: 读取成功 长度=" + text.length());
+        return text.toString();
     }
 
     @Override
@@ -1312,8 +1365,12 @@ public class ShizukuService extends IShizukuService.Stub {
     public void registerClipListener(IClipCallback callback) {
         if (callback == null || serviceContext == null) return;
         clipCallback = callback;
+        ensureShellAppOp();
         try {
-            ClipboardManager cm = (ClipboardManager) serviceContext.getSystemService(Context.CLIPBOARD_SERVICE);
+            // 优先用 com.android.shell 包名身份注册（与 shell uid 一致，可能被系统放行）
+            Context regCtx = getShellClipContext();
+            if (regCtx == null) regCtx = serviceContext;
+            ClipboardManager cm = (ClipboardManager) regCtx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm == null) return;
             if (clipListener == null) {
                 clipListener = () -> new Thread(() -> {

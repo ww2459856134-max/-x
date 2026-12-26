@@ -101,7 +101,7 @@ public class ShizukuSuperUser implements ISuperUser {
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      * v19：新增剪贴板反射监听（registerClipListener/unregisterClipListener，shell uid 注册系统监听器）。
      */
-    public static final int USER_SERVICE_VERSION = 19;
+    public static final int USER_SERVICE_VERSION = 20;
 
     /** 剪贴板直读专用单例：与全局提权渠道设置无关，反射监听模式下独立绑定 UserService 读剪贴板 */
     private static volatile ShizukuSuperUser clipInstance;
