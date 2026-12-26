@@ -791,6 +791,9 @@ public final class AppUpdater {
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AtomicReference<String> forced = new AtomicReference<>();
         final AtomicReference<String> currentSource = new AtomicReference<>("");
+        // 换源支持：保存"当前正在下载的资源"的源列表，差分与全量路径各自设置，
+        // 换源对话框据此展示（差分包的源列表 != APK 的源列表）
+        final AtomicReference<List<String>> activeUrlsRef = new AtomicReference<>();
         AlertDialog progress = new MaterialAlertDialogBuilder(activity)
                 .setTitle("正在下载 " + release.versionName)
                 .setMessage("多源下载，失败自动切换")
@@ -801,7 +804,7 @@ public final class AppUpdater {
                 .show();
         try {
             progress.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(
-                    v -> showSourcePicker(activity, release, forced, cancelled, currentSource.get()));
+                    v -> showSourcePicker(activity, release, forced, cancelled, currentSource.get(), activeUrlsRef));
         } catch (Throwable ignored) {
         }
         Handler handler = new Handler(Looper.getMainLooper());
@@ -813,7 +816,8 @@ public final class AppUpdater {
                 }
                 if (target.isFile()) target.delete();
                 diag(activity, "download start " + release.versionName + " urls=" + release.apkUrls.size());
-                if (tryDelta(activity, release, target, bar, handler, progress, cancelled)) return;
+                if (tryDelta(activity, release, target, bar, handler, progress, cancelled, forcedSource, currentSource, activeUrlsRef)) return;
+                activeUrlsRef.set(null);
                 cleanupOldUpdates(activity, release.versionCode);
                 handler.post(() -> progress.setMessage("正在检测优质下载源…"));
                 Exception lastError = null;
@@ -829,6 +833,7 @@ public final class AppUpdater {
                 for (int i = 0; i < urls.size(); i++) {
                     String url = urls.get(i);
                     currentSource.set(url);
+                    activeUrlsRef.set(urls);
                     try {
                         diag(activity, "download source " + (i + 1) + "/" + urls.size() + ": " + url);
                         downloadSource(release, url, target, part, bar, handler, progress, cancelled);
@@ -874,8 +879,11 @@ public final class AppUpdater {
         }, "app-update-download").start();
     }
 
-    private static void showSourcePicker(Activity activity, Release release, AtomicReference<String> forced, AtomicBoolean cancelled, String current) {
-        List<String> urls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : new ArrayList<>(release.apkUrls);
+    private static void showSourcePicker(Activity activity, Release release, AtomicReference<String> forced, AtomicBoolean cancelled, String current, AtomicReference<List<String>> activeUrlsRef) {
+        // 优先展示"当前正在下载的资源"的源列表：差分下载中是差分包的源，全量时是 APK 的源
+        List<String> active = activeUrlsRef != null ? activeUrlsRef.get() : null;
+        List<String> urls = (active != null && !active.isEmpty()) ? new ArrayList<>(active)
+                : (release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : new ArrayList<>(release.apkUrls));
         final AlertDialog[] dialogRef = new AlertDialog[1];
         android.widget.LinearLayout list = new android.widget.LinearLayout(activity);
         list.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -1128,8 +1136,14 @@ public final class AppUpdater {
      * 全部失败或无匹配基线则回退全量下载。
      */
     private static boolean tryDelta(Activity activity, Release release, File target, ProgressBar bar, Handler handler,
-                                    AlertDialog progress, AtomicBoolean cancelled) {
+                                    AlertDialog progress, AtomicBoolean cancelled, String forcedSource,
+                                    AtomicReference<String> currentSource, AtomicReference<List<String>> activeUrlsRef) {
         if (release.patches.isEmpty()) return false;
+        // 用户在差分下载期间换源到 APK 源（不属于任何差分包）→ 按用户意愿走全量
+        if (forcedSource != null && release.patches.stream().noneMatch(p -> p.urls.contains(forcedSource))) {
+            diag(activity, "delta skip: forced source not a patch url");
+            return false;
+        }
         long installed = installVersion(activity);
         File baseApk = new File(activity.getApplicationInfo().sourceDir);
         if (!baseApk.isFile()) return false;
@@ -1149,7 +1163,7 @@ public final class AppUpdater {
         RuntimeException pending = null;
         for (PatchInfo info : candidates) {
             try {
-                if (applyOnePatch(activity, release, info, baseApk, target, bar, handler, progress, cancelled)) return true;
+                if (applyOnePatch(activity, release, info, baseApk, target, bar, handler, progress, cancelled, forcedSource, currentSource, activeUrlsRef)) return true;
             } catch (RuntimeException error) {
                 if (cancelled.get()) throw error;
                 pending = error;
@@ -1170,8 +1184,17 @@ public final class AppUpdater {
 
     /** 对单条基线执行下载 + 合成 + 校验；成功进入安装流程并返回 true，失败抛异常交由上层回退。 */
     private static boolean applyOnePatch(Activity activity, Release release, PatchInfo info, File baseApk, File target,
-                                         ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) {
+                                         ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled,
+                                         String forcedSource, AtomicReference<String> currentSource,
+                                         AtomicReference<List<String>> activeUrlsRef) {
         try {
+            // 差分包自己的源列表暴露给换源对话框；用户 forced 的源若属于此列表则置顶
+            activeUrlsRef.set(info.urls);
+            List<String> sourceUrls = new ArrayList<>(info.urls);
+            if (forcedSource != null && sourceUrls.contains(forcedSource)) {
+                sourceUrls.remove(forcedSource);
+                sourceUrls.add(0, forcedSource);
+            }
             handler.post(() -> progress.setMessage("正在校验本机安装包…"));
             if (!digestFile(baseApk).equalsIgnoreCase(info.baseSha256)) {
                 diag(activity, "delta skip: base apk sha mismatch base=" + info.baseCode);
@@ -1181,12 +1204,13 @@ public final class AppUpdater {
             File patchPart = new File(patchFile.getParentFile(), patchFile.getName() + ".part");
             if (patchFile.isFile()) patchFile.delete();
             Exception lastError = null;
-            for (int i = 0; i < info.urls.size(); i++) {
-                String url = info.urls.get(i);
+            for (int i = 0; i < sourceUrls.size(); i++) {
+                String url = sourceUrls.get(i);
                 final int srcNo = i + 1;
-                final int srcTotal = info.urls.size();
+                final int srcTotal = sourceUrls.size();
                 try {
                     if (cancelled.get()) throw new Exception("已取消");
+                    currentSource.set(url);
                     handler.post(() -> progress.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
                     diag(activity, "delta download base=" + info.baseCode + " " + srcNo + "/" + srcTotal + ": " + url);
                     downloadWithResume(url, patchPart, info.size, bar, handler, progress, cancelled);
