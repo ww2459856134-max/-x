@@ -1139,17 +1139,18 @@ public class MainAccessibilityService extends AccessibilityService {
             clipListenMode = mode;
             boolean shizuku = mode == 1;
             AppLog.add("Clip", "监听开启", shizuku
-                    ? "Shizuku 反射监听 + 无障碍信号（标准回调已停用）"
+                    ? "Shizuku 反射监听 + 标准回调信号（读取走 shell 直读，不弹窗）"
                     : "剪贴板回调 + 无障碍信号（v3）");
+            // 标准回调两种模式都注册：HyperOS 不给 shell 进程下发剪贴板变化通知
+            // （反射监听注册成功也收不到回调），标准回调是可靠的信号源；
+            // 反射监听模式下它只作信号，读取走 shell 直读（无焦点窗口、不闪烁）
+            try {
+                clipboard.addPrimaryClipChangedListener(clipChangedListener);
+            } catch (Throwable t) {
+                Log.e("TAG", "addPrimaryClipChangedListener: " + t.getMessage());
+            }
             if (shizuku) {
-                // 反射监听模式：只走 Shizuku 服务进程注册的系统监听器，不注册标准回调
                 top.bogey.touch_tool.service.clipboard.ClipListenerShizuku.getInstance().ensureBound(this);
-            } else {
-                try {
-                    clipboard.addPrimaryClipChangedListener(clipChangedListener);
-                } catch (Throwable t) {
-                    Log.e("TAG", "addPrimaryClipChangedListener: " + t.getMessage());
-                }
             }
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
