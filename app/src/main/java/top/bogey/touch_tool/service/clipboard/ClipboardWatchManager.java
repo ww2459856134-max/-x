@@ -252,10 +252,16 @@ public final class ClipboardWatchManager {
 
     // ---------------------------------- 信号源 ----------------------------------
 
+    /** 反射监听模式下弱信号不参与读取（反射回调是精确信号，弱信号弹窗只会造成闪烁） */
+    private boolean reflectionMode() {
+        return SettingSaver.CLIP_LISTEN_MODE.get() == 1;
+    }
+
     /** WEAK_WINDOW：窗口切换/弹窗——复制菜单关闭后的典型信号 */
     private void handleWindowChanged(Context context, String pkg) {
         if (pkg == null || pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
+        if (reflectionMode()) return;
         if (isImePackage(context, pkg)) return;
         if (isSystemDialogPackage(pkg)) {
             // 系统弹窗（指纹/应用锁/通知栏）出现：期间所有读取都要推迟
@@ -274,6 +280,7 @@ public final class ClipboardWatchManager {
     private void handleClick(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
+        if (reflectionMode()) return;
         if (SystemClock.uptimeMillis() < cooldownUntil) return; // 无变化冷却期内跳过点击信号
         if (popupResting()) return; // 弹窗静默期内跳过，防止连续抢焦点闪烁
         AccessibilityNodeInfo source = event.getSource();
@@ -291,6 +298,7 @@ public final class ClipboardWatchManager {
     private void handleSelection(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
+        if (reflectionMode()) return;
         if (event.getFromIndex() == event.getToIndex()) return; // 光标移动不算
         lastSelectionAt = SystemClock.uptimeMillis();
         debugLog("信号捕获", "文本选中（延迟到选区稳定后读取）");
@@ -332,6 +340,9 @@ public final class ClipboardWatchManager {
             debugLog("信号捕获", "Shizuku 直读路径（不弹窗）");
             handler.postDelayed(() -> shellRead(context, 0), 50);
             return;
+        }
+        if (reflectionMode()) {
+            debugLog("信号捕获", "Shizuku 直读不可用，本次回退焦点窗口读取");
         }
         handler.postDelayed(() -> readOnce(context, true), 50);
     }

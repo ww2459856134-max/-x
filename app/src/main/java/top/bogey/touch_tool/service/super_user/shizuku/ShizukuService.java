@@ -125,11 +125,29 @@ public class ShizukuService extends IShizukuService.Stub {
             Context ctx = serviceContext != null ? serviceContext : top.bogey.touch_tool.MainApplication.getInstance();
             android.content.ClipboardManager cm =
                     (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm == null || !cm.hasPrimaryClip()) return null;
+            if (cm == null) {
+                bootLog("getClipboardText: ClipboardManager 为空");
+                return null;
+            }
+            if (!cm.hasPrimaryClip()) {
+                bootLog("getClipboardText: hasPrimaryClip=false（系统判定 shell 进程不可读/剪贴板为空）");
+                return null;
+            }
             android.content.ClipData clip = cm.getPrimaryClip();
-            if (clip == null || clip.getItemCount() <= 0) return null;
+            if (clip == null) {
+                bootLog("getClipboardText: getPrimaryClip=null（系统拒绝 shell 后台读取）");
+                return null;
+            }
+            if (clip.getItemCount() <= 0) {
+                bootLog("getClipboardText: clip 无条目");
+                return null;
+            }
             CharSequence text = clip.getItemAt(0).coerceToText(ctx);
-            return (text == null || text.length() == 0) ? null : text.toString();
+            if (text == null || text.length() == 0) {
+                bootLog("getClipboardText: 内容非文本或为空");
+                return null;
+            }
+            return text.toString();
         } catch (Throwable t) {
             bootLog("getClipboardText 异常: " + t);
             return null;
