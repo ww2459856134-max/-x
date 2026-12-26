@@ -1119,6 +1119,7 @@ public class MainAccessibilityService extends AccessibilityService {
         if (need && !clipboardPolling) {
             clipboardPolling = true;
             top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询开启", "每秒检测一次剪贴板");
+            ensureClipboardAppOps();
             clipboardHandler.post(clipboardPollRunnable);
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
@@ -1132,8 +1133,8 @@ public class MainAccessibilityService extends AccessibilityService {
         lastClipboardContent = content;
     }
 
-    // 窗口切换时检查剪贴板是否有新内容。无障碍服务属系统可信组件，
-    // 不受 Android 10+ 剪贴板后台访问限制；事件驱动读取，带节流与内容去重
+    // 窗口切换/轮询时检查剪贴板是否有新内容。事件驱动 + 每秒轮询兜底，
+    // 带节流与内容去重；后台读取可靠性依赖 AppOps 放行 + Shizuku 直读双保险
     private void checkClipboard() {
         if (!hasEnabledActions(ClipboardStartAction.class)) return;
         long now = System.currentTimeMillis();
@@ -1142,29 +1143,38 @@ public class MainAccessibilityService extends AccessibilityService {
 
         // 心跳诊断：每 10 次检查记录一次读取结果，用于区分「轮询没跑」「读取被系统拦截」「检测正常」
         clipboardPollCount++;
+        boolean heartbeat = clipboardPollCount % 10 == 0;
+
+        // AppOps 放行（内部节流）：MIUI/澎湃OS「智能允许」本质是把本应用的
+        // READ_CLIPBOARD appops 拒掉/假值化，后台读取会拿到假旧值（实测读回
+        // 上次会话内容导致去重误判）或空值；用 Shizuku shell 身份放行后恢复
+        ensureClipboardAppOps();
+
+        // Shizuku 优先直读：放行生效前普通通道不可信（会返回假旧值绕过去重），
+        // 可用时先走 shell 直读；不可用/失败降级普通通道（前台场景本就可靠）
+        if (now - lastShizukuClipFail >= SHIZUKU_CLIP_FAIL_COOLDOWN) {
+            if (tryShizukuClipboard(heartbeat)) return;
+        }
 
         try {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard == null || !clipboard.hasPrimaryClip()) {
-                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
-                tryShizukuClipboard(clipboardPollCount % 10 == 0);
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
                 return;
             }
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() <= 0) {
-                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
-                tryShizukuClipboard(clipboardPollCount % 10 == 0);
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
                 return;
             }
             CharSequence text = clip.getItemAt(0).coerceToText(this);
             if (text == null || text.length() == 0) {
-                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到空内容（可能被系统拦截）");
-                tryShizukuClipboard(clipboardPollCount % 10 == 0);
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到空内容（可能被系统拦截）");
                 return;
             }
             String content = text.toString();
             if (content.equals(lastClipboardContent)) {
-                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到长度=" + content.length() + "（旧内容）");
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到长度=" + content.length() + "（旧内容）");
                 return;
             }
             lastClipboardContent = content;
@@ -1182,37 +1192,137 @@ public class MainAccessibilityService extends AccessibilityService {
     private static final long SHIZUKU_CLIP_FAIL_COOLDOWN = 5000;
 
     /**
-     * Shizuku（shell uid）兜底读剪贴板：MIUI/澎湃OS 的「智能允许」机制对三方应用
-     * 后台读取任意内容一律静默拒绝（实测心跳「剪贴板无数据」），shell uid 不在
-     * 拦截范围。普通通道读不到时走这里，读到新内容与普通通道同一处理。
+     * Shizuku（shell uid）直读剪贴板：绕开 MIUI/澎湃OS「智能允许」对三方应用
+     * 后台读取的拦截（shell 身份不在拦截范围）。读到内容（新/旧）返回 true；
+     * 不可用或读取失败返回 false，调用方降级走普通通道。失败有 5 秒冷却。
      */
-    private void tryShizukuClipboard(boolean heartbeat) {
+    private boolean tryShizukuClipboard(boolean heartbeat) {
         long now = System.currentTimeMillis();
-        if (now - lastShizukuClipFail < SHIZUKU_CLIP_FAIL_COOLDOWN) return;
+        if (now - lastShizukuClipFail < SHIZUKU_CLIP_FAIL_COOLDOWN) return false;
         try {
             if (!rikka.shizuku.Shizuku.pingBinder()) {
                 lastShizukuClipFail = now;
                 if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 兜底", "Shizuku 未运行（副屏功能开启后可用）");
-                return;
+                return false;
             }
-            // 用全局单例：用户配置了 Shizuku 超级权限时它就是 ShizukuSuperUser（副屏功能同款）
-            Object su = SuperUser.getInstance();
-            String content = su instanceof ShizukuSuperUser ? ((ShizukuSuperUser) su).getClipboardText() : null;
+            if (clipShizukuService == null) {
+                bindClipShizuku();
+                return false;
+            }
+            String content = clipShizukuService.getClipboardText();
             if (content == null || content.isEmpty()) {
                 lastShizukuClipFail = now;
-                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 兜底", "读取失败或无内容");
-                return;
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 兜底", "读取失败或无内容");
+                return false;
             }
             if (content.equals(lastClipboardContent)) {
                 if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 心跳", "读到长度=" + content.length() + "（旧内容）");
-                return;
+                return true;
             }
             lastClipboardContent = content;
             top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 检测到新剪贴板内容", "长度=" + content.length());
             taskInfoSummary.setClipboardInfo(content);
+            return true;
         } catch (Throwable t) {
             lastShizukuClipFail = now;
+            clipShizukuService = null;
             Log.e("TAG", "tryShizukuClipboard: " + t.getMessage());
+            return false;
+        }
+    }
+
+    // AppOps 放行 + 剪贴板专用 Shizuku 连接 --------------------------------------------------
+
+    /** 剪贴板专用 Shizuku 服务：不依赖「超级权限」设置，独立于 SuperUser 单例 */
+    private top.bogey.touch_tool.service.super_user.shizuku.IShizukuService clipShizukuService;
+    private boolean clipShizukuBinding = false;
+    private rikka.shizuku.Shizuku.UserServiceArgs clipShizukuArgs;
+
+    /** AppOps 放行状态：0=未放行（待重试） 1=已放行 */
+    private int clipAppOpsAllowed = 0;
+    private int clipAppOpsFailCount = 0;
+    private long lastClipAppOpsTry = 0;
+    private static final long CLIP_APPOPS_RETRY_INTERVAL = 30000;
+
+    /** 剪贴板专用 Shizuku 连接：与 ShizukuSuperUser 同 suffix/version，复用同一用户服务进程 */
+    private void bindClipShizuku() {
+        if (clipShizukuService != null || clipShizukuBinding) return;
+        if (!rikka.shizuku.Shizuku.pingBinder()) return;
+        if (clipShizukuArgs == null) {
+            clipShizukuArgs = new rikka.shizuku.Shizuku.UserServiceArgs(
+                    new ComponentName(getPackageName(), top.bogey.touch_tool.service.super_user.shizuku.ShizukuService.class.getName()))
+                    .processNameSuffix("UserService")
+                    .debuggable(!AppUtil.isRelease(this))
+                    .version(top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser.USER_SERVICE_VERSION);
+        }
+        clipShizukuBinding = true;
+        try {
+            rikka.shizuku.Shizuku.bindUserService(clipShizukuArgs, new ServiceConnection() {
+                @Override
+                public void onServiceConnected(ComponentName name, IBinder service) {
+                    clipShizukuBinding = false;
+                    clipShizukuService = top.bogey.touch_tool.service.super_user.shizuku.IShizukuService.Stub.asInterface(service);
+                    top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 绑定", "剪贴板专用服务已连接");
+                }
+
+                @Override
+                public void onServiceDisconnected(ComponentName name) {
+                    clipShizukuBinding = false;
+                    clipShizukuService = null;
+                }
+
+                @Override
+                public void onBindingDied(ComponentName name) {
+                    clipShizukuBinding = false;
+                    clipShizukuService = null;
+                }
+
+                @Override
+                public void onNullBinding(ComponentName name) {
+                    clipShizukuBinding = false;
+                    top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 绑定", "剪贴板专用服务绑定失败（空绑定）");
+                }
+            });
+        } catch (Throwable t) {
+            clipShizukuBinding = false;
+            Log.e("TAG", "bindClipShizuku: " + t.getMessage());
+        }
+    }
+
+    /**
+     * 用 Shizuku（shell uid）把本应用的 READ_CLIPBOARD appops 放行：
+     * MIUI/澎湃OS「智能允许」就是把它设成拒绝/假值模式，导致后台读取拿到旧
+     * 缓存内容或空值；shell 拥有 appops 写权限，放行后普通通道恢复后台读取。
+     * 成功一次即不再执行，失败 30 秒重试（连续 3 次失败后不再刷日志）。
+     */
+    private void ensureClipboardAppOps() {
+        if (clipAppOpsAllowed == 1) return;
+        long now = System.currentTimeMillis();
+        if (now - lastClipAppOpsTry < CLIP_APPOPS_RETRY_INTERVAL) return;
+        lastClipAppOpsTry = now;
+        if (clipShizukuService == null) {
+            bindClipShizuku();
+            return;
+        }
+        try {
+            String pkg = getPackageName();
+            clipShizukuService.runCommand("appops set " + pkg + " READ_CLIPBOARD allow");
+            clipShizukuService.runCommand("cmd appops set --uid " + android.os.Process.myUid() + " READ_CLIPBOARD allow");
+            top.bogey.touch_tool.service.super_user.CmdResult query = clipShizukuService.runCommand("appops get " + pkg + " READ_CLIPBOARD");
+            String out = query == null ? null : query.getOutput();
+            boolean ok = out != null && out.toLowerCase().contains("allow");
+            if (ok) {
+                clipAppOpsAllowed = 1;
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 放行", "READ_CLIPBOARD 已放行，普通通道恢复后台读取");
+            } else {
+                clipAppOpsFailCount++;
+                if (clipAppOpsFailCount <= 3) {
+                    top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 放行", "放行命令已执行，查询结果：" + (out == null ? "无输出" : out.trim()));
+                }
+            }
+        } catch (Throwable t) {
+            clipShizukuService = null;
+            Log.e("TAG", "ensureClipboardAppOps: " + t.getMessage());
         }
     }
 
