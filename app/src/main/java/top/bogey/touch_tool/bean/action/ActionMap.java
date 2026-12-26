@@ -30,6 +30,7 @@ public class ActionMap {
                     ActionType.GEOFENCE_START,
                     ActionType.NODE_APPEAR_START,
                     ActionType.NOTIFICATION_BUTTON_START,
+                    ActionType.WEBHOOK_START,
                     ActionType.CUSTOM_START,
                     ActionType.CUSTOM_END
             ));
