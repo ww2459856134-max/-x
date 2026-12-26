@@ -96,6 +96,11 @@ public abstract class Action extends Identity implements PinListener {
         locked = GsonUtil.getAsBoolean(jsonObject, "locked", false);
         pos = GsonUtil.getAsObject(jsonObject, "pos", Point.class, new Point());
         tmpPins = GsonUtil.getAsObject(jsonObject, "pins", TypeToken.getParameterized(ArrayList.class, Pin.class).getType(), new ArrayList<>());
+        // 旧版本存档可能在 pins 数组里写入 null 元素（Gson 对 JSON null 不走自定义反序列化器，
+        // 直接留下 Java null），后续 reAddPin 对 null 调用会 NPE 导致整卡降级。加载时统一过滤。
+        if (tmpPins != null && tmpPins.removeIf(Objects::isNull)) {
+            Log.d("TAG", "filtered null pin entries from saved pins");
+        }
     }
 
     public void addPin(Pin pin) {
@@ -129,7 +134,10 @@ public abstract class Action extends Identity implements PinListener {
     public void reAddPin(Pin def, boolean backSync) {
         if (!tmpPins.isEmpty()) {
             Pin tmpPin = tmpPins.get(0);
-            if (def.isSameClass(tmpPin)) {
+            if (tmpPin == null) {
+                // 容错：null 元素直接消费丢弃，避免对 null 调用触发 NPE
+                tmpPins.remove(0);
+            } else if (def.isSameClass(tmpPin)) {
                 tmpPins.remove(0);
                 def.sync(tmpPin);
             } else if (def.getValue() instanceof PinString && tmpPin.getValue() instanceof PinString) {
@@ -164,8 +172,10 @@ public abstract class Action extends Identity implements PinListener {
         }
 
         Pin tmpPin = tmpPins.get(0);
-        while (!tmpPin.isSameClass(PinAdd.class)) {
-            if (def.isSameClass(tmpPin)) {
+        while (!tmpPins.isEmpty() && !(tmpPin != null && tmpPin.isSameClass(PinAdd.class))) {
+            if (tmpPin == null) {
+                tmpPins.remove(0);
+            } else if (def.isSameClass(tmpPin)) {
                 Pin copy = def.newCopy();
                 if (copy.getTitleId() == 0) {
                     copy.setTitle(tmpPin.getTitle());
@@ -192,7 +202,14 @@ public abstract class Action extends Identity implements PinListener {
         }
 
         Pin tmpPin = tmpPins.get(0);
-        while (toEnd || !tmpPin.isSameClass(PinAdd.class)) {
+        while (!tmpPins.isEmpty() && (toEnd || !(tmpPin != null && tmpPin.isSameClass(PinAdd.class)))) {
+            if (tmpPin == null) {
+                // 容错：null 元素直接消费丢弃
+                tmpPins.remove(0);
+                if (tmpPins.isEmpty()) break;
+                tmpPin = tmpPins.get(0);
+                continue;
+            }
             if (def != null) tmpPin.setTitleId(def.getTitleId());
             addPin(tmpPin);
             tmpPins.remove(0);
@@ -753,6 +770,10 @@ public abstract class Action extends Identity implements PinListener {
                 for (Pin def : defs) {
                     if (saved.isEmpty()) break;
                     Pin tmp = saved.get(0);
+                    if (tmp == null) {
+                        saved.remove(0);
+                        continue;
+                    }
                     if (def.isSameClass(tmp)
                             || (def.getValue() instanceof PinString && tmp.getValue() instanceof PinString)) {
                         saved.remove(0);
