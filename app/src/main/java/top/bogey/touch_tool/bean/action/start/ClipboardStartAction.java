@@ -38,6 +38,7 @@ public class ClipboardStartAction extends StartAction {
         TaskInfoSummary.ClipboardInfo info = TaskInfoSummary.getInstance().getClipboardInfo();
         if (info != null) {
             contentPin.setValue(PinBase.parseValue(info.content()));
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "任务执行", "内容长度=" + info.content().length());
         }
         executeNext(runnable, executePin);
     }

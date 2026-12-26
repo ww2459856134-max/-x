@@ -1117,9 +1117,11 @@ public class MainAccessibilityService extends AccessibilityService {
         boolean need = hasEnabledActions(ClipboardStartAction.class);
         if (need && !clipboardPolling) {
             clipboardPolling = true;
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询开启", "每秒检测一次剪贴板");
             clipboardHandler.post(clipboardPollRunnable);
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询停止", "没有启用的剪贴板触发任务");
             clipboardHandler.removeCallbacks(clipboardPollRunnable);
         }
     }
@@ -1137,15 +1139,30 @@ public class MainAccessibilityService extends AccessibilityService {
         if (now - lastClipboardCheckTime < CLIPBOARD_CHECK_INTERVAL) return;
         lastClipboardCheckTime = now;
 
+        // 心跳诊断：每 10 次检查记录一次读取结果，用于区分「轮询没跑」「读取被系统拦截」「检测正常」
+        clipboardPollCount++;
+
         try {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard == null || !clipboard.hasPrimaryClip()) return;
+            if (clipboard == null || !clipboard.hasPrimaryClip()) {
+                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
+                return;
+            }
             ClipData clip = clipboard.getPrimaryClip();
-            if (clip == null || clip.getItemCount() <= 0) return;
+            if (clip == null || clip.getItemCount() <= 0) {
+                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
+                return;
+            }
             CharSequence text = clip.getItemAt(0).coerceToText(this);
-            if (text == null || text.length() == 0) return;
+            if (text == null || text.length() == 0) {
+                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到空内容（可能被系统拦截）");
+                return;
+            }
             String content = text.toString();
-            if (content.equals(lastClipboardContent)) return;
+            if (content.equals(lastClipboardContent)) {
+                if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到长度=" + content.length() + "（旧内容）");
+                return;
+            }
             lastClipboardContent = content;
             top.bogey.touch_tool.utils.AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
             taskInfoSummary.setClipboardInfo(content);
@@ -1153,6 +1170,8 @@ public class MainAccessibilityService extends AccessibilityService {
             Log.e("TAG", "checkClipboard: " + e.getMessage());
         }
     }
+
+    private int clipboardPollCount = 0;
 
     // 剪贴板触发器 ------------------------------------------------------------------------ end
 
