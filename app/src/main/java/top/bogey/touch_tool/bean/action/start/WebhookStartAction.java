@@ -59,6 +59,8 @@ public class WebhookStartAction extends StartAction {
     }
 
     public String getPath() {
-        return pathPin.getValue(PinString.class).getValue();
+        String value = pathPin.getValue(PinString.class).getValue();
+        // 容错：输入框常带首尾换行/空格（多行输入、输入法自动换行），匹配前统一去掉
+        return value == null ? null : value.trim();
     }
 }
