@@ -9,6 +9,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -70,6 +72,7 @@ import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.action.ActionType;
 import top.bogey.touch_tool.bean.action.start.BroadcastStartAction;
+import top.bogey.touch_tool.bean.action.start.ClipboardStartAction;
 import top.bogey.touch_tool.bean.action.start.FileStartAction;
 import top.bogey.touch_tool.bean.action.start.GeofenceStartAction;
 import top.bogey.touch_tool.bean.action.start.NodeAppearStartAction;
@@ -131,6 +134,8 @@ public class MainAccessibilityService extends AccessibilityService {
             checkNodeAppear(packageName);
         }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // 剪贴板触发器检查（窗口切换时读取，方法内部自带节流与去重）
+            checkClipboard();
             // 桌面应用需要检查实际界面与事件是否匹配
             if (taskInfoSummary.isLauncherApp(packageName)) {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -1082,6 +1087,43 @@ public class MainAccessibilityService extends AccessibilityService {
     }
 
     // 控件出现 -------------------------------------------------------------------------- end
+
+    // 剪贴板触发器 ------------------------------------------------------------------------ start
+
+    private long lastClipboardCheckTime = 0;
+    private static final long CLIPBOARD_CHECK_INTERVAL = 500;
+    private String lastClipboardContent = null;
+
+    // 任务写剪贴板时记录，避免「写剪贴板 → 剪贴板触发器」自触发
+    public void markClipboardWrite(String content) {
+        lastClipboardContent = content;
+    }
+
+    // 窗口切换时检查剪贴板是否有新内容。无障碍服务属系统可信组件，
+    // 不受 Android 10+ 剪贴板后台访问限制；事件驱动读取，带节流与内容去重
+    private void checkClipboard() {
+        if (!hasEnabledActions(ClipboardStartAction.class)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastClipboardCheckTime < CLIPBOARD_CHECK_INTERVAL) return;
+        lastClipboardCheckTime = now;
+
+        try {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null || !clipboard.hasPrimaryClip()) return;
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() <= 0) return;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            if (text == null || text.length() == 0) return;
+            String content = text.toString();
+            if (content.equals(lastClipboardContent)) return;
+            lastClipboardContent = content;
+            taskInfoSummary.setClipboardInfo(content);
+        } catch (Exception e) {
+            Log.e("TAG", "checkClipboard: " + e.getMessage());
+        }
+    }
+
+    // 剪贴板触发器 ------------------------------------------------------------------------ end
 
     // 通知栏按钮 ------------------------------------------------------------------------ start
 

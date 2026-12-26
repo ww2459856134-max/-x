@@ -531,6 +531,17 @@ public class TaskInfoSummary {
         tryStartActions(top.bogey.touch_tool.bean.action.start.CloudStartAction.class);
     }
 
+    private volatile ClipboardInfo clipboardInfo;
+
+    public ClipboardInfo getClipboardInfo() {
+        return clipboardInfo;
+    }
+
+    public void setClipboardInfo(String content) {
+        clipboardInfo = new ClipboardInfo(content);
+        tryStartActions(top.bogey.touch_tool.bean.action.start.ClipboardStartAction.class);
+    }
+
     public LocationInfo getLocationInfo() {
         return locationInfo;
     }
@@ -617,6 +628,9 @@ public class TaskInfoSummary {
     }
 
     public record CloudInfo(String uid, String topic, String msg) {
+    }
+
+    public record ClipboardInfo(String content) {
     }
 
     public record LocationInfo(double lat, double lng) {

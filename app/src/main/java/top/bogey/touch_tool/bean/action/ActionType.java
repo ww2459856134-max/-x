@@ -312,5 +312,8 @@ public enum ActionType {
     // 云端触发（巴法云消息通道，外网触发）
     CLOUD_START,
 
+    // 剪贴板触发（无障碍服务读剪贴板，Android 10+ 可行的唯一路径）
+    CLIPBOARD_START,
+
     // 手柄
 }

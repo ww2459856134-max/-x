@@ -12,6 +12,7 @@ import top.bogey.touch_tool.bean.pin.Pin;
 import top.bogey.touch_tool.bean.pin.pin_objects.PinObject;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_scale_able.PinImage;
 import top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinString;
+import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskRunnable;
 import top.bogey.touch_tool.utils.AppUtil;
 
@@ -39,6 +40,12 @@ public class WriteToClipboardAction extends ExecuteAction {
             }
         } else if (!object.toString().isEmpty()) {
             AppUtil.copyToClipboard(instance, object.toString(), false);
+        }
+        // 记录本次写入，避免剪贴板触发器把任务自己的写入当新内容自触发
+        MainAccessibilityService service = MainApplication.getInstance().getService();
+        if (service != null) {
+            String written = (object instanceof PinImage) ? null : object.toString();
+            if (written != null && !written.isEmpty()) service.markClipboardWrite(written);
         }
         executeNext(runnable, outPin);
     }
