@@ -135,6 +135,7 @@ public final class ClipboardWatchManager {
         }
         // 输入法可见时抢焦点会打断键盘，弱信号直接放弃
         if (imeVisible(context) || systemDialogRecently()) return;
+        AppLog.add("Clip", "信号捕获", "窗口切换（弱信号）");
         scheduleActionRead(context);
     }
 
@@ -144,9 +145,11 @@ public final class ClipboardWatchManager {
         AccessibilityNodeInfo source = event.getSource();
         if (source != null && source.isEditable()) return; // 点输入框是要弹键盘，不触发
         if (imeVisible(context) || systemDialogRecently()) {
+            AppLog.add("Clip", "信号捕获", "点击（输入法/弹窗中，延迟读取）");
             scheduleSettledRead(context);
             return;
         }
+        AppLog.add("Clip", "信号捕获", "点击（非输入框）");
         scheduleActionRead(context);
     }
 
@@ -155,6 +158,7 @@ public final class ClipboardWatchManager {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (event.getFromIndex() == event.getToIndex()) return; // 光标移动不算
         lastSelectionAt = SystemClock.uptimeMillis();
+        AppLog.add("Clip", "信号捕获", "文本选中（延迟到选区稳定后读取）");
         scheduleSettledRead(context);
     }
 
@@ -163,6 +167,7 @@ public final class ClipboardWatchManager {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         CharSequence cls = event.getClassName();
         if (cls == null || !cls.toString().toLowerCase().contains("toast")) return;
+        AppLog.add("Clip", "信号捕获", "复制 Toast「" + event.getText() + "」");
         if (systemDialogRecently()) {
             scheduleSettledRead(context);
             return;
@@ -178,8 +183,13 @@ public final class ClipboardWatchManager {
      */
     private void scheduleActionRead(Context context) {
         long now = SystemClock.uptimeMillis();
-        if (now - lastPollAt < SIGNAL_THROTTLE_MS) return;
+        if (now - lastPollAt < SIGNAL_THROTTLE_MS) {
+            AppLog.add("Clip", "信号捕获", "节流中（350ms 内重复信号，跳过）");
+            return;
+        }
         lastPollAt = now;
+        // 每个新触发序列重置补读标志（上一次序列的标志不能影响这一次）
+        lastReadFoundNew = false;
         if (handler == null) handler = new Handler(Looper.getMainLooper());
         handler.postDelayed(() -> readOnce(context, true), 50);
     }
@@ -198,7 +208,6 @@ public final class ClipboardWatchManager {
             return;
         }
         if (focusView != null) return;
-        lastReadFoundNew = false;
         try {
             WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
             View view = new View(context);
@@ -217,9 +226,11 @@ public final class ClipboardWatchManager {
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
             focusView = view;
             wm.addView(view, params);
+            AppLog.add("Clip", "焦点读取", "透明窗口已弹出，200ms 后读取");
             if (handler == null) handler = new Handler(Looper.getMainLooper());
             handler.postDelayed(() -> {
                 String content = readDirect(context);
+                AppLog.add("Clip", "焦点读取", "首读" + (content == null ? "为空" : "长度=" + content.length()));
                 if (content == null) {
                     // 焦点可能尚未授予本窗口，稍等重试一次再放弃
                     handler.postDelayed(() -> finishRead(context, wm, view, allowSecondRead), FOCUS_READ_RETRY_MS);
@@ -239,6 +250,7 @@ public final class ClipboardWatchManager {
         // 补读（读空后的重试）
         if (focusView == view) {
             String content = readDirect(context);
+            AppLog.add("Clip", "焦点读取", "补读" + (content == null ? "仍为空" : "长度=" + content.length()));
             if (content != null) {
                 deliver(content);
                 lastReadFoundNew = true;
