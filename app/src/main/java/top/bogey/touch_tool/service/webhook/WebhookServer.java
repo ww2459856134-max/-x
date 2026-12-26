@@ -6,6 +6,9 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
@@ -54,6 +57,9 @@ public final class WebhookServer {
             acceptThread.setDaemon(true);
             acceptThread.start();
             AppLog.d("Webhook", "HTTP 服务已启动，端口 " + PORT);
+            for (String addr : getTriggerAddresses()) {
+                AppLog.d("Webhook", "触发地址示例: " + addr);
+            }
         } catch (Exception e) {
             Log.e("TAG", "WebhookServer start failed", e);
             AppLog.d("Webhook", "HTTP 服务启动失败（端口可能被占用）: " + e.getMessage());
@@ -71,6 +77,38 @@ public final class WebhookServer {
         if (pool != null) pool.shutdownNow();
         pool = null;
         acceptThread = null;
+    }
+
+    /**
+     * 枚举网卡可用地址，生成触发地址示例：
+     * 局域网 IPv4（192.168/10./172.16-31）与公网 IPv6（含方括号格式）。
+     * IPv6 支持外网（流量/异网）直连，前提是路由器防火墙放行入站端口。
+     */
+    public static java.util.List<String> getTriggerAddresses() {
+        java.util.List<String> result = new java.util.ArrayList<>();
+        try {
+            java.util.Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            while (nis.hasMoreElements()) {
+                NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                java.util.Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet6Address) {
+                        if (addr.isLinkLocalAddress() || addr.isLoopbackAddress() || addr.isSiteLocalAddress()) continue;
+                        String host = addr.getHostAddress();
+                        int idx = host.indexOf('%');
+                        if (idx > 0) host = host.substring(0, idx);
+                        result.add("外网(IPv6): http://[" + host + "]:" + PORT + "/路径");
+                    } else if (addr.isSiteLocalAddress()) {
+                        result.add("局域网: http://" + addr.getHostAddress() + ":" + PORT + "/路径");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.e("TAG", "WebhookServer address enum error", e);
+        }
+        return result;
     }
 
     private static void acceptLoop() {
