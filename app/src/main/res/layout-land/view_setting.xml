@@ -291,8 +291,7 @@
                         android:id="@+id/permissionGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone">
+                        android:orientation="vertical">
 
                     <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSelect
                         android:id="@+id/superUserSelect"

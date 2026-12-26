@@ -176,8 +176,17 @@ public class SettingView extends Fragment {
         binding.hideBackSwitch.setChecked(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get());
 
         // 权限设置：一级入口，点击展开/收起整组权限行
-        binding.permissionGroup.setVisibility(View.GONE);
         SettingRevealAnimator permissionReveal = new SettingRevealAnimator(binding.permissionGroup);
+        // 与参考版折叠行同款时序：容器先保持可见完成首次测量绘制，再在首帧前折叠；
+        // 若构造期就 GONE，内部 Select 按钮组从未参与布局，展开后只会画出背景画不出文字
+        binding.getRoot().getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                binding.getRoot().getViewTreeObserver().removeOnPreDrawListener(this);
+                permissionReveal.apply(false, false);
+                return true;
+            }
+        });
         binding.permissionGroupEntry.setOnClickListener(v -> {
             boolean expand = binding.permissionGroup.getVisibility() != View.VISIBLE;
             permissionReveal.apply(expand, true);
