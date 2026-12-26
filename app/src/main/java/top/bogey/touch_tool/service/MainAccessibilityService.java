@@ -1114,28 +1114,46 @@ public class MainAccessibilityService extends AccessibilityService {
      */
     private boolean clipboardPolling = false;
 
+    /** 当前生效的监听模式：-1 未启动，0 标准，1 Shizuku 反射（用于检测模式切换重注册） */
+    private int clipListenMode = -1;
+
     private final ClipboardManager.OnPrimaryClipChangedListener clipChangedListener =
             () -> ClipboardWatchManager.getInstance().onSystemClipChanged(this);
 
     public void updateClipboardWatcher() {
         boolean need = hasEnabledActions(ClipboardStartAction.class);
+        int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_LISTEN_MODE.get();
+        boolean modeChanged = clipboardPolling && clipListenMode != mode;
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard == null) return;
-        if (need && !clipboardPolling) {
-            clipboardPolling = true;
-            AppLog.add("Clip", "监听开启", "剪贴板回调 + 无障碍信号（v3）"
-                    + (top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_LISTEN_MODE.get() == 1 ? " + Shizuku 反射监听" : ""));
-            try {
-                clipboard.addPrimaryClipChangedListener(clipChangedListener);
-            } catch (Throwable t) {
-                Log.e("TAG", "addPrimaryClipChangedListener: " + t.getMessage());
+        if (need && (!clipboardPolling || modeChanged)) {
+            if (clipboardPolling) { // 模式切换：先解除旧注册
+                try {
+                    clipboard.removePrimaryClipChangedListener(clipChangedListener);
+                } catch (Throwable t) {
+                    Log.e("TAG", "removePrimaryClipChangedListener: " + t.getMessage());
+                }
+                top.bogey.touch_tool.service.clipboard.ClipListenerShizuku.getInstance().unbind();
             }
-            // 反射监听模式：额外绑定 Shizuku 服务进程注册系统监听器（标准监听保留兜底）
-            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_LISTEN_MODE.get() == 1) {
+            clipboardPolling = true;
+            clipListenMode = mode;
+            boolean shizuku = mode == 1;
+            AppLog.add("Clip", "监听开启", shizuku
+                    ? "Shizuku 反射监听 + 无障碍信号（标准回调已停用）"
+                    : "剪贴板回调 + 无障碍信号（v3）");
+            if (shizuku) {
+                // 反射监听模式：只走 Shizuku 服务进程注册的系统监听器，不注册标准回调
                 top.bogey.touch_tool.service.clipboard.ClipListenerShizuku.getInstance().ensureBound(this);
+            } else {
+                try {
+                    clipboard.addPrimaryClipChangedListener(clipChangedListener);
+                } catch (Throwable t) {
+                    Log.e("TAG", "addPrimaryClipChangedListener: " + t.getMessage());
+                }
             }
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
+            clipListenMode = -1;
             AppLog.add("Clip", "监听停止", "没有启用的剪贴板触发任务");
             try {
                 clipboard.removePrimaryClipChangedListener(clipChangedListener);
