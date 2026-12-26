@@ -171,6 +171,23 @@ public class PinWidgetString extends PinWidget<PinString> {
         binding.editText.setCustomSelectionActionModeCallback(callback);
         binding.editText.setCustomInsertionActionModeCallback(callback);
 
+        // 云端触发卡专属兜底：链接针脚无论值被旧数据污染成什么类型/内容，
+        // 一律强制显示实时生成的 bemfa 触发链接（不读 pin 值）
+        if (card != null
+                && card.getAction() instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud
+                && pinView.getPin().getTitleId() == R.string.cloud_start_action_link) {
+            android.util.Log.d("Card", "云端触发链接兜底渲染: valueClass=" + pinBase.getClass().getName() + " subType=" + pinBase.getSubType());
+            String link = cloud.buildTriggerLink();
+            binding.editText.setText(link);
+            binding.pickButton.setIconResource(R.drawable.icon_content_copy);
+            binding.pickButton.setOnClickListener(v -> {
+                String l = cloud.buildTriggerLink();
+                binding.editText.setText(l);
+                AppUtil.copyToClipboard(getContext(), l);
+            });
+            return;
+        }
+
         switch (pinBase.getSubType()) {
             case URL -> {
                 String url;
