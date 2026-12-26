@@ -171,9 +171,27 @@ public final class ClipboardWatchManager {
         }
     }
 
-    /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
-    public void onSystemClipChanged(Context context) {
+    /**
+     * Shizuku 反射监听回调（shell uid 注册的系统监听器跨进程回调到这里）：
+     * 系统级精确信号，不受冷却限制；读取链与系统回调完全一致。
+     */
+    public void onShizukuClipChanged(Context context) {
         ensureBaseline(context);
+        if (!screenOn(context)) return;
+        if (lastReadFoundNew) return;
+        lastSignalPkg = foregroundPkg(context);
+        String content = readDirect(context);
+        if (content != null && !content.equals(lastContent)) {
+            deliver(context, content);
+            lastReadFoundNew = true;
+            return;
+        }
+        debugLog("信号捕获", "Shizuku 反射监听回调");
+        scheduleActionRead(context);
+    }
+
+    /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
+    public void onSystemClipChanged(Context context) {        ensureBaseline(context);
         if (!screenOn(context)) return;
         if (lastReadFoundNew) return;
         // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）

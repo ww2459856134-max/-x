@@ -33,6 +33,9 @@
         <action
             android:id="@+id/action_setting_to_settingPlayView"
             app:destination="@id/setting_play_view" />
+        <action
+            android:id="@+id/action_setting_to_settingClipboardView"
+            app:destination="@id/setting_clipboard_view" />
     </fragment>
 
     <fragment
@@ -49,6 +52,11 @@
         android:name="top.bogey.touch_tool.ui.setting.SettingPlayView"
         android:label="view_setting_play_view"
         tools:layout="@layout/view_setting_play_view" />
+    <fragment
+        android:id="@+id/setting_clipboard_view"
+        android:name="top.bogey.touch_tool.ui.setting.SettingClipboardView"
+        android:label="view_setting_clipboard_view"
+        tools:layout="@layout/view_setting_clipboard_view" />
     <fragment
         android:id="@+id/modelManagerView"
         android:name="top.bogey.touch_tool.ui.tool.model_manager.ModelManagerView"

@@ -3,6 +3,7 @@ package top.bogey.touch_tool.service.super_user.shizuku;
 
 import top.bogey.touch_tool.service.super_user.CmdResult;
 import android.view.Surface;
+import top.bogey.touch_tool.service.super_user.shizuku.IClipCallback;
 
 interface IShizukuService {
     void destory() = 16777114;
@@ -39,4 +40,7 @@ interface IShizukuService {
     String getDumpDiag() = 27;
     // shell uid 读剪贴板：绕开 MIUI「智能允许」对三方应用后台读取剪贴板的拦截（剪贴板触发器用）
     String getClipboardText() = 28;
+    // 剪贴板反射监听：shell uid 进程内注册系统剪贴板监听器，变动经 IClipCallback 回调 App
+    void registerClipListener(in IClipCallback callback) = 29;
+    void unregisterClipListener() = 30;
 }
