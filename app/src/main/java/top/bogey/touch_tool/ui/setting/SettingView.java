@@ -963,6 +963,7 @@ public class SettingView extends Fragment {
                 .setTitle(R.string.app_setting_log_title)
                 .setView(dialogBinding.getRoot())
                 .setNeutralButton(R.string.clear, (dialog1, which) -> AppLog.clear())
+                .setNegativeButton(R.string.app_setting_log_copy, (dialog1, which) -> copyLogs())
                 .setPositiveButton(R.string.close, null)
                 .create();
         // 宽高按屏幕比例定尺，保证列表撑满、按钮贴底
@@ -976,6 +977,26 @@ public class SettingView extends Fragment {
         }
         dialog.setOnShowListener(d -> fillLogDialogHeight(dialog));
         dialog.show();
+    }
+
+    // 复制全部日志到剪贴板（不受当前筛选影响），按列表展示格式拼纯文本
+    private void copyLogs() {
+        StringBuilder sb = new StringBuilder();
+        for (AppLog.Entry entry : AppLog.getLogs()) {
+            sb.append(entry.time()).append(' ').append(entry.category())
+                    .append(' ').append(entry.tag()).append('\n')
+                    .append(entry.message()).append('\n').append('\n');
+        }
+        try {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                    requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("logs", sb.toString()));
+                android.widget.Toast.makeText(requireContext(), R.string.app_setting_log_copied, android.widget.Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            AppLog.e(e);
+        }
     }
 
     // 日志只有几条时按钮会跟着内容上移，把自定义视图补到标题与按钮之外的剩余高度，按钮始终贴底

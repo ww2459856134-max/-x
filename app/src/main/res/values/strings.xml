@@ -10,6 +10,8 @@
     <string name="enter">确定</string>
     <string name="cancel">取消</string>
     <string name="clear">清除</string>
+    <string name="app_setting_log_copy">复制日志</string>
+    <string name="app_setting_log_copied">已复制全部日志</string>
     <string name="save">保存</string>
     <string name="close">关闭</string>
     <string name="copy">复制</string>

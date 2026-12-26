@@ -31,6 +31,8 @@ public class ShizukuSuperUser implements ISuperUser {
 
     /** 绑定状态诊断（_64e）：绑定/断连/死亡事件的轨迹，排障时直接可见。 */
     public String lastBindDiag = "（尚无绑定事件）";
+    /** 直读诊断日志节流（3 秒一条，防弱信号密集调用刷屏） */
+    private long lastReadDiagAt = 0;
 
     /** 连接成功的时间戳（elapsedRealtime），计算存活时长用。 */
     private volatile long connectMs = 0L;
@@ -416,12 +418,27 @@ public class ShizukuSuperUser implements ISuperUser {
         IShizukuService svc = shizukuService;
         if (svc == null) {
             bindShizukuService();
+            // 诊断：绑定状态进 Shizuku 日志（3 秒节流防刷屏），便于定位直读不可用的原因
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastReadDiagAt > 3000L) {
+                lastReadDiagAt = now;
+                AppLog.add("Shizuku", "直读", "失败：服务未绑定，绑定状态=" + lastBindDiag);
+            }
             return null;
         }
         try {
-            return svc.getClipboardText();
+            String text = svc.getClipboardText();
+            if (text == null) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastReadDiagAt > 3000L) {
+                    lastReadDiagAt = now;
+                    AppLog.add("Shizuku", "直读", "返回 null：服务端读取被拒或剪贴板为空（详见 Shizuku 日志「剪贴板读取」条目）");
+                }
+            }
+            return text;
         } catch (Throwable t) {
             shizukuService = null;
+            AppLog.add("Shizuku", "直读", "异常（binder 断开）: " + t);
             return null;
         }
     }
