@@ -285,33 +285,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <FrameLayout
-        android:id="@+id/cachedPinBar"
-        android:layout_width="wrap_content"
-        android:layout_height="50dp"
-        android:layout_gravity="bottom|center"
-        android:layout_marginBottom="30dp"
-        android:clipChildren="false"
-        android:visibility="gone">
-
-        <com.google.android.material.card.MaterialCardView
-            style="?attr/materialCardViewFilledStyle"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:cardBackgroundColor="?attr/colorSurface"
-            app:cardElevation="5dp" />
-
-        <LinearLayout
-            android:id="@+id/cachedPinBox"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:elevation="5dp"
-            android:gravity="bottom"
-            android:orientation="horizontal" />
-
-    </FrameLayout>
-
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/baseToolBar"
         style="?attr/materialCardViewFilledStyle"
@@ -391,6 +364,38 @@
         </com.google.android.material.button.MaterialButtonGroup>
 
     </com.google.android.material.card.MaterialCardView>
+
+    <!-- 暂存条：必须完整容纳 102dp 高的 PinCachedView（图标+间隔+标题）。
+         之前只有 50dp 高，条目从底部向上溢出绘制，溢出部分（针脚图标）是
+         触摸死区——按住图标拖动事件落不到条目上，导致暂存针脚拖不出去。
+         放在 baseToolBar 之后以获得更高 z 序，图标区触摸不被工具栏按钮截走。 -->
+    <FrameLayout
+        android:id="@+id/cachedPinBar"
+        android:layout_width="wrap_content"
+        android:layout_height="110dp"
+        android:layout_gravity="bottom|center"
+        android:layout_marginBottom="30dp"
+        android:clipChildren="false"
+        android:visibility="gone">
+
+        <com.google.android.material.card.MaterialCardView
+            style="?attr/materialCardViewFilledStyle"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_gravity="bottom"
+            app:cardBackgroundColor="?attr/colorSurface"
+            app:cardElevation="5dp" />
+
+        <LinearLayout
+            android:id="@+id/cachedPinBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:elevation="5dp"
+            android:gravity="bottom"
+            android:orientation="horizontal" />
+
+    </FrameLayout>
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/floatingToolBar"
