@@ -176,8 +176,11 @@ public final class ClipboardWatchManager {
         ensureBaseline(context);
         if (!screenOn(context)) return;
         if (lastReadFoundNew) return;
-        // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）
-        lastSignalPkg = foregroundPkg(context);
+        // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）；
+        // 注意：取不到时保留无障碍事件里已记录的来源，不能覆盖成 null——
+        // 否则「填了来源名单」的任务会因来源未知而静默不触发
+        String fgPkg = foregroundPkg(context);
+        if (fgPkg != null) lastSignalPkg = fgPkg;
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
         String content = readDirect(context);

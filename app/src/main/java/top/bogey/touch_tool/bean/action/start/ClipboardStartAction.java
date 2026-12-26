@@ -59,11 +59,14 @@ public class ClipboardStartAction extends StartAction {
         String content = info.content();
         if (content == null) return false;
 
-        // 来源应用过滤：填写了包名但本次来源未知 → 不触发
+        // 来源应用过滤：填写了包名但本次来源未知 → 不触发（输出日志便于诊断）
         String appFilter = getAppFilter();
         if (appFilter != null && !appFilter.isEmpty()) {
             String source = info.sourcePkg();
-            if (source == null || source.isEmpty()) return false;
+            if (source == null || source.isEmpty()) {
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "来源过滤", "本次复制来源未知，任务跳过（名单=" + appFilter + "）");
+                return false;
+            }
             boolean matched = false;
             for (String pkg : appFilter.split("[,，]")) {
                 if (pkg.trim().equals(source)) {
@@ -71,7 +74,10 @@ public class ClipboardStartAction extends StartAction {
                     break;
                 }
             }
-            if (!matched) return false;
+            if (!matched) {
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "来源过滤", "来源 " + source + " 不在名单（" + appFilter + "），任务跳过");
+                return false;
+            }
         }
 
         // 内容匹配：普通包含匹配，或正则 find
