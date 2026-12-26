@@ -79,6 +79,8 @@ public final class ClipboardWatchManager {
     private volatile String lastContent = null;
     /** 最近一次成功交付的时钟（uptimeMillis），用于重复内容再触发的间隔判定 */
     private volatile long lastDeliverAt = 0;
+    /** 弹窗静默期：焦点窗口刚收场后的短暂休息，抑制连续弱信号导致的高频弹窗闪烁 */
+    private volatile long popupRestUntil = 0;
     private boolean baselineLoaded = false;
 
     private long lastPollAt = 0;
@@ -119,6 +121,8 @@ public final class ClipboardWatchManager {
     private static final long NO_CHANGE_COOLDOWN_MS = 5000;
     /** 重复内容再触发的最小间隔：超过视为用户再次复制，小于视为同一次复制的重复读取 */
     private static final long REPEAT_TRIGGER_INTERVAL_MS = 3000;
+    /** 弹窗静默期：焦点窗口收场后短暂休息，弱信号不立即再弹（抑制闪烁） */
+    private static final long POPUP_REST_MS = 250;
     private static final String PREFS_NAME = "clip_watch_prefs";
     private static final String PREF_KEY_LAST_CONTENT = "lastContent";
 
@@ -258,6 +262,8 @@ public final class ClipboardWatchManager {
         }
         // 输入法可见时抢焦点会打断键盘，弱信号直接放弃
         if (imeVisible(context) || systemDialogRecently()) return;
+        // 无变化冷却期内 / 弹窗静默期内：窗口切换不再弹窗（防止高频抢焦点导致界面闪烁）
+        if (SystemClock.uptimeMillis() < cooldownUntil || popupResting()) return;
         debugLog("信号捕获", "窗口切换（弱信号）");
         scheduleActionRead(context);
     }
@@ -267,6 +273,7 @@ public final class ClipboardWatchManager {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
         if (SystemClock.uptimeMillis() < cooldownUntil) return; // 无变化冷却期内跳过点击信号
+        if (popupResting()) return; // 弹窗静默期内跳过，防止连续抢焦点闪烁
         AccessibilityNodeInfo source = event.getSource();
         if (source != null && source.isEditable()) return; // 点输入框是要弹键盘，不触发
         if (imeVisible(context) || systemDialogRecently()) {
@@ -375,6 +382,7 @@ public final class ClipboardWatchManager {
                     } catch (Throwable ignored) {
                     }
                     if (focusView == view) focusView = null;
+                    popupRestUntil = SystemClock.uptimeMillis() + POPUP_REST_MS;
                 }
             }, FOCUS_WINDOW_TIMEOUT_MS);
             handler.postDelayed(() -> {
@@ -408,6 +416,7 @@ public final class ClipboardWatchManager {
             } catch (Throwable ignored) {
             }
             focusView = null;
+            popupRestUntil = SystemClock.uptimeMillis() + POPUP_REST_MS;
         }
         if (allowSecondRead && !lastReadFoundNew) {
             // 双次读取：500ms 后再读一轮（等 QQ/系统异步写入落盘）
@@ -466,6 +475,11 @@ public final class ClipboardWatchManager {
                 + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
         return true;
+    }
+
+    /** 是否处于弹窗静默期（系统/反射回调不受此限制，弱信号受） */
+    private boolean popupResting() {
+        return SystemClock.uptimeMillis() < popupRestUntil;
     }
 
     /** 是否允许重复内容立即交付：开启了重复触发且距上次交付已超间隔 */
