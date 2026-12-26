@@ -15,6 +15,11 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.view.ContextThemeWrapper;
+import android.graphics.PixelFormat;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
@@ -126,6 +131,18 @@ public class MainAccessibilityService extends AccessibilityService {
         int eventType = event.getEventType();
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             checkClipboard();
+        }
+
+        // 复制动作捕获：点击「复制」菜单项的瞬间弹 1px 透明可获焦悬浮窗抢焦点，
+        // 让本应用短暂成为焦点应用后读取剪贴板（Tasker 同款方案，详见 tryFocusClipboardRead）
+        if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && hasEnabledActions(ClipboardStartAction.class)) {
+            StringBuilder clickedText = new StringBuilder();
+            for (CharSequence c : event.getText()) clickedText.append(c).append(' ');
+            String clicked = clickedText.toString();
+            if (clicked.contains("复制") || clicked.toLowerCase().contains("copy")) {
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制点击：" + clicked.trim());
+                tryFocusClipboardRead();
+            }
         }
 
         if (event.getClassName() == null) return;
@@ -1351,6 +1368,90 @@ public class MainAccessibilityService extends AccessibilityService {
             clipShizukuService = null;
             top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 诊断", "执行异常: " + t);
             Log.e("TAG", "runClipboardDiagnostics: " + t.getMessage());
+        }
+    }
+
+    // 焦点读取（Tasker 同款方案）--------------------------------------------------------------
+
+    /**
+     * Android 10+ 后台读剪贴板被系统「焦点检查」硬拦：只有前台焦点应用/默认输入法可读，
+     * 权限层（appops=allow 已实测）与 shell uid（HyperOS 实测读取失败）都绕不开。
+     * 解法：检测到复制动作瞬间弹一个 1px 透明、可获焦、不可触摸的悬浮窗（已有悬浮窗权限），
+     * 系统焦点切到本应用后进程即被视为「焦点应用」，普通通道立即可读；读到内容立刻移除窗口，
+     * 全程毫秒级且不可见。读取带 40ms 轮询（焦点切换有延迟）与 2 秒去抖。
+     */
+    private static final long FOCUS_CLIP_READ_DEBOUNCE = 2000;
+    private long lastFocusClipRead = 0;
+    private View focusClipView = null;
+
+    private void tryFocusClipboardRead() {
+        long now = System.currentTimeMillis();
+        if (now - lastFocusClipRead < FOCUS_CLIP_READ_DEBOUNCE) return;
+        lastFocusClipRead = now;
+        if (!Settings.canDrawOverlays(this)) {
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "缺少悬浮窗权限，无法抢焦点读取");
+            return;
+        }
+        if (focusClipView != null) return;
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            View view = new View(this);
+            WindowManager.LayoutParams params = new WindowManager.LayoutParams();
+            params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+            params.format = PixelFormat.TRANSLUCENT;
+            params.width = 1;
+            params.height = 1;
+            params.gravity = Gravity.TOP | Gravity.START;
+            // 可获焦（不设 FLAG_NOT_FOCUSABLE）+ 不可触摸不挡操作 + 1px 布局无边界
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+            focusClipView = view;
+            wm.addView(view, params);
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "透明窗口已弹出，等待焦点切换");
+            readClipboardWithFocus(wm, view, 0);
+        } catch (Throwable t) {
+            focusClipView = null;
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "窗口弹出失败: " + t);
+        }
+    }
+
+    private void readClipboardWithFocus(WindowManager wm, View view, int attempt) {
+        clipboardHandler.post(() -> {
+            if (focusClipView != view) return;
+            String content = readClipboardDirect();
+            boolean got = content != null && !content.isEmpty() && !content.equals(lastClipboardContent);
+            if (got) {
+                removeFocusClipView(wm, view);
+                lastClipboardContent = content;
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "第" + (attempt + 1) + "次读到新内容 长度=" + content.length());
+                taskInfoSummary.setClipboardInfo(content);
+            } else if (attempt < 15) {
+                clipboardHandler.postDelayed(() -> readClipboardWithFocus(wm, view, attempt + 1), 40);
+            } else {
+                removeFocusClipView(wm, view);
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "未读到新内容（焦点未切换或剪贴板未变化）");
+            }
+        });
+    }
+
+    private void removeFocusClipView(WindowManager wm, View view) {
+        try {
+            wm.removeView(view);
+        } catch (Throwable ignored) {
+        }
+        if (focusClipView == view) focusClipView = null;
+    }
+
+    /** 普通通道读剪贴板原文（不更新去重状态），焦点读取专用 */
+    private String readClipboardDirect() {
+        try {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() <= 0) return null;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            return (text == null || text.length() == 0) ? null : text.toString();
+        } catch (Exception e) {
+            return null;
         }
     }
 
