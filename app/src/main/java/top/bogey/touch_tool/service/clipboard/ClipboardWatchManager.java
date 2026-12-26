@@ -191,7 +191,8 @@ public final class ClipboardWatchManager {
         if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
-        String content = readDirect(context);
+        String content = readViaShizuku();
+        if (content == null) content = readDirect(context);
         if (content != null && (!content.equals(lastContent) || repeatDue())) {
             if (deliver(context, content)) {
                 lastReadFoundNew = true;
@@ -212,7 +213,8 @@ public final class ClipboardWatchManager {
         if (lastReadFoundNew) return;
         String fgPkg = foregroundPkg(context);
         if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
-        String content = readDirect(context);
+        String content = readViaShizuku();
+        if (content == null) content = readDirect(context);
         if (content != null && (!content.equals(lastContent) || repeatDue())) {
             if (deliver(context, content)) {
                 lastReadFoundNew = true;
@@ -325,6 +327,12 @@ public final class ClipboardWatchManager {
         // 每个新触发序列重置补读标志（上一次序列的标志不能影响这一次）
         lastReadFoundNew = false;
         if (handler == null) handler = new Handler(Looper.getMainLooper());
+        // Shizuku 反射模式：shell uid 直读剪贴板，全程不弹焦点窗口（根治界面闪烁）
+        if (readViaShizuku() != null) {
+            debugLog("信号捕获", "Shizuku 直读路径（不弹窗）");
+            handler.postDelayed(() -> shellRead(context, 0), 50);
+            return;
+        }
         handler.postDelayed(() -> readOnce(context, true), 50);
     }
 
@@ -480,6 +488,38 @@ public final class ClipboardWatchManager {
     /** 是否处于弹窗静默期（系统/反射回调不受此限制，弱信号受） */
     private boolean popupResting() {
         return SystemClock.uptimeMillis() < popupRestUntil;
+    }
+
+    /** Shizuku（shell uid）直读剪贴板：不抢焦点不弹窗；模式未开/未连接返回 null */
+    private String readViaShizuku() {
+        if (SettingSaver.CLIP_LISTEN_MODE.get() != 1) return null;
+        try {
+            return top.bogey.touch_tool.service.super_user.SuperUser.getInstance().getClipboardTextDirect();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * Shizuku 直读链：50ms 首读 + 250ms/400ms 两档补读（复制信号常早于剪贴板写入）；
+     * 全部读不到（Shizuku 掉线等）回退焦点窗口路径一次
+     */
+    private void shellRead(Context context, int attempt) {
+        if (lastReadFoundNew) return;
+        String content = readViaShizuku();
+        debugLog("焦点读取", "Shizuku 直读" + (content == null ? "不可用" : "长度=" + content.length()));
+        if (content != null) {
+            boolean delivered = deliver(context, content);
+            lastReadFoundNew = delivered;
+            if (delivered) return;
+        }
+        if (attempt < 2 && !lastReadFoundNew) {
+            if (handler == null) handler = new Handler(Looper.getMainLooper());
+            handler.postDelayed(() -> shellRead(context, attempt + 1), attempt == 0 ? 250 : 400);
+        } else if (content == null && attempt >= 2) {
+            // Shizuku 直读不可用：回退焦点窗口一次
+            readOnce(context, true);
+        }
     }
 
     /** 是否允许重复内容立即交付：开启了重复触发且距上次交付已超间隔 */

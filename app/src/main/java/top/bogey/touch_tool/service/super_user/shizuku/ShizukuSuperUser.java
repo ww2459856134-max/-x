@@ -394,6 +394,12 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     /** Shizuku（shell uid）读剪贴板：绕开 MIUI「智能允许」对三方应用后台读取的拦截。null=未连接/失败 */
+    @Override
+    public String getClipboardTextDirect() {
+        return getClipboardText();
+    }
+
+    /** Shizuku（shell uid）读剪贴板：绕开 MIUI「智能允许」对三方应用后台读取的拦截。null=未连接/失败 */
     public String getClipboardText() {
         IShizukuService svc = shizukuService;
         if (svc == null) {
