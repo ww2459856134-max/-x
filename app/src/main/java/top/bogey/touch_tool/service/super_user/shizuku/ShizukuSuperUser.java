@@ -392,6 +392,21 @@ public class ShizukuSuperUser implements ISuperUser {
         return null;
     }
 
+    /** Shizuku（shell uid）读剪贴板：绕开 MIUI「智能允许」对三方应用后台读取的拦截。null=未连接/失败 */
+    public String getClipboardText() {
+        IShizukuService svc = shizukuService;
+        if (svc == null) {
+            bindShizukuService();
+            return null;
+        }
+        try {
+            return svc.getClipboardText();
+        } catch (Throwable t) {
+            shizukuService = null;
+            return null;
+        }
+    }
+
     /** 主屏镜像：DisplayManager.createVirtualDisplay（shell uid，无弹窗、无频控）。 */
     public String createMainMirror(int width, int height, android.view.Surface surface) {
         IShizukuService svc = shizukuService; if (svc == null) return "Shizuku 服务未连接";

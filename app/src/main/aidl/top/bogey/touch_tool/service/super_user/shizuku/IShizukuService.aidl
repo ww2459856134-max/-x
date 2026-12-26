@@ -37,4 +37,6 @@ interface IShizukuService {
     String dumpWindowHierarchy(int displayId) = 26;
     // 最近一次 dump 失败的原始诊断（shell 输出/异常串），成功时不重置
     String getDumpDiag() = 27;
+    // shell uid 读剪贴板：绕开 MIUI「智能允许」对三方应用后台读取剪贴板的拦截（剪贴板触发器用）
+    String getClipboardText() = 28;
 }

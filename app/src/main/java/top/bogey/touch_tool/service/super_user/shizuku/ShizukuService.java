@@ -113,6 +113,28 @@ public class ShizukuService extends IShizukuService.Stub {
         this.serviceContext = context;
     }
 
+    /**
+     * shell uid 读剪贴板：三方应用的「读取剪贴板」在 MIUI/澎湃OS 被「智能允许」机制
+     * 静默拦截（后台任意内容一律拒绝），shell uid 不在拦截范围内，可直读。
+     * 返回 null 表示无数据/非文本/异常，由调用方记诊断日志。
+     */
+    @Override
+    public String getClipboardText() {
+        try {
+            Context ctx = serviceContext != null ? serviceContext : top.bogey.touch_tool.MainApplication.getInstance();
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return null;
+            android.content.ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() <= 0) return null;
+            CharSequence text = clip.getItemAt(0).coerceToText(ctx);
+            return (text == null || text.length() == 0) ? null : text.toString();
+        } catch (Throwable t) {
+            bootLog("getClipboardText 异常: " + t);
+            return null;
+        }
+    }
+
     @Override
     public void destory() {
         if (commandShellSession != null) {

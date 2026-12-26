@@ -90,6 +90,7 @@ import top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager;
 import top.bogey.touch_tool.service.receiver.BootCompletedReceiver;
 import top.bogey.touch_tool.service.receiver.SystemEventReceiver;
 import top.bogey.touch_tool.service.super_user.SuperUser;
+import top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser;
 import top.bogey.touch_tool.ui.InstantActivity;
 import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.ui.PermissionActivity;
@@ -1146,16 +1147,19 @@ public class MainAccessibilityService extends AccessibilityService {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard == null || !clipboard.hasPrimaryClip()) {
                 if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
+                tryShizukuClipboard(clipboardPollCount % 10 == 0);
                 return;
             }
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() <= 0) {
                 if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "剪贴板无数据");
+                tryShizukuClipboard(clipboardPollCount % 10 == 0);
                 return;
             }
             CharSequence text = clip.getItemAt(0).coerceToText(this);
             if (text == null || text.length() == 0) {
                 if (clipboardPollCount % 10 == 0) top.bogey.touch_tool.utils.AppLog.add("Clip", "轮询心跳", "读到空内容（可能被系统拦截）");
+                tryShizukuClipboard(clipboardPollCount % 10 == 0);
                 return;
             }
             String content = text.toString();
@@ -1172,6 +1176,45 @@ public class MainAccessibilityService extends AccessibilityService {
     }
 
     private int clipboardPollCount = 0;
+
+    /** Shizuku 读剪贴板失败冷却：失败后 5 秒内不再重试，避免每秒轰炸 binder */
+    private long lastShizukuClipFail = 0;
+    private static final long SHIZUKU_CLIP_FAIL_COOLDOWN = 5000;
+
+    /**
+     * Shizuku（shell uid）兜底读剪贴板：MIUI/澎湃OS 的「智能允许」机制对三方应用
+     * 后台读取任意内容一律静默拒绝（实测心跳「剪贴板无数据」），shell uid 不在
+     * 拦截范围。普通通道读不到时走这里，读到新内容与普通通道同一处理。
+     */
+    private void tryShizukuClipboard(boolean heartbeat) {
+        long now = System.currentTimeMillis();
+        if (now - lastShizukuClipFail < SHIZUKU_CLIP_FAIL_COOLDOWN) return;
+        try {
+            if (!rikka.shizuku.Shizuku.pingBinder()) {
+                lastShizukuClipFail = now;
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 兜底", "Shizuku 未运行（副屏功能开启后可用）");
+                return;
+            }
+            // 用全局单例：用户配置了 Shizuku 超级权限时它就是 ShizukuSuperUser（副屏功能同款）
+            Object su = SuperUser.getInstance();
+            String content = su instanceof ShizukuSuperUser ? ((ShizukuSuperUser) su).getClipboardText() : null;
+            if (content == null || content.isEmpty()) {
+                lastShizukuClipFail = now;
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 兜底", "读取失败或无内容");
+                return;
+            }
+            if (content.equals(lastClipboardContent)) {
+                if (heartbeat) top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 心跳", "读到长度=" + content.length() + "（旧内容）");
+                return;
+            }
+            lastClipboardContent = content;
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 检测到新剪贴板内容", "长度=" + content.length());
+            taskInfoSummary.setClipboardInfo(content);
+        } catch (Throwable t) {
+            lastShizukuClipFail = now;
+            Log.e("TAG", "tryShizukuClipboard: " + t.getMessage());
+        }
+    }
 
     // 剪贴板触发器 ------------------------------------------------------------------------ end
 
