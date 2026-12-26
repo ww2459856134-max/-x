@@ -1077,7 +1077,13 @@ public final class CardLayoutEngine {
             PinSubType subType = pinString.getSubType();
             int i = subType == null ? -1 : WhenMappings.$EnumSwitchMapping$1[subType.ordinal()];
             if (i == 1) {
-                strTruncate = "tt://...";
+                // 云端触发卡的链接针脚：显示实时生成的 bemfa 触发链接（画布引擎渲染路径）
+                if (cardNode.action instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud
+                        && node.pin != null && node.pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_link) {
+                    strTruncate = truncate(cloud.buildTriggerLink(), 48);
+                } else {
+                    strTruncate = "tt://...";
+                }
             } else if (i == 2) {
                 strTruncate = "Shortcut";
             } else if (i == 3 || i == 4) {

@@ -176,7 +176,6 @@ public class PinWidgetString extends PinWidget<PinString> {
         if (card != null
                 && card.getAction() instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud
                 && pinView.getPin().getTitleId() == R.string.cloud_start_action_link) {
-            android.util.Log.d("Card", "云端触发链接兜底渲染: valueClass=" + pinBase.getClass().getName() + " subType=" + pinBase.getSubType());
             String link = cloud.buildTriggerLink();
             binding.editText.setText(link);
             binding.pickButton.setIconResource(R.drawable.icon_content_copy);

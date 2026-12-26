@@ -820,7 +820,13 @@ public final class PinActionDispatcher {
                 PinSubType subType = pinString.getSubType();
                 switch (subType == null ? -1 : WhenMappings.$EnumSwitchMapping$1[subType.ordinal()]) {
                     case 3:
-                        AppUtil.copyToClipboard(context, "tt://do_action?TASK_ID=" + currentTask.getId() + "&ACTION_ID=" + action.getId());
+                        // 云端触发卡的链接针脚：复制实时生成的 bemfa 触发链接
+                        if (action instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud
+                                && pin.getTitleId() == R.string.cloud_start_action_link) {
+                            AppUtil.copyToClipboard(context, cloud.buildTriggerLink());
+                        } else {
+                            AppUtil.copyToClipboard(context, "tt://do_action?TASK_ID=" + currentTask.getId() + "&ACTION_ID=" + action.getId());
+                        }
                         break;
                     case 4:
                         Intrinsics.checkNotNull(context);
