@@ -166,8 +166,8 @@ public class MainAccessibilityService extends AccessibilityService {
                 if (matched) {
                     top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "捕获复制点击" + (matchSource != null ? "（" + matchSource + "）" : "：" + clicked));
                     tryFocusClipboardRead();
-                } else if (!clicked.isEmpty() || event.getSource() != null) {
-                    // 诊断：无文本点击节流记录，便于定位自绘菜单的事件形态
+                } else {
+                    // 诊断：未匹配点击节流记录（含空文本点击），便于定位自绘菜单的事件形态
                     long now = System.currentTimeMillis();
                     if (now - lastEmptyClickLog > 10000) {
                         lastEmptyClickLog = now;
@@ -177,9 +177,28 @@ public class MainAccessibilityService extends AccessibilityService {
                 }
             } else if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 String cls = event.getClassName() != null ? event.getClassName().toString() : "";
+                long now = System.currentTimeMillis();
                 if (cls.contains("Menu") || cls.contains("Popup") || cls.contains("Overflow")) {
                     // 疑似弹出菜单：开 3 秒菜单窗口期
-                    menuCopyWindowUntil = System.currentTimeMillis() + 3000;
+                    menuCopyWindowUntil = now + 3000;
+                } else if (now - lastMenuScanLog > 1000) {
+                    // QQ 等自绘菜单类名不含 Menu/Popup：节流扫描当前窗口节点树，
+                    // 找到「复制」节点同样开 3 秒菜单窗口期
+                    lastMenuScanLog = now;
+                    if (scanWindowForCopyNode()) {
+                        menuCopyWindowUntil = now + 3000;
+                        top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "检测到含「复制」的窗口（" + cls + "），开启菜单窗口期");
+                    }
+                }
+            } else if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                // 内容变化也节流扫描（自绘菜单展开常只发 content 事件）
+                long now = System.currentTimeMillis();
+                if (now - lastMenuScanLog > 1000) {
+                    lastMenuScanLog = now;
+                    if (scanWindowForCopyNode()) {
+                        menuCopyWindowUntil = now + 3000;
+                        top.bogey.touch_tool.utils.AppLog.add("Clip", "焦点读取", "检测到含「复制」的内容变化，开启菜单窗口期");
+                    }
                 }
             }
         }
@@ -1425,6 +1444,36 @@ public class MainAccessibilityService extends AccessibilityService {
     // 自绘复制菜单窗口期：检测到 Menu/Popup 类窗口后 3 秒内，无文本点击也视为复制点击
     private volatile long menuCopyWindowUntil = 0;
     private long lastEmptyClickLog = 0;
+    private long lastMenuScanLog = 0;
+
+    /**
+     * 节流扫描当前活动窗口节点树（限深限节点数）找「复制」/「copy」文本，
+     * 用于识别 QQ 等类名不含 Menu/Popup 的自绘复制菜单。
+     */
+    private boolean scanWindowForCopyNode() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return false;
+            java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>();
+            queue.add(root);
+            int visited = 0;
+            while (!queue.isEmpty() && visited < 120) {
+                AccessibilityNodeInfo n = queue.poll();
+                visited++;
+                String t = nodeTextOf(n).trim();
+                // 菜单项文本就是「复制」二字，要求短文本避免聊天内容里恰好含「复制」误判
+                if ((t.length() <= 8 && t.contains("复制")) || (t.length() <= 8 && t.toLowerCase().contains("copy"))) return true;
+                if (n.getChildCount() > 0 && visited < 100) {
+                    for (int i = 0; i < n.getChildCount() && queue.size() < 100; i++) {
+                        AccessibilityNodeInfo c = n.getChild(i);
+                        if (c != null) queue.add(c);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
 
     private static String nodeTextOf(AccessibilityNodeInfo node) {
         if (node == null) return "";
