@@ -1263,6 +1263,9 @@ public class MainAccessibilityService extends AccessibilityService {
                     clipShizukuBinding = false;
                     clipShizukuService = top.bogey.touch_tool.service.super_user.shizuku.IShizukuService.Stub.asInterface(service);
                     top.bogey.touch_tool.utils.AppLog.add("Clip", "Shizuku 绑定", "剪贴板专用服务已连接");
+                    // 连上立刻强制诊断一轮：不依赖 30 秒轮询节流，升级后一分钟内必出结果
+                    lastClipAppOpsTry = 0;
+                    new Thread(() -> runClipboardDiagnostics(clipShizukuService), "clip-diag").start();
                 }
 
                 @Override
@@ -1304,16 +1307,26 @@ public class MainAccessibilityService extends AccessibilityService {
             bindClipShizuku();
             return;
         }
+        // runCommand 是同步阻塞读，logcat 抓取可能耗时数秒，必须放后台线程防卡主线程
+        final top.bogey.touch_tool.service.super_user.shizuku.IShizukuService svc = clipShizukuService;
+        new Thread(() -> runClipboardDiagnostics(svc), "clip-diag").start();
+    }
+
+    /**
+     * 剪贴板权限完整诊断（结果全部落 Clip 日志，无论成败）：
+     * 1) Shizuku shell 执行 appops set 放行本应用 READ_CLIPBOARD（包级+uid级）
+     * 2) 查询包级/uid级 AppOps 真实状态——用户手动改「允许」后这里应显示 allow
+     * 3) 抓取系统框架层剪贴板相关原生日志（logcat），直接看系统判定怎么说
+     */
+    private void runClipboardDiagnostics(top.bogey.touch_tool.service.super_user.shizuku.IShizukuService svc) {
+        if (svc == null) return;
         try {
             String pkg = getPackageName();
             int uid = android.os.Process.myUid();
-            // 放行命令：包级 + uid 级各执行一遍（不同 ROM 挂在不同层级）
-            top.bogey.touch_tool.service.super_user.CmdResult setPkg = clipShizukuService.runCommand("appops set " + pkg + " READ_CLIPBOARD allow");
-            top.bogey.touch_tool.service.super_user.CmdResult setUid = clipShizukuService.runCommand("cmd appops set --uid " + uid + " READ_CLIPBOARD allow");
-            // 查询真实状态：HyperOS「智能允许」是私有实现，用户手动改「允许」后这里
-            // 应看到 allow；若显示 ignore/default 或无输出，说明改的地方不对或另有拦截
-            top.bogey.touch_tool.service.super_user.CmdResult query = clipShizukuService.runCommand("appops get " + pkg + " READ_CLIPBOARD");
-            top.bogey.touch_tool.service.super_user.CmdResult queryUid = clipShizukuService.runCommand("cmd appops get --uid " + uid + " READ_CLIPBOARD");
+            top.bogey.touch_tool.service.super_user.CmdResult setPkg = svc.runCommand("appops set " + pkg + " READ_CLIPBOARD allow");
+            top.bogey.touch_tool.service.super_user.CmdResult setUid = svc.runCommand("cmd appops set --uid " + uid + " READ_CLIPBOARD allow");
+            top.bogey.touch_tool.service.super_user.CmdResult query = svc.runCommand("appops get " + pkg + " READ_CLIPBOARD");
+            top.bogey.touch_tool.service.super_user.CmdResult queryUid = svc.runCommand("cmd appops get --uid " + uid + " READ_CLIPBOARD");
             String out = query == null ? null : query.getOutput();
             String outUid = queryUid == null ? null : queryUid.getOutput();
             boolean ok = out != null && out.toLowerCase().contains("allow");
@@ -1326,16 +1339,18 @@ public class MainAccessibilityService extends AccessibilityService {
                                 + "｜uid级:" + (outUid == null || outUid.trim().isEmpty() ? "（无输出）" : outUid.trim())
                                 + "｜set退出码:" + (setPkg == null ? "-" : setPkg.getExitCode()) + "/" + (setUid == null ? "-" : setUid.getExitCode()));
             }
-            // 系统判定记录：剪贴板读取被拒/放行时框架层会留日志，直接看系统怎么说
-            top.bogey.touch_tool.service.super_user.CmdResult sysLog = clipShizukuService.runCommand(
+            top.bogey.touch_tool.service.super_user.CmdResult sysLog = svc.runCommand(
                     "logcat -d -t 800 | grep -iE 'clipboard|clip' | tail -20");
             String logOut = sysLog == null ? null : sysLog.getOutput();
             if (logOut != null && !logOut.trim().isEmpty()) {
                 top.bogey.touch_tool.utils.AppLog.add("Clip", "系统判定", logOut.trim().replace("\n", " ⏎ "));
+            } else {
+                top.bogey.touch_tool.utils.AppLog.add("Clip", "系统判定", "（系统日志中无剪贴板相关记录）");
             }
         } catch (Throwable t) {
             clipShizukuService = null;
-            Log.e("TAG", "ensureClipboardAppOps: " + t.getMessage());
+            top.bogey.touch_tool.utils.AppLog.add("Clip", "AppOps 诊断", "执行异常: " + t);
+            Log.e("TAG", "runClipboardDiagnostics: " + t.getMessage());
         }
     }
 
