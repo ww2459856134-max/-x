@@ -107,6 +107,8 @@ public class SettingSaver {
     public final static SettingSave<Boolean> TASK_RUNNING_TIPS = new SettingSave<>("TASK_RUNNING_TIPS", true);
     /// 是否记录任务详细日志
     public final static SettingSave<Boolean> TASK_DETAIL_LOG = new SettingSave<>("TASK_DETAIL_LOG", true);
+    /// 剪贴板监听调试日志（信号捕获/首读补读等明细；关键节点始终记录）
+    public final static SettingSave<Boolean> CLIP_DEBUG_LOG = new SettingSave<>("CLIP_DEBUG_LOG", true);
     public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
 
     /// 图像识别多尺度档扫描（1.0/0.9/1.1/0.8/1.25 缩放模板梯子）：

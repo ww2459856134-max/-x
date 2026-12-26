@@ -1,13 +1,14 @@
 package top.bogey.touch_tool.service.clipboard;
 
 import android.accessibilityservice.AccessibilityService;
-import android.view.accessibility.AccessibilityWindowInfo;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -19,12 +20,14 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.HashSet;
 import java.util.Set;
 
+import top.bogey.touch_tool.MainApplication;
+import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.service.TaskInfoSummary;
 import top.bogey.touch_tool.utils.AppLog;
 
 /**
  * 剪贴板监听 v3 —— 移植自开源项目 ClipDitto（duangdangding/android-copy，经用户
- * 在澎湃 OS 4 实测可用）的完整配方。
+ * 在澎湃 OS 4 实测可用）的完整配方，并做可靠性/功耗优化。
  *
  * 与 v2（失败版本）的根本区别：不精确识别「复制」按钮，而是宽松触发 + 内容去重兜底。
  * QQ 等自绘菜单的复制按钮不带文本/无源节点，精确匹配必然失败；宽松触发下
@@ -34,21 +37,31 @@ import top.bogey.touch_tool.utils.AppLog;
  *   ACTION（立即读取）：
  *     - 非输入框节点的点击（source 为 null 也触发——QQ 自绘菜单的场景）
  *     - 「已复制」Toast
- *     - 系统剪贴板变化回调 OnPrimaryClipChangedListener（能下发时最准）
+ *     - 系统剪贴板变化回调 OnPrimaryClipChangedListener（先无窗口直读，读到新值
+ *       直接交付零延迟；被拦再走焦点窗口）
  *   SELECTION（选区稳定后合并读取，防闪屏）：
  *     - TYPE_VIEW_TEXT_SELECTION_CHANGED 且选区非折叠（fromIndex != toIndex）
  *   WEAK_WINDOW（抑制后读取）：
  *     - 任何非本应用、非输入法、非系统弹窗的窗口切换/弹窗
  *
- * 抑制规则：输入法窗口可见、系统弹窗（systemui/安全中心/生物识别）显示中
- * 一律不抢焦点（会打断键盘动画和指纹认证）。
+ * 抑制规则：
+ *   - 输入法窗口可见、系统弹窗（systemui/安全中心/生物识别）显示中一律不抢焦点
+ *   - 锁屏（屏幕关闭）期间不处理任何信号，亮屏后事件驱动自然恢复
+ *   - 同应用内连续 3 次读到旧内容进入 5 秒冷却（点击信号跳过），刷列表/短视频
+ *     等高频点击场景减少无谓的焦点窗口开关；系统回调与 Toast 不受冷却限制，
+ *     剪贴板真变化时仍有兜底路径
  *
  * 读取配方（照抄 ClipDitto 的关键参数）：
  *   - 悬浮窗：1px、alpha=0、FLAG_NOT_TOUCH_MODAL|FLAG_NOT_TOUCHABLE、
  *     softInputMode=UNCHANGED|ADJUST_NOTHING（绝不收键盘，否则输入框从
  *     无障碍树里消失）
- *   - 添加后固定等 100ms 直接读（不查 hasWindowFocus）；读空 100ms/250ms 两档补读
+ *   - 添加后固定等 100ms 直接读（不查 hasWindowFocus）；读空 100ms/250ms
+ *     两档补读；另有 2 秒兜底移除，任何异常路径都不会残留焦点窗口
  *   - ACTION 信号双次读取：0ms 一次 + 500ms 补一次（复制事件先于剪贴板写入）
+ *
+ * 去重基线持久化：重启应用/无障碍服务后第一次读到剪贴板旧内容不会误触发任务。
+ * 诊断日志（信号捕获/首读补读等）受设置「剪贴板调试日志」开关控制，关键节点
+ * （新内容交付、错误、缺权限）始终记录。
  */
 public final class ClipboardWatchManager {
     private static final ClipboardWatchManager INSTANCE = new ClipboardWatchManager();
@@ -62,13 +75,18 @@ public final class ClipboardWatchManager {
 
     // ---------------------------------- 状态 ----------------------------------
 
-    /** 去重基线：监听/任务写剪贴板（markWrite）共用 */
+    /** 去重基线：监听/任务写剪贴板（markWrite）共用，并持久化到 SharedPreferences */
     private volatile String lastContent = null;
+    private boolean baselineLoaded = false;
 
     private long lastPollAt = 0;
     private long lastSelectionAt = 0;
     private long lastSysDialogAt = 0;
     private boolean lastReadFoundNew = false;
+
+    /** 无变化冷却：连续读到旧内容的次数与冷却截止时间 */
+    private int noChangeStreak = 0;
+    private long cooldownUntil = 0;
 
     private View focusView = null;
     private Handler handler = null;
@@ -76,6 +94,9 @@ public final class ClipboardWatchManager {
     /** 已启用输入法包名缓存（60 秒刷新），用于过滤键盘事件 */
     private Set<String> imePackages = new HashSet<>();
     private long imePackagesAt = 0;
+
+    private PowerManager powerManager = null;
+    private SharedPreferences prefs = null;
 
     // ---------------------------------- 常量 ----------------------------------
 
@@ -85,26 +106,88 @@ public final class ClipboardWatchManager {
     private static final long FOCUS_READ_RETRY2_MS = 250;
     private static final long ACTION_SECOND_READ_MS = 500;
     private static final long SELECTION_SETTLE_MS = 600;
-    private static final long SELECTION_RECENT_MS = 3000;
     private static final long SYS_DIALOG_RECENT_MS = 2500;
     private static final long IME_CACHE_MS = 60000;
+    private static final long FOCUS_WINDOW_TIMEOUT_MS = 2000;
+    private static final int NO_CHANGE_COOLDOWN_STREAK = 3;
+    private static final long NO_CHANGE_COOLDOWN_MS = 5000;
+    private static final String PREFS_NAME = "clip_watch_prefs";
+    private static final String PREF_KEY_LAST_CONTENT = "lastContent";
+
+    // ---------------------------------- 基础设施 ----------------------------------
+
+    private synchronized void ensureBaseline(Context context) {
+        if (baselineLoaded) return;
+        baselineLoaded = true;
+        try {
+            if (prefs == null) prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            lastContent = prefs.getString(PREF_KEY_LAST_CONTENT, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void saveBaseline(Context context, String content) {
+        lastContent = content;
+        try {
+            if (prefs == null) prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putString(PREF_KEY_LAST_CONTENT, content).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 诊断日志：受设置「剪贴板调试日志」开关控制 */
+    private void debugLog(String tag, String message) {
+        try {
+            if (SettingSaver.CLIP_DEBUG_LOG.get()) AppLog.add("Clip", tag, message);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private boolean screenOn(Context context) {
+        try {
+            if (powerManager == null) {
+                powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            }
+            return powerManager == null || powerManager.isInteractive();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
 
     // ---------------------------------- 外部入口 ----------------------------------
 
     /** 任务写剪贴板时登记，避免「写 → 触发」自触发（回调读回相同内容会被去重丢弃） */
     public void markWrite(String content) {
-        lastContent = content;
+        Context context = MainApplication.getInstance();
+        if (context != null) {
+            ensureBaseline(context);
+            saveBaseline(context, content);
+        } else {
+            lastContent = content;
+        }
     }
 
     /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
     public void onSystemClipChanged(Context context) {
-        AppLog.add("Clip", "信号捕获", "系统剪贴板变化回调");
+        ensureBaseline(context);
+        if (!screenOn(context)) return;
+        if (lastReadFoundNew) return;
+        // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
+        // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
+        String content = readDirect(context);
+        if (content != null && !content.equals(lastContent)) {
+            deliver(context, content);
+            lastReadFoundNew = true;
+            return;
+        }
+        debugLog("信号捕获", "系统剪贴板变化回调");
         scheduleActionRead(context);
     }
 
     /** 无障碍事件分发入口 */
     public void onEvent(Context context, AccessibilityEvent event) {
         if (event == null) return;
+        ensureBaseline(context);
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : null;
         switch (event.getEventType()) {
@@ -136,39 +219,43 @@ public final class ClipboardWatchManager {
         }
         // 输入法可见时抢焦点会打断键盘，弱信号直接放弃
         if (imeVisible(context) || systemDialogRecently()) return;
-        AppLog.add("Clip", "信号捕获", "窗口切换（弱信号）");
+        debugLog("信号捕获", "窗口切换（弱信号）");
         scheduleActionRead(context);
     }
 
     /** ACTION：非输入框节点的点击（source 为 null 也触发，覆盖 QQ 自绘菜单） */
     private void handleClick(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
+        if (!screenOn(context)) return;
+        if (SystemClock.uptimeMillis() < cooldownUntil) return; // 无变化冷却期内跳过点击信号
         AccessibilityNodeInfo source = event.getSource();
         if (source != null && source.isEditable()) return; // 点输入框是要弹键盘，不触发
         if (imeVisible(context) || systemDialogRecently()) {
-            AppLog.add("Clip", "信号捕获", "点击（输入法/弹窗中，延迟读取）");
+            debugLog("信号捕获", "点击（输入法/弹窗中，延迟读取）");
             scheduleSettledRead(context);
             return;
         }
-        AppLog.add("Clip", "信号捕获", "点击（非输入框）");
+        debugLog("信号捕获", "点击（非输入框）");
         scheduleActionRead(context);
     }
 
     /** SELECTION：选中文字（选区非折叠），延迟到选区稳定后读取 */
     private void handleSelection(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
+        if (!screenOn(context)) return;
         if (event.getFromIndex() == event.getToIndex()) return; // 光标移动不算
         lastSelectionAt = SystemClock.uptimeMillis();
-        AppLog.add("Clip", "信号捕获", "文本选中（延迟到选区稳定后读取）");
+        debugLog("信号捕获", "文本选中（延迟到选区稳定后读取）");
         scheduleSettledRead(context);
     }
 
-    /** ACTION：「已复制」Toast——最可靠的复制完成信号 */
+    /** ACTION：「已复制」Toast——最可靠的复制完成信号（不受冷却限制） */
     private void handleToast(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
+        if (!screenOn(context)) return;
         CharSequence cls = event.getClassName();
         if (cls == null || !cls.toString().toLowerCase().contains("toast")) return;
-        AppLog.add("Clip", "信号捕获", "复制 Toast「" + event.getText() + "」");
+        debugLog("信号捕获", "复制 Toast「" + event.getText() + "」");
         if (systemDialogRecently()) {
             scheduleSettledRead(context);
             return;
@@ -179,13 +266,13 @@ public final class ClipboardWatchManager {
     // ---------------------------------- 读取调度 ----------------------------------
 
     /**
-     * ACTION 路径：350ms 节流，立即读一次，900ms 后若没读到新内容再补一次
+     * ACTION 路径：150ms 节流，立即读一次，500ms 后若没读到新内容再补一次
      * （复制事件先于剪贴板写入，单次读会扑空）
      */
     private void scheduleActionRead(Context context) {
         long now = SystemClock.uptimeMillis();
         if (now - lastPollAt < SIGNAL_THROTTLE_MS) {
-            AppLog.add("Clip", "信号捕获", "节流中（150ms 内重复信号，跳过）");
+            debugLog("信号捕获", "节流中（150ms 内重复信号，跳过）");
             return;
         }
         lastPollAt = now;
@@ -201,7 +288,7 @@ public final class ClipboardWatchManager {
         handler.postDelayed(() -> scheduleActionRead(context), SELECTION_SETTLE_MS);
     }
 
-    /** 单次读取：弹 1px 聚焦悬浮窗 → 200ms 后直接读 → 读空 150ms 补一次 → 移除 */
+    /** 单次读取：弹 1px 聚焦悬浮窗 → 100ms 后直接读 → 两档补读 → 移除（2 秒兜底） */
     private void readOnce(Context context, boolean allowSecondRead) {
         if (lastReadFoundNew) return;
         if (!Settings.canDrawOverlays(context)) {
@@ -227,18 +314,26 @@ public final class ClipboardWatchManager {
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
             focusView = view;
             wm.addView(view, params);
-            AppLog.add("Clip", "焦点读取", "透明窗口已弹出，100ms 后读取");
-            if (handler == null) handler = new Handler(Looper.getMainLooper());
+            debugLog("焦点读取", "透明窗口已弹出，100ms 后读取");
+            // 2 秒兜底：无论补读链走到哪，超时强制清场，焦点窗口绝不残留
             handler.postDelayed(() -> {
+                if (focusView == view) {
+                    try {
+                        wm.removeView(view);
+                    } catch (Throwable ignored) {
+                    }
+                    if (focusView == view) focusView = null;
+                }
+            }, FOCUS_WINDOW_TIMEOUT_MS);
+            handler.postDelayed(() -> {
+                if (focusView != view) return; // 兜底已清场或后续序列接管
                 String content = readDirect(context);
-                AppLog.add("Clip", "焦点读取", "首读" + (content == null ? "为空" : "长度=" + content.length()));
+                debugLog("焦点读取", "首读" + (content == null ? "为空" : "长度=" + content.length()));
                 if (content == null) {
                     // 焦点可能尚未授予本窗口，两档补读后再放弃
                     handler.postDelayed(() -> finishRead(context, wm, view, allowSecondRead, 1), FOCUS_READ_RETRY_MS);
                 } else {
-                    deliver(content);
-                    lastReadFoundNew = true;
-                    finishRead(context, wm, view, false, 0);
+                    finishRead(context, wm, view, allowSecondRead, 0, content);
                 }
             }, FOCUS_READ_DELAY_MS);
         } catch (Throwable t) {
@@ -247,18 +342,11 @@ public final class ClipboardWatchManager {
         }
     }
 
-    private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt) {
-        // 补读（读空后的重试，最多两档）
-        if (focusView == view) {
-            String content = readDirect(context);
-            AppLog.add("Clip", "焦点读取", "补读" + attempt + (content == null ? "仍为空" : "长度=" + content.length()));
-            if (content != null) {
-                deliver(content);
-                lastReadFoundNew = true;
-            } else if (attempt == 1) {
-                handler.postDelayed(() -> finishRead(context, wm, view, false, 2), FOCUS_READ_RETRY2_MS);
-                return;
-            }
+    /** 首读/补读命中后的收尾：去重交付、移除窗口、必要时安排二次读取 */
+    private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt, String content) {
+        if (content != null) {
+            deliver(context, content);
+            lastReadFoundNew = true;
         }
         if (focusView == view) {
             try {
@@ -268,15 +356,40 @@ public final class ClipboardWatchManager {
             focusView = null;
         }
         if (allowSecondRead && !lastReadFoundNew) {
-            // 双次读取：900ms 后再读一轮（等 QQ/系统异步写入落盘）
+            // 双次读取：500ms 后再读一轮（等 QQ/系统异步写入落盘）
             handler.postDelayed(() -> readOnce(context, false), ACTION_SECOND_READ_MS);
         }
     }
 
-    /** 去重 + 交付 */
-    private void deliver(String content) {
-        if (content.equals(lastContent)) return;
-        lastContent = content;
+    private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt) {
+        if (focusView != view) return;
+        String content = readDirect(context);
+        debugLog("焦点读取", "补读" + attempt + (content == null ? "仍为空" : "长度=" + content.length()));
+        if (content != null) {
+            finishRead(context, wm, view, allowSecondRead, attempt, content);
+            return;
+        }
+        if (attempt == 1) {
+            handler.postDelayed(() -> finishRead(context, wm, view, allowSecondRead, 2), FOCUS_READ_RETRY2_MS);
+            return;
+        }
+        finishRead(context, wm, view, allowSecondRead, attempt, null);
+    }
+
+    /** 去重 + 交付；读到旧内容时累计无变化冷却 */
+    private void deliver(Context context, String content) {
+        if (content.equals(lastContent)) {
+            noChangeStreak++;
+            if (noChangeStreak >= NO_CHANGE_COOLDOWN_STREAK && SystemClock.uptimeMillis() >= cooldownUntil) {
+                cooldownUntil = SystemClock.uptimeMillis() + NO_CHANGE_COOLDOWN_MS;
+                noChangeStreak = 0;
+                debugLog("焦点读取", "连续读到旧内容，点击信号冷却 5 秒");
+            }
+            return;
+        }
+        noChangeStreak = 0;
+        cooldownUntil = 0;
+        saveBaseline(context, content);
         AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length());
         TaskInfoSummary.getInstance().setClipboardInfo(content);
     }
@@ -301,8 +414,8 @@ public final class ClipboardWatchManager {
         try {
             AccessibilityService service = (AccessibilityService) context;
             if (service.getWindows() == null) return false;
-            for (AccessibilityWindowInfo window : service.getWindows()) {
-                if (window != null && window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+            for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
+                if (window != null && window.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
             }
         } catch (Throwable ignored) {
         }
@@ -340,9 +453,5 @@ public final class ClipboardWatchManager {
 
     private boolean systemDialogRecently() {
         return SystemClock.uptimeMillis() - lastSysDialogAt < SYS_DIALOG_RECENT_MS;
-    }
-
-    private boolean selectionRecently() {
-        return SystemClock.uptimeMillis() - lastSelectionAt < SELECTION_RECENT_MS;
     }
 }

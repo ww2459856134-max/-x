@@ -398,6 +398,17 @@
                     app:title="@string/task_setting_detail_log" />
 
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                    android:id="@+id/clipDebugLogSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="?attr/defaultOffset"
+                    android:layout_marginTop="?attr/defaultOffset"
+                    app:rowCorner="middle"
+                    app:description="@string/setting_clip_debug_log_desc"
+                    app:icon="@drawable/icon_draw"
+                    app:title="@string/setting_clip_debug_log" />
+
+                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                     android:id="@+id/resetLogSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

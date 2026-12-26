@@ -496,6 +496,10 @@ public class SettingView extends Fragment {
         binding.detailLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_DETAIL_LOG.set(binding.detailLogSwitch.isChecked()));
         binding.detailLogSwitch.setChecked(SettingSaver.TASK_DETAIL_LOG.get());
 
+        // 剪贴板调试日志
+        binding.clipDebugLogSwitch.setOnSwitchClickListener(v -> SettingSaver.CLIP_DEBUG_LOG.set(binding.clipDebugLogSwitch.isChecked()));
+        binding.clipDebugLogSwitch.setChecked(SettingSaver.CLIP_DEBUG_LOG.get());
+
         // 日志重置
         binding.resetLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RESET_DETAIL_LOG.set(binding.resetLogSwitch.isChecked()));
         binding.resetLogSwitch.setChecked(SettingSaver.TASK_RESET_DETAIL_LOG.get());
