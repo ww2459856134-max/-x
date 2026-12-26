@@ -654,7 +654,9 @@ public class BlueprintView extends Fragment {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$onCreateView$22(Action action) {
-        if (this.canvas.addNewAction(action)) {
+        boolean added = this.canvas.addNewAction(action);
+        top.bogey.touch_tool.utils.AppLog.d("Card", "addNewAction " + action.getType() + " -> " + added);
+        if (added) {
             this.canvas.initActionPos(action);
         }
     }

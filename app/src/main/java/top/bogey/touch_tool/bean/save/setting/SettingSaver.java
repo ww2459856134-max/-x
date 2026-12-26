@@ -59,6 +59,8 @@ public class SettingSaver {
     public final static SettingSave<Boolean> PERMISSION_BLUETOOTH = new SettingSave<>("PERMISSION_BLUETOOTH", false);
     public final static SettingSave<Boolean> PERMISSION_STORAGE = new SettingSave<>("PERMISSION_STORAGE", false);
     public final static SettingSave<String> BAIDU_OCR_API_KEY = new SettingSave<>("BAIDU_OCR_API_KEY", "");
+    /// 巴法云私钥（云端触发器全局配置）
+    public final static SettingSave<String> CLOUD_BEMFA_UID = new SettingSave<>("CLOUD_BEMFA_UID", "");
     public final static SettingSave<String> BAIDU_OCR_SECRET_KEY = new SettingSave<>("BAIDU_OCR_SECRET_KEY", "");
     /// HID 中继设备地址（ESP32 蓝牙 HID，全局配置）
     public final static SettingSave<String> HID_DEVICE_IP = new SettingSave<>("HID_DEVICE_IP", "");

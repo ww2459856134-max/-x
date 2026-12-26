@@ -58,7 +58,11 @@ public final class CloudClient {
                     if (action instanceof CloudStartAction cloud && cloud.isEnable()) {
                         String uid = cloud.getUid();
                         String topic = cloud.getTopic();
-                        if (uid == null || uid.isEmpty() || topic == null || topic.isEmpty()) continue;
+                        if (uid == null || uid.isEmpty()) {
+                            AppLog.d("Cloud", "任务[" + task.getTitle() + "]启用了云端触发，但未配置巴法云私钥（设置 → 云端触发私钥），已跳过");
+                            continue;
+                        }
+                        if (topic == null || topic.isEmpty()) continue;
                         configs.computeIfAbsent(uid, k -> new LinkedHashSet<>()).add(topic);
                     }
                 }

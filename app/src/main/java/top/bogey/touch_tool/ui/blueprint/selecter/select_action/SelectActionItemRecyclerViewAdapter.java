@@ -219,6 +219,11 @@ public class SelectActionItemRecyclerViewAdapter extends RecyclerView.Adapter<Se
                 if (object instanceof ActionType actionType) {
                     ActionInfo info = ActionInfo.getActionInfo(actionType);
                     if (info != null) action = info.newInstance();
+                    if (action == null) {
+                        top.bogey.touch_tool.utils.AppLog.d("Card", "添加卡片失败: " + actionType + " newInstance 为 null（构造异常）");
+                    } else {
+                        top.bogey.touch_tool.utils.AppLog.d("Card", "添加卡片: " + actionType);
+                    }
                 }
                 if (action == null) return;
                 if (callback != null) callback.onResult(action);

@@ -269,6 +269,17 @@
                     app:title="@string/setting_cloud_ocr_secret" />
 
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                    android:id="@+id/cloudUid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="?attr/defaultOffset"
+                    android:layout_marginTop="?attr/defaultOffset"
+                    app:rowCorner="middle"
+                    app:description="@string/setting_cloud_uid_desc"
+                    app:icon="@drawable/icon_globe"
+                    app:title="@string/setting_cloud_uid" />
+
+                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
                     android:id="@+id/hidDevice"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

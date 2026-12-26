@@ -396,6 +396,16 @@ public class SettingView extends Fragment {
         }));
         binding.cloudOcrApiKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_API_KEY.get()));
 
+        // 云端触发：巴法云私钥（全局）
+        binding.cloudUid.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.setting_cloud_uid, SettingSaver.CLOUD_BEMFA_UID.get(), result -> {
+            SettingSaver.CLOUD_BEMFA_UID.set(result == null ? "" : result.trim());
+            binding.cloudUid.setDescription(maskKey(SettingSaver.CLOUD_BEMFA_UID.get()));
+            // 私钥变化时重建云端触发连接（服务运行中）
+            MainAccessibilityService service = MainApplication.getInstance().getService();
+            if (service != null) service.updateCloudClient();
+        }));
+        binding.cloudUid.setDescription(maskKey(SettingSaver.CLOUD_BEMFA_UID.get()));
+
         binding.cloudOcrSecretKey.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.setting_cloud_ocr_secret, SettingSaver.BAIDU_OCR_SECRET_KEY.get(), result -> {
             SettingSaver.BAIDU_OCR_SECRET_KEY.set(result == null ? "" : result.trim());
             binding.cloudOcrSecretKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_SECRET_KEY.get()));
