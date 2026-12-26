@@ -309,5 +309,8 @@ public enum ActionType {
     // Webhook 触发（加在末尾，避免 ordinal 变化破坏 CardLayoutEngineKt 的映射表）
     WEBHOOK_START,
 
+    // 云端触发（巴法云消息通道，外网触发）
+    CLOUD_START,
+
     // 手柄
 }

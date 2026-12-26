@@ -274,6 +274,7 @@ public class ActionInfo {
     private final static ActionInfo BROADCAST_START_INFO = new ActionInfo(ActionType.BROADCAST_START, BroadcastStartAction.class, R.drawable.icon_share, R.string.broadcast_start_action, R.string.broadcast_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo OUT_CALL_START_INFO = new ActionInfo(ActionType.OUT_CALL_START, OutCallStartAction.class, R.drawable.icon_autoplay, R.string.out_call_start_action, R.string.out_call_start_action_desc, 0, DynamicParamsActionCard.class);
     private final static ActionInfo WEBHOOK_START_INFO = new ActionInfo(ActionType.WEBHOOK_START, WebhookStartAction.class, R.drawable.icon_autoplay, R.string.webhook_start_action, R.string.webhook_start_action_desc, 0, NormalActionCard.class);
+    private final static ActionInfo CLOUD_START_INFO = new ActionInfo(ActionType.CLOUD_START, top.bogey.touch_tool.bean.action.start.CloudStartAction.class, R.drawable.icon_autoplay, R.string.cloud_start_action, R.string.cloud_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo FILE_START_INFO = new ActionInfo(ActionType.FILE_START, FileStartAction.class, R.drawable.icon_folder, R.string.file_start_action, R.string.file_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo QUICK_TILE_START_INFO = new ActionInfo(ActionType.QUICK_TILE_START, QuickTileStartAction.class, R.drawable.icon_widgets, R.string.quick_tile_start_action, R.string.quick_tile_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo GEOFENCE_START_INFO = new ActionInfo(ActionType.GEOFENCE_START, GeofenceStartAction.class, R.drawable.icon_map, R.string.geofence_start_action, R.string.geofence_start_action_desc, 0, NormalActionCard.class);
@@ -575,6 +576,7 @@ public class ActionInfo {
             case BROADCAST_START -> BROADCAST_START_INFO;
             case OUT_CALL_START -> OUT_CALL_START_INFO;
             case WEBHOOK_START -> WEBHOOK_START_INFO;
+            case CLOUD_START -> CLOUD_START_INFO;
             case FILE_START -> FILE_START_INFO;
             case QUICK_TILE_START -> QUICK_TILE_START_INFO;
             case GEOFENCE_START -> GEOFENCE_START_INFO;

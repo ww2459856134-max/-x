@@ -520,6 +520,17 @@ public class TaskInfoSummary {
         tryStartActions(top.bogey.touch_tool.bean.action.start.WebhookStartAction.class);
     }
 
+    private volatile CloudInfo cloudInfo;
+
+    public CloudInfo getCloudInfo() {
+        return cloudInfo;
+    }
+
+    public void setCloudInfo(String uid, String topic, String msg) {
+        cloudInfo = new CloudInfo(uid, topic, msg);
+        tryStartActions(top.bogey.touch_tool.bean.action.start.CloudStartAction.class);
+    }
+
     public LocationInfo getLocationInfo() {
         return locationInfo;
     }
@@ -603,6 +614,9 @@ public class TaskInfoSummary {
     }
 
     public record WebhookInfo(String path, Map<String, String> params, String body) {
+    }
+
+    public record CloudInfo(String uid, String topic, String msg) {
     }
 
     public record LocationInfo(double lat, double lng) {

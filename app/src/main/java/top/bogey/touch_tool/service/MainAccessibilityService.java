@@ -279,6 +279,7 @@ public class MainAccessibilityService extends AccessibilityService {
             resetAllBroadcast();
             resetAllFileObservers();
             updateWebhookServer();
+            updateCloudClient();
             replaceNodeAppear(null);
             updateGeofenceListener();
             rebuildTaskButtons();
@@ -300,6 +301,7 @@ public class MainAccessibilityService extends AccessibilityService {
             cancelAllBroadcast();
             cancelAllFileObservers();
             top.bogey.touch_tool.service.webhook.WebhookServer.stop();
+            top.bogey.touch_tool.service.cloud.CloudClient.stop();
             nodeAppearEnabled = false;
             if (geofenceListener != null && locationManager != null) locationManager.removeUpdates(geofenceListener);
             geofenceListener = null;
@@ -925,6 +927,11 @@ public class MainAccessibilityService extends AccessibilityService {
         } else if (!need && top.bogey.touch_tool.service.webhook.WebhookServer.isRunning()) {
             top.bogey.touch_tool.service.webhook.WebhookServer.stop();
         }
+    }
+
+    // 云端触发器：存在启用中的 CloudStartAction 时保持巴法云长连接，否则停止
+    public void updateCloudClient() {
+        top.bogey.touch_tool.service.cloud.CloudClient.update();
     }
 
     public void cancelFileObserver(Task task, FileStartAction fileStartAction) {

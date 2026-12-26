@@ -31,6 +31,7 @@ public class ActionMap {
                     ActionType.NODE_APPEAR_START,
                     ActionType.NOTIFICATION_BUTTON_START,
                     ActionType.WEBHOOK_START,
+                    ActionType.CLOUD_START,
                     ActionType.CUSTOM_START,
                     ActionType.CUSTOM_END
             ));
