@@ -116,6 +116,7 @@
     <string name="cloud_start_action_desc">通过巴法云消息通道实现外网触发：任何设备访问一行网址（或接入小爱同学）即可远程执行任务，无需内网穿透。私钥先在「设置 → 云端触发私钥」配置，主题由 App 自动创建</string>
     <string name="cloud_start_action_topic">主题</string>
     <string name="cloud_start_action_link">链接</string>
+    <string name="cloud_start_action_voice">语音(小爱)</string>
     <string name="cloud_start_action_msg">消息</string>
 
     <!-- 动作-Logic -->
@@ -1423,7 +1424,7 @@
     <string name="setting_cloud_ocr_secret">百度OCR Secret Key</string>
     <string name="setting_cloud_ocr_secret_desc">点击输入，与API Key配对使用</string>
     <string name="setting_cloud_uid">云端触发私钥</string>
-    <string name="setting_cloud_uid_desc">巴法云(cloud.bemfa.com)控制台的私钥UID，供「云端触发」卡片使用；邮箱注册即可获取</string>
+    <string name="setting_cloud_uid_desc">巴法云(cloud.bemfa.com)控制台的私钥UID，供「云端触发」卡片使用；可填多个（逗号分隔），邮箱注册即可获取</string>
     <string name="setting_hid_device">HID 设备（ESP32）</string>
     <string name="setting_hid_device_desc">点击配置 ESP32 设备IP与端口，HID中继、点击图片等动作共用</string>
     <string name="setting_hid_ble_mode">HID 蓝牙直连</string>

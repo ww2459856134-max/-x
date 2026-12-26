@@ -26,20 +26,23 @@ public class CloudStartAction extends StartAction {
     private final transient Pin topicPin = new NotLinkAblePin(new PinSingleLineString(), R.string.cloud_start_action_topic);
     // 触发链接针脚：显示完整触发 URL（私钥自动拼入），点击复制，与「外部调用」卡片的深链针脚同款交互
     private final transient Pin linkPin = new NotLinkAblePin(new PinUrlString(), R.string.cloud_start_action_link);
+    // 语音主题针脚：显示主题+006 后缀（巴法云小爱同学接入规则），点击复制；纯展示型，内容由主题实时生成
+    private final transient Pin voicePin = new NotLinkAblePin(new PinUrlString(), R.string.cloud_start_action_voice);
     private final transient Pin msgPin = new Pin(new PinString(), R.string.cloud_start_action_msg, true);
 
     public CloudStartAction() {
         super(ActionType.CLOUD_START);
-        addPins(topicPin, linkPin, msgPin);
+        addPins(topicPin, linkPin, voicePin, msgPin);
     }
 
     public CloudStartAction(JsonObject jsonObject) {
         super(jsonObject);
-        reAddPins(topicPin, linkPin, msgPin);
-        // linkPin 是纯展示型针脚（内容由 UI 实时生成）：reAddPin 的字符串族兼容分支会把
+        reAddPins(topicPin, linkPin, voicePin, msgPin);
+        // linkPin/voicePin 是纯展示型针脚（内容由 UI 实时生成）：reAddPin 的字符串族兼容分支会把
         // 旧版本针脚（如 v386 前的私钥针脚）的值/类型同步进来，导致显示脏数据（tt:// 深链）。
         // 加载后强制重置为干净的 URL 型空值。
         linkPin.setValue(new PinUrlString());
+        voicePin.setValue(new PinUrlString());
     }
 
     @Override
@@ -57,21 +60,35 @@ public class CloudStartAction extends StartAction {
     public boolean ready() {
         TaskInfoSummary.CloudInfo info = TaskInfoSummary.getInstance().getCloudInfo();
         if (info == null) return false;
-        String uid = getUid();
         String topic = getTopic();
-        if (uid == null || uid.isEmpty() || topic == null || topic.isEmpty()) return false;
-        return uid.equals(info.uid()) && topic.equals(info.topic());
+        if (topic == null || topic.isEmpty()) return false;
+        String voiceTopic = getVoiceTopic();
+        boolean topicMatched = topic.equals(info.topic()) || (voiceTopic != null && voiceTopic.equals(info.topic()));
+        return topicMatched && getUids().contains(info.uid());
     }
 
-    /** 私钥来自全局设置（设置 → 云端触发私钥） */
+    /** 私钥来自全局设置（支持多个，逗号分隔） */
+    public java.util.List<String> getUids() {
+        return SettingSaver.getBemfaUids();
+    }
+
+    /** 第一个私钥（触发链接展示用） */
     public String getUid() {
-        String value = SettingSaver.CLOUD_BEMFA_UID.get();
-        return value == null ? null : value.trim();
+        java.util.List<String> uids = getUids();
+        return uids.isEmpty() ? "" : uids.get(0);
     }
 
     public String getTopic() {
         String value = topicPin.getValue(PinString.class).getValue();
         return value == null ? null : value.trim();
+    }
+
+    /** 小爱同学语音主题：主题加 006 后缀（巴法云小爱接入规则），App 会自动订阅；主题本身已以 006 结尾则直接用 */
+    public String getVoiceTopic() {
+        String topic = getTopic();
+        if (topic == null || topic.isEmpty()) return null;
+        if (topic.endsWith("006")) return topic;
+        return topic + "006";
     }
 
     /** 生成完整触发链接：私钥取自全局设置，主题取自卡片，msg 给默认示例 */

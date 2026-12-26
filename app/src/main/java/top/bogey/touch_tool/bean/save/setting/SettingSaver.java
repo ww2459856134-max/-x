@@ -59,8 +59,21 @@ public class SettingSaver {
     public final static SettingSave<Boolean> PERMISSION_BLUETOOTH = new SettingSave<>("PERMISSION_BLUETOOTH", false);
     public final static SettingSave<Boolean> PERMISSION_STORAGE = new SettingSave<>("PERMISSION_STORAGE", false);
     public final static SettingSave<String> BAIDU_OCR_API_KEY = new SettingSave<>("BAIDU_OCR_API_KEY", "");
-    /// 巴法云私钥（云端触发器全局配置）
+    /// 巴法云私钥（云端触发器全局配置，支持逗号/空格分隔多个）
     public final static SettingSave<String> CLOUD_BEMFA_UID = new SettingSave<>("CLOUD_BEMFA_UID", "");
+
+    /** 解析云端触发私钥：单个 uid 兼容旧数据；多个用逗号/顿号/空白分隔 */
+    public static java.util.List<String> getBemfaUids() {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        String raw = CLOUD_BEMFA_UID.get();
+        if (raw == null || raw.isEmpty()) return list;
+        for (String part : raw.split("[,，、\\s]+")) {
+            String uid = part.trim();
+            if (!uid.isEmpty()) list.add(uid);
+        }
+        return list;
+    }
+
     public final static SettingSave<String> BAIDU_OCR_SECRET_KEY = new SettingSave<>("BAIDU_OCR_SECRET_KEY", "");
     /// HID 中继设备地址（ESP32 蓝牙 HID，全局配置）
     public final static SettingSave<String> HID_DEVICE_IP = new SettingSave<>("HID_DEVICE_IP", "");

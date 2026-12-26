@@ -396,15 +396,15 @@ public class SettingView extends Fragment {
         }));
         binding.cloudOcrApiKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_API_KEY.get()));
 
-        // 云端触发：巴法云私钥（全局）
+        // 云端触发：巴法云私钥（全局，支持多个，逗号分隔）
         binding.cloudUid.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.setting_cloud_uid, SettingSaver.CLOUD_BEMFA_UID.get(), result -> {
             SettingSaver.CLOUD_BEMFA_UID.set(result == null ? "" : result.trim());
-            binding.cloudUid.setDescription(maskKey(SettingSaver.CLOUD_BEMFA_UID.get()));
+            binding.cloudUid.setDescription(maskUids(SettingSaver.CLOUD_BEMFA_UID.get()));
             // 私钥变化时重建云端触发连接（服务运行中）
             MainAccessibilityService service = MainApplication.getInstance().getService();
             if (service != null) service.updateCloudClient();
         }));
-        binding.cloudUid.setDescription(maskKey(SettingSaver.CLOUD_BEMFA_UID.get()));
+        binding.cloudUid.setDescription(maskUids(SettingSaver.CLOUD_BEMFA_UID.get()));
 
         binding.cloudOcrSecretKey.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.setting_cloud_ocr_secret, SettingSaver.BAIDU_OCR_SECRET_KEY.get(), result -> {
             SettingSaver.BAIDU_OCR_SECRET_KEY.set(result == null ? "" : result.trim());
@@ -567,6 +567,18 @@ public class SettingView extends Fragment {
         if (key == null || key.isEmpty()) return "未配置";
         if (key.length() <= 6) return "已配置";
         return key.substring(0, 4) + "****";
+    }
+
+    /** 多个私钥的掩码展示：每个保留前 4 位，逗号分隔 */
+    private String maskUids(String raw) {
+        java.util.List<String> uids = SettingSaver.getBemfaUids();
+        if (uids.isEmpty()) return "未配置";
+        StringBuilder sb = new StringBuilder();
+        for (String uid : uids) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(uid.length() <= 6 ? "已配置" : uid.substring(0, 4) + "****");
+        }
+        return sb.toString();
     }
 
     /** 安全的主线程调度：页面已退出（Fragment 未挂载）时静默丢弃 */

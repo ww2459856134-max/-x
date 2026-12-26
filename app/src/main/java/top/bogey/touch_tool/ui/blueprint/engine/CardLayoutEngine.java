@@ -837,9 +837,10 @@ public final class CardLayoutEngine {
         }
         pinNode.hasCopyButton = z;
         pinNode.hasInsertButton = z && (value instanceof top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinString) && !(value instanceof top.bogey.touch_tool.bean.pin.pin_objects.pin_string.PinSingleSelect);
-        // 云端触发卡的链接针脚：只留铅笔（点击复制），去掉复制/插入按钮
+        // 云端触发卡的链接/语音针脚：只留铅笔（点击复制），去掉复制/插入按钮
         if (cardNode.action instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction
-                && pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_link) {
+                && (pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_link
+                || pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_voice)) {
             pinNode.hasCopyButton = false;
             pinNode.hasInsertButton = false;
         }
@@ -1083,10 +1084,13 @@ public final class CardLayoutEngine {
             PinSubType subType = pinString.getSubType();
             int i = subType == null ? -1 : WhenMappings.$EnumSwitchMapping$1[subType.ordinal()];
             if (i == 1) {
-                // 云端触发卡的链接针脚：显示实时生成的 bemfa 触发链接（画布引擎渲染路径）
+                // 云端触发卡：链接针脚显示实时生成的 bemfa 触发链接，语音针脚显示小爱语音主题（006 后缀）
                 if (cardNode.action instanceof top.bogey.touch_tool.bean.action.start.CloudStartAction cloud
-                        && node.pin != null && node.pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_link) {
-                    strTruncate = truncate(cloud.buildTriggerLink(), 20);
+                        && node.pin != null && (node.pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_link
+                        || node.pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_voice)) {
+                    String text = node.pin.getTitleId() == top.bogey.touch_tool.R.string.cloud_start_action_link
+                            ? cloud.buildTriggerLink() : cloud.getVoiceTopic();
+                    strTruncate = truncate(text == null ? "" : text, 20);
                 } else {
                     strTruncate = "tt://...";
                 }

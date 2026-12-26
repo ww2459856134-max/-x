@@ -58,19 +58,27 @@ public final class CloudClient {
             for (var task : TaskSaver.getInstance().getTasks(CloudStartAction.class)) {
                 for (var action : task.getActions(CloudStartAction.class)) {
                     if (action instanceof CloudStartAction cloud && cloud.isEnable()) {
-                        String uid = cloud.getUid();
                         String topic = cloud.getTopic();
-                        if (uid == null || uid.isEmpty()) {
-                            AppLog.d("Cloud", "任务[" + task.getTitle() + "]启用了云端触发，但未配置巴法云私钥（设置 → 云端触发私钥），已跳过");
-                            continue;
-                        }
                         if (topic == null || topic.isEmpty()) continue;
                         // 主题合法性校验：巴法云主题仅允许字母数字，非法主题会导致建主题/订阅静默失败
                         if (!TOPIC_PATTERN.matcher(topic).matches()) {
                             AppLog.d("Cloud", "任务[" + task.getTitle() + "]的主题「" + topic + "」不合法（仅允许字母和数字），已跳过");
                             continue;
                         }
-                        configs.computeIfAbsent(uid, k -> new LinkedHashSet<>()).add(topic);
+                        List<String> uids = cloud.getUids();
+                        if (uids.isEmpty()) {
+                            AppLog.d("Cloud", "任务[" + task.getTitle() + "]启用了云端触发，但未配置巴法云私钥（设置 → 云端触发私钥），已跳过");
+                            continue;
+                        }
+                        // 同时订阅小爱同学语音主题（006 后缀），语音消息与链接消息都能触发
+                        String voice = cloud.getVoiceTopic();
+                        for (String uid : uids) {
+                            Set<String> topics = configs.computeIfAbsent(uid, k -> new LinkedHashSet<>());
+                            topics.add(topic);
+                            if (voice != null && !voice.equals(topic) && TOPIC_PATTERN.matcher(voice).matches()) {
+                                topics.add(voice);
+                            }
+                        }
                     }
                 }
             }
