@@ -6,12 +6,13 @@ import android.app.Activity;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Environment;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -19,27 +20,33 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.annotation.Nullable;
 import androidx.core.view.MenuProvider;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.NavController;
 import androidx.navigation.Navigation;
 
+import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
+import top.bogey.touch_tool.databinding.DialogLogBinding;
 import top.bogey.touch_tool.databinding.ViewSettingBinding;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskInfoSummary;
 import top.bogey.touch_tool.service.notification.NotificationService;
-import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.service.super_user.ISuperUser;
 import top.bogey.touch_tool.service.super_user.SuperUser;
 import top.bogey.touch_tool.service.super_user.root.RootSuperUser;
@@ -47,7 +54,9 @@ import top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser;
 import top.bogey.touch_tool.ui.MainActivity;
 import top.bogey.touch_tool.ui.blueprint.picker.ColorPickerPreview;
 import top.bogey.touch_tool.ui.tool.task_manager.ExportTaskDialog;
+import top.bogey.touch_tool.utils.AppLog;
 import top.bogey.touch_tool.utils.AppUtil;
+import top.bogey.touch_tool.utils.DisplayUtil;
 import top.bogey.touch_tool.utils.HidClient;
 import top.bogey.touch_tool.utils.HidOtaClient;
 
@@ -98,6 +107,20 @@ public class SettingView extends Fragment {
         getParentFragmentManager().beginTransaction().attach(this).commitAllowingStateLoss();
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        // 从系统设置返回后刷新服务状态、角标权限、忽略电量与存储权限
+        if (binding == null || !isAdded()) return;
+        MainAccessibilityService serv = MainApplication.getInstance().getService();
+        binding.enableHero.setChecked(serv != null && serv.isEnabled());
+        refreshHeroCorner((MainActivity) requireActivity());
+        refreshIgnoreBattery();
+        boolean granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Environment.isExternalStorageManager() : SettingSaver.PERMISSION_STORAGE.get();
+        SettingSaver.PERMISSION_STORAGE.set(granted);
+        binding.storageSwitch.setChecked(granted);
+    }
+
     @SuppressLint("SetTextI18n")
     @Nullable
     @Override
@@ -107,21 +130,19 @@ public class SettingView extends Fragment {
         binding = ViewSettingBinding.inflate(inflater, container, false);
 
         binding.toolBar.addMenuProvider(menuProvider, getViewLifecycleOwner());
-        binding.checkUpdate.setOnClickListener(v -> AppUpdater.check(activity, true));
 
-        // 功能启用
-        binding.enableSwitch.setOnSwitchClickListener(v -> {
+        // 功能启用：点击整块切换服务开关
+        binding.enableHero.setOnClickListener(v -> {
             MainAccessibilityService service = MainApplication.getInstance().getService();
             boolean enable = false;
-            if (binding.enableSwitch.isChecked()) {
+            if (!binding.enableHero.isChecked()) {
                 if (AppUtil.isAccessibilityServiceEnabled(activity)) {
                     if (service != null) {
                         enable = true;
                         service.setEnabled(true);
-                    } else {
-                        binding.enableSwitch.setChecked(false);
                     }
                 } else {
+                    // 无障碍未开启时只做引导，不写入总开关
                     if (SettingSaver.SHOW_APP_SERVICE_ENABLE_TIPS.get()) {
                         startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } else {
@@ -132,87 +153,36 @@ public class SettingView extends Fragment {
                         });
                         SettingSaver.SHOW_APP_SERVICE_ENABLE_TIPS.set(true);
                     }
-                    binding.enableSwitch.setChecked(false);
                 }
             } else {
                 if (service != null) {
                     service.setEnabled(false);
                 }
             }
+            binding.enableHero.setChecked(enable);
             SettingSaver.APP_SERVICE.set(enable);
         });
 
         MainAccessibilityService serv = MainApplication.getInstance().getService();
-        binding.enableSwitch.setChecked(serv != null && serv.isEnabled());
+        binding.enableHero.setChecked(serv != null && serv.isEnabled());
+        refreshHeroCorner(activity);
 
-        // 重启服务
-        binding.reloadService.setOnClickListener(v -> {
-            binding.reloadService.setEnabled(false);
-
-            if (activity.stopAccessibilityServiceBySecurePermission()) {
-                binding.getRoot().postDelayed(() -> {
-                    SettingSaver.APP_SERVICE.set(true);
-                    activity.restartAccessibilityServiceBySecurePermission();
-                    Toast.makeText(activity, R.string.app_setting_reload_success, Toast.LENGTH_SHORT).show();
-                    try {
-                        binding.enableSwitch.setChecked(true);
-                        binding.reloadService.setEnabled(true);
-                    } catch (Exception ignored) {
-                    }
-                }, 1000);
-            } else {
-                Toast.makeText(activity, R.string.app_setting_reload_error, Toast.LENGTH_SHORT).show();
-                binding.reloadService.setEnabled(true);
-            }
-        });
-        refreshReloadService();
-
-        // 自动重启服务
-        binding.autoReloadService.setOnClickListener(v -> {
-
-            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(R.string.app_setting_auto_reload_title)
-                    .setMessage(R.string.app_setting_auto_reload_message);
-            String cmd = String.format("pm grant %s %s", requireActivity().getPackageName(), Manifest.permission.WRITE_SECURE_SETTINGS);
-            if (SuperUser.getInstance().isValid()) {
-                builder.setPositiveButton(R.string.setting_execute_shell, (dialog, which) -> {
-                            SuperUser.getInstance().runCommand(cmd);
-                            binding.getRoot().postDelayed(() -> {
-                                refreshReloadService();
-                                refreshAutoReloadService();
-                            }, 500);
-                        })
-                        .setNegativeButton(R.string.setting_copy_shell, (dialog, which) -> AppUtil.copyToClipboard(requireContext(), cmd))
-                        .setNeutralButton(R.string.cancel, null)
-                        .show();
-            } else {
-                builder.setPositiveButton(R.string.setting_copy_shell, (dialog, which) -> AppUtil.copyToClipboard(requireContext(), cmd))
-                        .setNegativeButton(R.string.cancel, null)
-                        .show();
-            }
-        });
-        refreshAutoReloadService();
+        // 检查更新
+        binding.checkUpdate.setOnClickListener(v -> AppUpdater.check(activity, true));
 
         // 隐藏后台
         binding.hideBackSwitch.setOnSwitchClickListener(v -> SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.set(activity, binding.hideBackSwitch.isChecked()));
         binding.hideBackSwitch.setChecked(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get());
 
-
-        // 忽略电量限制
-        binding.ignoreBatterySwitch.setOnSwitchClickListener(v -> {
-            if (binding.ignoreBatterySwitch.isChecked()) {
-                if (!AppUtil.isIgnoredBattery(activity)) {
-                    AppUtil.gotoIgnoreBattery(activity);
-                    binding.ignoreBatterySwitch.setChecked(false);
-                }
+        // 忽略电量限制：已忽略则去应用详情，否则去授权页
+        binding.ignoreBatterySetting.setOnClickListener(v -> {
+            if (AppUtil.isIgnoredBattery(activity)) {
+                AppUtil.gotoAppDetailView(activity);
             } else {
-                if (AppUtil.isIgnoredBattery(activity)) {
-                    AppUtil.gotoAppDetailView(activity);
-                    binding.ignoreBatterySwitch.setChecked(true);
-                }
+                AppUtil.gotoIgnoreBattery(activity);
             }
         });
-        binding.ignoreBatterySwitch.setChecked(AppUtil.isIgnoredBattery(activity));
+        refreshIgnoreBattery();
 
         // 前台服务
         binding.forgeServiceSwitch.setOnSwitchClickListener(v -> SettingSaver.APP_KEEP_ALIVE_SERVICE.set(activity, binding.forgeServiceSwitch.isChecked()));
@@ -231,15 +201,7 @@ public class SettingView extends Fragment {
             }
         });
         binding.autoBackupSelect.checkIndex(SettingSaver.TASK_AUTO_BACKUP.get());
-
-
-
-
-
-
-
-
-        binding.autoBackupSelect.setOnClickListener(v -> {
+        binding.autoBackupSelect.setOnCornerClickListener(v -> {
             ExportTaskDialog.autoBackup(activity);
             Toast.makeText(activity, R.string.app_setting_auto_backup_tips, Toast.LENGTH_SHORT).show();
         });
@@ -301,7 +263,7 @@ public class SettingView extends Fragment {
                     });
                 }
                 refreshNotificationCmd();
-                refreshAutoReloadService();
+                refreshHeroCorner(activity);
             }
         });
         binding.superUserSelect.checkIndex(SettingSaver.PERMISSION_SUPER_USER.get());
@@ -419,7 +381,6 @@ public class SettingView extends Fragment {
             SettingSaver.BAIDU_OCR_SECRET_KEY.set(result == null ? "" : result.trim());
             binding.cloudOcrSecretKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_SECRET_KEY.get()));
         }));
-
         binding.cloudOcrSecretKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_SECRET_KEY.get()));
 
         // HID 设备（ESP32）：IP 与端口，供 HID 中继、点击图片等动作共用
@@ -471,62 +432,108 @@ public class SettingView extends Fragment {
         binding.hidBleDevice.setOnClickListener(v -> pickBleDevice());
         refreshHidBle();
 
-        initPreferenceSettings();
+        // 定位
+        binding.locationSwitch.setOnSwitchClickListener(v -> {
+            if (binding.locationSwitch.isChecked()) {
+                binding.locationSwitch.setChecked(false);
+                activity.launcherFineLocation((code, data) -> {
+                    boolean enable = code == Activity.RESULT_OK;
+                    enable &= activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                    SettingSaver.PERMISSION_LOCATION.set(enable);
+                    binding.locationSwitch.setChecked(enable);
+                    if (enable) {
+                        TaskInfoSummary.getInstance().setWifiInfo(AppUtil.getWifiInfo(activity));
+                    }
+                });
+            } else {
+                SettingSaver.PERMISSION_LOCATION.set(false);
+            }
+        });
+        binding.locationSwitch.setChecked(SettingSaver.PERMISSION_LOCATION.get());
+
+        // 手势轨迹
+        binding.showTouchSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_GESTURE_TRACE.set(binding.showTouchSwitch.isChecked()));
+        binding.showTouchSwitch.setChecked(SettingSaver.TASK_GESTURE_TRACE.get());
+
+        // 标记目标区域
+        binding.showTargetAreaSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_TARGET_MARK.set(binding.showTargetAreaSwitch.isChecked()));
+        binding.showTargetAreaSwitch.setChecked(SettingSaver.TASK_TARGET_MARK.get());
+
+        // 任务提示
+        binding.taskTipsSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RUNNING_TIPS.set(binding.taskTipsSwitch.isChecked()));
+        binding.taskTipsSwitch.setChecked(SettingSaver.TASK_RUNNING_TIPS.get());
+
+        // 详细日志
+        binding.detailLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_DETAIL_LOG.set(binding.detailLogSwitch.isChecked()));
+        binding.detailLogSwitch.setChecked(SettingSaver.TASK_DETAIL_LOG.get());
+
+        // 日志重置
+        binding.resetLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RESET_DETAIL_LOG.set(binding.resetLogSwitch.isChecked()));
+        binding.resetLogSwitch.setChecked(SettingSaver.TASK_RESET_DETAIL_LOG.get());
+
+        // 音量键退出
+        binding.volumeButtonExitSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_VOLUME_KEY_STOP.set(binding.volumeButtonExitSwitch.isChecked()));
+        binding.volumeButtonExitSwitch.setChecked(SettingSaver.TASK_VOLUME_KEY_STOP.get());
+
+        // 卡片默认展开状态
+        binding.cardTypeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                View view = group.findViewById(checkedId);
+                int index = group.indexOfChild(view);
+                SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.set(index);
+            }
+        });
+        binding.cardTypeSelect.checkIndex(SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.get());
+
+        // 卡片整理时的间隔
+        binding.arrangeCardOffset.setSliderOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser) SettingSaver.BLUEPRINT_CARD_ARRANGE_PADDING.set((int) value);
+        });
+        binding.arrangeCardOffset.setValue(SettingSaver.BLUEPRINT_CARD_ARRANGE_PADDING.get());
+
+        // 画布卡片链式添加
+        binding.chainAddSwitch.setOnSwitchClickListener(v -> SettingSaver.BLUEPRINT_CHAIN_ADD.set(binding.chainAddSwitch.isChecked()));
+        binding.chainAddSwitch.setChecked(SettingSaver.BLUEPRINT_CHAIN_ADD.get());
+
+        // 手动执行悬浮窗
+        binding.manualPlaySetting.setOnClickListener(v -> {
+            NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
+            controller.navigate(SettingViewDirections.actionSettingToSettingPlayView());
+        });
+
+        // 小窗优化
+        binding.supportFreeFormSwitch.setOnSwitchClickListener(v -> SettingSaver.FREE_FORM_OPTIMIZE.set(binding.supportFreeFormSwitch.isChecked()));
+        binding.supportFreeFormSwitch.setChecked(SettingSaver.FREE_FORM_OPTIMIZE.get());
+
+        // 主题（跟随系统/跟随时间/总是关闭/总是开启）
+        binding.themeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                View view = group.findViewById(checkedId);
+                int index = group.indexOfChild(view);
+                SettingSaver.NIGHT_MODE.set(index);
+            }
+        });
+        binding.themeSelect.checkIndex(SettingSaver.NIGHT_MODE.get());
+
+        // 动态颜色开关 + 自选颜色
+        binding.dynamicColorSwitch.setOnSwitchClickListener(v -> SettingSaver.DYNAMIC_COLOR.set(activity, binding.dynamicColorSwitch.isChecked()));
+        binding.dynamicColorSwitch.setOnClickListener(v -> ColorPickerPreview.showPicker(result -> {
+            SettingSaver.DYNAMIC_COLOR_OPTIONS.set(activity, result.getColor());
+            Toast.makeText(requireContext(), "颜色已应用", Toast.LENGTH_SHORT).show();
+        }, SettingSaver.DYNAMIC_COLOR_OPTIONS.get()));
+        binding.dynamicColorSwitch.setChecked(SettingSaver.DYNAMIC_COLOR.get());
+
+        PackageManager packageManager = activity.getPackageManager();
+        try {
+            PackageInfo packageInfo = packageManager.getPackageInfo(activity.getPackageName(), 0);
+            binding.versionText.setText(packageInfo.versionName + "(" + packageInfo.versionCode + ")");
+        } catch (Exception e) {
+            AppLog.e(e);
+        }
+        // 点击版本号查看应用内日志
+        binding.versionText.setOnClickListener(v -> showLogDialog());
 
         return binding.getRoot();
-    }
-
-    private void refreshHidBle() {
-        String mac = SettingSaver.HID_BLE_MAC.get();
-        if (mac == null || mac.trim().isEmpty()) {
-            binding.hidBleDevice.setDescription("未选择（请先在系统蓝牙里配对「鼠标键盘」）");
-        } else {
-            binding.hidBleDevice.setDescription(mac + (SettingSaver.HID_USE_BLE.get() ? "  ● 蓝牙直连中" : "  ○ 已选择"));
-        }
-    }
-
-    // 从已配对蓝牙设备中选择 ESP32 HID 设备（需先在系统蓝牙里完成配对）
-    private void pickBleDevice() {
-        MainActivity activity = (MainActivity) requireActivity();
-        activity.launcherBluetooth((code, data) -> {
-            if (code != Activity.RESULT_OK || !isAdded()) return;
-            android.bluetooth.BluetoothManager bm = (android.bluetooth.BluetoothManager)
-                    requireContext().getSystemService(Context.BLUETOOTH_SERVICE);
-            if (bm == null || bm.getAdapter() == null) {
-                Toast.makeText(requireContext(), "蓝牙不可用", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            java.util.Set<android.bluetooth.BluetoothDevice> bonded;
-            try {
-                bonded = bm.getAdapter().getBondedDevices();
-            } catch (SecurityException e) {
-                return;
-            }
-            if (bonded == null || bonded.isEmpty()) {
-                Toast.makeText(requireContext(), "没有已配对设备，请先在系统蓝牙里配对", Toast.LENGTH_LONG).show();
-                return;
-            }
-            java.util.List<android.bluetooth.BluetoothDevice> list = new java.util.ArrayList<>(bonded);
-            CharSequence[] names = new CharSequence[list.size()];
-            for (int i = 0; i < list.size(); i++) {
-                android.bluetooth.BluetoothDevice d = list.get(i);
-                String name;
-                try {
-                    name = d.getName();
-                } catch (SecurityException e) {
-                    name = null;
-                }
-                names[i] = (name == null || name.isEmpty() ? "未命名设备" : name) + "  (" + d.getAddress() + ")";
-            }
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(R.string.setting_hid_ble_device)
-                    .setItems(names, (dialog, which) -> {
-                        SettingSaver.HID_BLE_MAC.set(list.get(which).getAddress());
-                        refreshHidBle();
-                    })
-                    .setNegativeButton(R.string.cancel, null)
-                    .show();
-        });
     }
 
     private String maskKey(String key) {
@@ -535,83 +542,7 @@ public class SettingView extends Fragment {
         return key.substring(0, 4) + "****";
     }
 
-    /**
-     * 「偏好设置」区绑定（_65c）：上游重构把整个区域的控件点击逻辑弄丢了
-     * （布局在、代码无绑定，点什么都无反应）——逐项补回。
-     */
-    private void initPreferenceSettings() {
-        // ---- 任务设置 ----
-        binding.showTouchSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_GESTURE_TRACE.set(binding.showTouchSwitch.isChecked()));
-        binding.showTouchSwitch.setChecked(SettingSaver.TASK_GESTURE_TRACE.get());
-
-        binding.showTargetAreaSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_TARGET_MARK.set(binding.showTargetAreaSwitch.isChecked()));
-        binding.showTargetAreaSwitch.setChecked(SettingSaver.TASK_TARGET_MARK.get());
-
-        binding.taskTipsSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RUNNING_TIPS.set(binding.taskTipsSwitch.isChecked()));
-        binding.taskTipsSwitch.setChecked(SettingSaver.TASK_RUNNING_TIPS.get());
-
-        binding.detailLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_DETAIL_LOG.set(binding.detailLogSwitch.isChecked()));
-        binding.detailLogSwitch.setChecked(SettingSaver.TASK_DETAIL_LOG.get());
-
-        binding.resetLogSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_RESET_DETAIL_LOG.set(binding.resetLogSwitch.isChecked()));
-        binding.resetLogSwitch.setChecked(SettingSaver.TASK_RESET_DETAIL_LOG.get());
-
-        binding.volumeButtonExitSwitch.setOnSwitchClickListener(v -> SettingSaver.TASK_VOLUME_KEY_STOP.set(binding.volumeButtonExitSwitch.isChecked()));
-        binding.volumeButtonExitSwitch.setChecked(SettingSaver.TASK_VOLUME_KEY_STOP.get());
-
-        // ---- 画布设置 ----
-        binding.cardTypeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
-            int index = group.indexOfChild(group.findViewById(checkedId));
-            if (index >= 0) SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.set(index);
-        });
-        binding.cardTypeSelect.checkIndex(SettingSaver.BLUEPRINT_CARD_EXPAND_STATE.get());
-
-        binding.arrangeCardOffset.setSliderOnChangeListener((slider, value, fromUser) -> {
-            if (fromUser) SettingSaver.BLUEPRINT_CARD_ARRANGE_PADDING.set((int) value);
-        });
-        binding.arrangeCardOffset.setValue(SettingSaver.BLUEPRINT_CARD_ARRANGE_PADDING.get());
-
-        binding.chainAddSwitch.setOnSwitchClickListener(v -> SettingSaver.BLUEPRINT_CHAIN_ADD.set(binding.chainAddSwitch.isChecked()));
-        binding.chainAddSwitch.setChecked(SettingSaver.BLUEPRINT_CHAIN_ADD.get());
-
-        // ---- 偏好设置 ----
-        // 手动执行：进手动执行悬浮窗设置页（导航 action 已在 nav_main 定义）
-        binding.manualPlaySetting.setOnClickListener(v -> {
-            MainActivity activity = (MainActivity) getActivity();
-            if (activity != null) {
-                Navigation.findNavController(activity, R.id.conView)
-                        .navigate(SettingViewDirections.actionSettingToSettingPlayView());
-            }
-        });
-
-        binding.supportFreeFormSwitch.setOnSwitchClickListener(v -> SettingSaver.FREE_FORM_OPTIMIZE.set(binding.supportFreeFormSwitch.isChecked()));
-        binding.supportFreeFormSwitch.setChecked(SettingSaver.FREE_FORM_OPTIMIZE.get());
-
-        // 主题（跟随系统/跟随时间/总是关闭/总是开启），NightMode.set 内部会应用模式
-        binding.themeSelect.setOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
-            int index = group.indexOfChild(group.findViewById(checkedId));
-            if (index >= 0) SettingSaver.NIGHT_MODE.set(index);
-        });
-        binding.themeSelect.checkIndex(SettingSaver.NIGHT_MODE.get());
-
-        // 动态颜色开关 + 自选颜色（描述里"点击此处自选颜色"即整行点击）
-        binding.dynamicColorSwitch.setOnSwitchClickListener(v -> {
-            SettingSaver.DYNAMIC_COLOR.set(requireActivity(), binding.dynamicColorSwitch.isChecked());
-        });
-        binding.dynamicColorSwitch.setChecked(SettingSaver.DYNAMIC_COLOR.get());
-        // 与上游原版一致：整行点击打开取色悬浮窗（可选屏幕任意颜色/自定义），纯黑=壁纸主色调
-        binding.dynamicColorSwitch.setOnClickListener(v ->
-                top.bogey.touch_tool.ui.blueprint.picker.ColorPickerPreview.showPicker(
-                        result -> {
-                            SettingSaver.DYNAMIC_COLOR_OPTIONS.set(requireActivity(), result.getColor());
-                            Toast.makeText(requireContext(), "颜色已应用", Toast.LENGTH_SHORT).show();
-                        },
-                        SettingSaver.DYNAMIC_COLOR_OPTIONS.get()));
-    }
-
-    /** 安全的主线程调度：页面已退出（Fragment 未挂载）时静默丢弃，不再抛 IllegalStateException */
+    /** 安全的主线程调度：页面已退出（Fragment 未挂载）时静默丢弃 */
     private void runOnUi(Runnable r) {
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
             if (isAdded()) r.run();
@@ -720,7 +651,6 @@ public class SettingView extends Fragment {
     }
 
     // ---------------- HID 固件 OTA 升级 ----------------
-    // 流程：读 /info 确认设备可升级 → 选本地 .bin → 分块上传到 /update → 设备写另一分区并重启
     private void startHidOta() {
         String ip = SettingSaver.HID_DEVICE_IP.get();
         if (ip == null || ip.isEmpty()) {
@@ -747,7 +677,6 @@ public class SettingView extends Fragment {
     }
 
     private void showOtaDialog(String ip, String info) {
-        // 从 /info 的 JSON 里粗略取版本与芯片，取不到就原样展示
         String version = "-";
         String chip = "-";
         try {
@@ -849,7 +778,6 @@ public class SettingView extends Fragment {
                                 .show();
                         return;
                     }
-                    // 成功也再确认一次：等设备重启完成后读 /ping 看版本号是否真的变了
                     verifyOta(ip, message);
                 });
             }
@@ -896,30 +824,203 @@ public class SettingView extends Fragment {
         }, "hid-ota-verify").start();
     }
 
+    // 从已配对蓝牙设备中选择 ESP32 HID 设备（需先在系统蓝牙里完成配对）
+    private void pickBleDevice() {
+        MainActivity activity = (MainActivity) requireActivity();
+        activity.launcherBluetooth((code, data) -> {
+            if (code != Activity.RESULT_OK || !isAdded()) return;
+            android.bluetooth.BluetoothManager bm = (android.bluetooth.BluetoothManager)
+                    requireContext().getSystemService(Context.BLUETOOTH_SERVICE);
+            if (bm == null || bm.getAdapter() == null) {
+                Toast.makeText(requireContext(), "蓝牙不可用", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            java.util.Set<android.bluetooth.BluetoothDevice> bonded;
+            try {
+                bonded = bm.getAdapter().getBondedDevices();
+            } catch (SecurityException e) {
+                return;
+            }
+            if (bonded == null || bonded.isEmpty()) {
+                Toast.makeText(requireContext(), "没有已配对设备，请先在系统蓝牙里配对", Toast.LENGTH_LONG).show();
+                return;
+            }
+            java.util.List<android.bluetooth.BluetoothDevice> list = new java.util.ArrayList<>(bonded);
+            CharSequence[] names = new CharSequence[list.size()];
+            for (int i = 0; i < list.size(); i++) {
+                android.bluetooth.BluetoothDevice d = list.get(i);
+                String name;
+                try {
+                    name = d.getName();
+                } catch (SecurityException e) {
+                    name = null;
+                }
+                names[i] = (name == null || name.isEmpty() ? "未命名设备" : name) + "  (" + d.getAddress() + ")";
+            }
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.setting_hid_ble_device)
+                    .setItems(names, (dialog, which) -> {
+                        SettingSaver.HID_BLE_MAC.set(list.get(which).getAddress());
+                        refreshHidBle();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        });
+    }
+
+    private void refreshHidBle() {
+        String mac = SettingSaver.HID_BLE_MAC.get();
+        if (mac == null || mac.trim().isEmpty()) {
+            binding.hidBleDevice.setDescription("未选择（请先在系统蓝牙里配对「鼠标键盘」）");
+        } else {
+            binding.hidBleDevice.setDescription(mac + (SettingSaver.HID_USE_BLE.get() ? "  ● 蓝牙直连中" : "  ○ 已选择"));
+        }
+    }
+
+    // 版本号弹窗：查看应用内日志，纯文本展示时间、分类、标签与内容，可按分类筛选
+    private void showLogDialog() {
+        List<AppLog.Entry> logs = AppLog.getLogs();
+
+        DialogLogBinding dialogBinding = DialogLogBinding.inflate(getLayoutInflater());
+        LogAdapter adapter = new LogAdapter();
+        adapter.setLogs(logs);
+        dialogBinding.recyclerView.setAdapter(adapter);
+        refreshLogEmpty(dialogBinding, adapter);
+
+        // 分类筛选：全部加日志里出现过的分类，单选
+        List<String> categories = new ArrayList<>();
+        categories.add(null);
+        for (AppLog.Entry log : logs) {
+            if (!categories.contains(log.category())) categories.add(log.category());
+        }
+        for (String category : categories) {
+            Chip chip = new Chip(requireContext());
+            chip.setText(category == null ? getString(R.string.app_setting_log_filter_all) : category);
+            chip.setCheckable(true);
+            chip.setCheckedIconVisible(true);
+            chip.setChecked(category == null);
+            chip.setOnClickListener(v -> {
+                adapter.setCategoryFilter(category);
+                refreshLogEmpty(dialogBinding, adapter);
+            });
+            dialogBinding.categoryGroup.addView(chip);
+        }
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.app_setting_log_title)
+                .setView(dialogBinding.getRoot())
+                .setNeutralButton(R.string.clear, (dialog1, which) -> AppLog.clear())
+                .setPositiveButton(R.string.close, null)
+                .create();
+        // 宽高按屏幕比例定尺，保证列表撑满、按钮贴底
+        Window window = dialog.getWindow();
+        if (window != null) {
+            Rect area = DisplayUtil.getScreenArea(requireContext());
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.width = Math.round(area.width() * 0.9f);
+            params.height = Math.round(area.height() * 0.7f);
+            window.setAttributes(params);
+        }
+        dialog.setOnShowListener(d -> fillLogDialogHeight(dialog));
+        dialog.show();
+    }
+
+    // 日志只有几条时按钮会跟着内容上移，把自定义视图补到标题与按钮之外的剩余高度，按钮始终贴底
+    private void fillLogDialogHeight(AlertDialog dialog) {
+        View panel = dialog.findViewById(androidx.appcompat.R.id.parentPanel);
+        View custom = dialog.findViewById(androidx.appcompat.R.id.custom);
+        if (!(panel instanceof ViewGroup) || custom == null) return;
+        ViewGroup group = (ViewGroup) panel;
+        ViewGroup.LayoutParams panelParams = group.getLayoutParams();
+        panelParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        group.setLayoutParams(panelParams);
+        int[] attempts = {0};
+        group.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int used = 0;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (child == custom.getParent() || child.getVisibility() == View.GONE) continue;
+                    used += child.getHeight();
+                    ViewGroup.LayoutParams childParams = child.getLayoutParams();
+                    if (childParams instanceof ViewGroup.MarginLayoutParams) {
+                        ViewGroup.MarginLayoutParams marginParams = (ViewGroup.MarginLayoutParams) childParams;
+                        used += marginParams.topMargin + marginParams.bottomMargin;
+                    }
+                }
+                int height = group.getHeight() - used;
+                if (height <= 0 && attempts[0]++ < 3) return;
+                group.removeOnLayoutChangeListener(this);
+                if (height <= 0) return;
+                ViewGroup.LayoutParams customParams = custom.getLayoutParams();
+                customParams.height = height;
+                custom.setLayoutParams(customParams);
+            }
+        });
+    }
+
+    // 筛选后没有条目时显示空态
+    private void refreshLogEmpty(DialogLogBinding binding, LogAdapter adapter) {
+        binding.emptyText.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
+    }
+
     private void refreshNotificationCmd() {
         int notificationType = SettingSaver.PERMISSION_NOTIFICATION.get();
         boolean version = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM;
         binding.notificationTypeCmd.setVisibility(notificationType == 1 && version ? View.VISIBLE : View.GONE);
     }
 
-    @Override
-    public void onResume() {
-        super.onResume();
-        // 从系统授权页返回时刷新所有文件访问开关状态
-        if (binding.storageSwitch != null) {
-            boolean granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Environment.isExternalStorageManager() : SettingSaver.PERMISSION_STORAGE.get();
-            SettingSaver.PERMISSION_STORAGE.set(granted);
-            binding.storageSwitch.setChecked(granted);
+    // 角标按钮：有写安全设置权限时是重启服务，没有时是申请写入权限，两者同一套淡底配色
+    private void refreshHeroCorner(MainActivity activity) {
+        boolean granted = activity.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            binding.enableHero.setCornerIcon(R.drawable.icon_refresh, getString(R.string.app_setting_reload_button_text));
+            binding.enableHero.setOnCornerClickListener(v -> {
+                v.setEnabled(false);
+                if (activity.stopAccessibilityServiceBySecurePermission()) {
+                    binding.getRoot().postDelayed(() -> {
+                        SettingSaver.APP_SERVICE.set(true);
+                        activity.restartAccessibilityServiceBySecurePermission();
+                        Toast.makeText(activity, R.string.app_setting_reload_success, Toast.LENGTH_SHORT).show();
+                        try {
+                            binding.enableHero.setChecked(true);
+                            v.setEnabled(true);
+                        } catch (Exception ignored) {
+                        }
+                    }, 1000);
+                } else {
+                    Toast.makeText(activity, R.string.app_setting_reload_error, Toast.LENGTH_SHORT).show();
+                    v.setEnabled(true);
+                }
+            });
+        } else {
+            binding.enableHero.setCornerIcon(R.drawable.icon_adb, getString(R.string.app_setting_write_secure_settings));
+            binding.enableHero.setOnCornerClickListener(v -> {
+                MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.app_setting_auto_reload_title)
+                        .setMessage(R.string.app_setting_auto_reload_message);
+                String cmd = String.format("pm grant %s %s", activity.getPackageName(), Manifest.permission.WRITE_SECURE_SETTINGS);
+                if (SuperUser.getInstance().isValid()) {
+                    builder.setPositiveButton(R.string.setting_execute_shell, (dialog, which) -> {
+                                SuperUser.getInstance().runCommand(cmd);
+                                binding.getRoot().postDelayed(() -> refreshHeroCorner(activity), 500);
+                            })
+                            .setNegativeButton(R.string.setting_copy_shell, (dialog, which) -> AppUtil.copyToClipboard(requireContext(), cmd))
+                            .setNeutralButton(R.string.cancel, null)
+                            .show();
+                } else {
+                    builder.setPositiveButton(R.string.setting_copy_shell, (dialog, which) -> AppUtil.copyToClipboard(requireContext(), cmd))
+                            .setNegativeButton(R.string.cancel, null)
+                            .show();
+                }
+            });
         }
     }
 
-    private void refreshReloadService() {
-        boolean granted = requireActivity().checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
-        binding.reloadService.setVisibility(granted ? View.VISIBLE : View.GONE);
-    }
-
-    private void refreshAutoReloadService() {
-        boolean granted = requireActivity().checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
-        binding.autoReloadService.setVisibility(granted ? View.GONE : View.VISIBLE);
+    // 忽略电量行的说明随当前状态变化
+    private void refreshIgnoreBattery() {
+        boolean ignored = AppUtil.isIgnoredBattery(requireContext());
+        binding.ignoreBatterySetting.setDescription(getString(ignored ? R.string.app_setting_ignore_battery_on : R.string.app_setting_ignore_battery_off));
     }
 }

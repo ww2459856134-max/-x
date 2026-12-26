@@ -531,4 +531,18 @@
     <string name="app_setting_check_update">检查更新</string>
     <string name="app_setting_check_update_desc">从更新源检查并安装新版点击助手B</string>
     <string name="setting_update_source">更新源</string>
+    <!-- 设置页 UI 移植（mr-bogey/TouchTool）补充字符串 -->
+    <string name="app_setting_auto_backup_now">立即备份</string>
+    <string name="app_setting_log_empty">暂无日志</string>
+    <string name="manual_play_group_action">操作</string>
+    <string name="manual_play_group_display">显示</string>
+    <string name="manual_play_group_size">尺寸</string>
+<string name="setting_hero_on">已启用</string>
+<string name="setting_hero_off">点此启用</string>
+<string name="setting_value_current_text">当前：%1$s</string>
+<string name="app_setting_write_secure_settings">写入安全设置</string>
+<string name="app_setting_ignore_battery_on">已忽略电量限制</string>
+<string name="app_setting_ignore_battery_off">未忽略，点击前往设置</string>
+<string name="app_setting_log_title">日志</string>
+<string name="app_setting_log_filter_all">全部</string>
 </resources>
