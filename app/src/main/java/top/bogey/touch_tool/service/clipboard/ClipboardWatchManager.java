@@ -178,22 +178,26 @@ public final class ClipboardWatchManager {
     public void onShizukuClipChanged(Context context) {
         ensureBaseline(context);
         if (!screenOn(context)) return;
-        if (lastReadFoundNew) return;
+        // 同 onSystemClipChanged：反射回调是最精确的信号，不受 lastReadFoundNew 拦截
         lastSignalPkg = foregroundPkg(context);
         String content = readDirect(context);
         if (content != null && !content.equals(lastContent)) {
             deliver(context, content);
             lastReadFoundNew = true;
+            lastPollAt = SystemClock.uptimeMillis();
             return;
         }
         debugLog("信号捕获", "Shizuku 反射监听回调");
-        scheduleActionRead(context);
+        scheduleForcedRead(context);
     }
 
     /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
-    public void onSystemClipChanged(Context context) {        ensureBaseline(context);
+    public void onSystemClipChanged(Context context) {
+        ensureBaseline(context);
         if (!screenOn(context)) return;
-        if (lastReadFoundNew) return;
+        // 注意：不能用 lastReadFoundNew 拦在这里——弱信号（窗口切换等）经常在剪贴板
+        // 写入前就抢读，读到旧值也会置位该标志；若系统回调被拦，新内容永远无法交付。
+        // 系统回调是最精确的信号，任何情况下都允许直读 + 强制读取。
         // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）
         lastSignalPkg = foregroundPkg(context);
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
@@ -202,10 +206,11 @@ public final class ClipboardWatchManager {
         if (content != null && !content.equals(lastContent)) {
             deliver(context, content);
             lastReadFoundNew = true;
+            lastPollAt = SystemClock.uptimeMillis(); // 防止随后的弱信号重复弹窗
             return;
         }
         debugLog("信号捕获", "系统剪贴板变化回调");
-        scheduleActionRead(context);
+        scheduleForcedRead(context);
     }
 
     /** 无障碍事件分发入口 */
@@ -308,6 +313,17 @@ public final class ClipboardWatchManager {
         handler.postDelayed(() -> readOnce(context, true), 50);
     }
 
+    /**
+     * 强制读取：系统回调/反射回调专用，绕过 150ms 节流。
+     * 场景：弱信号先弹窗读到旧值（剪贴板尚未写入），随后真回调到达时若被节流
+     * 挡掉，新内容就永远错过——精确信号不允许节流。
+     */
+    private void scheduleForcedRead(Context context) {
+        lastReadFoundNew = false;
+        if (handler == null) handler = new Handler(Looper.getMainLooper());
+        handler.postDelayed(() -> readOnce(context, true), 50);
+    }
+
     /** SELECTION/被抑制的 ACTION 路径：等选区/动画稳定后再读 */
     private void scheduleSettledRead(Context context) {
         if (handler == null) handler = new Handler(Looper.getMainLooper());
@@ -384,8 +400,10 @@ public final class ClipboardWatchManager {
     /** 首读/补读命中后的收尾：去重交付、移除窗口、必要时安排二次读取 */
     private void finishRead(Context context, WindowManager wm, View view, boolean allowSecondRead, int attempt, String content) {
         if (content != null) {
-            deliver(context, content);
-            lastReadFoundNew = true;
+            // 只有真正交付了新内容才置位；读到旧值不能置位，否则后续的系统回调/
+            // 反射回调会被 lastReadFoundNew 拦截，新内容永远无法交付
+            boolean delivered = deliver(context, content);
+            lastReadFoundNew = delivered;
         }
         if (focusView == view) {
             try {
@@ -415,8 +433,8 @@ public final class ClipboardWatchManager {
         finishRead(context, wm, view, allowSecondRead, attempt, null);
     }
 
-    /** 去重 + 交付；读到旧内容时累计无变化冷却 */
-    private void deliver(Context context, String content) {
+    /** 去重 + 交付；读到旧内容时累计无变化冷却。返回是否真正交付了新内容 */
+    private boolean deliver(Context context, String content) {
         if (content.equals(lastContent)) {
             noChangeStreak++;
             if (noChangeStreak >= NO_CHANGE_COOLDOWN_STREAK && SystemClock.uptimeMillis() >= cooldownUntil) {
@@ -424,7 +442,7 @@ public final class ClipboardWatchManager {
                 noChangeStreak = 0;
                 debugLog("焦点读取", "连续读到旧内容，点击信号冷却 5 秒");
             }
-            return;
+            return false;
         }
         noChangeStreak = 0;
         cooldownUntil = 0;
@@ -432,6 +450,7 @@ public final class ClipboardWatchManager {
         AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length()
                 + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
+        return true;
     }
 
     /** 普通通道读剪贴板原文（不更新去重状态） */
