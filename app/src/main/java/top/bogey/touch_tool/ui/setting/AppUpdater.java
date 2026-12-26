@@ -256,6 +256,22 @@ public final class AppUpdater {
         check(activity, false);
     }
 
+    /** 安全关闭对话框：Activity 销毁后 DecorView 已 detach，直接 dismiss 会崩溃 */
+    private static void safeDismiss(android.app.Dialog dialog) {
+        if (dialog == null) return;
+        try {
+            if (dialog.getContext() instanceof Activity) {
+                Activity owner = (Activity) dialog.getContext();
+                if (owner.isFinishing() || owner.isDestroyed()) return;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            dialog.dismiss();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void check(Activity activity, boolean manual) {
         // 自动检查被占时让路；手动检查可抢占（递增序号使旧检查结果作废）
         if (!manual && busy) return;
@@ -292,10 +308,15 @@ public final class AppUpdater {
             final Exception error = failure;
             handler.post(() -> {
                 if (seq != CHECK_SEQ.get()) return;
-                if (loading != null) loading.dismiss();
+                // 必须先判 Activity 状态再 dismiss：检查期间 Activity 销毁的话
+                // 对话框已 detach，直接 dismiss 会抛 IllegalArgumentException 崩溃
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    busy = false;
+                    return;
+                }
+                safeDismiss(loading);
                 if (loading != null && checkingDialog == loading) checkingDialog = null;
                 busy = false;
-                if (activity.isFinishing() || activity.isDestroyed()) return;
                 if (found == null) {
                     if (manual) {
                         new MaterialAlertDialogBuilder(activity)
@@ -787,7 +808,7 @@ public final class AppUpdater {
         new Thread(() -> {
             try {
                 if (target.isFile() && verifyFile(target, release)) {
-                    handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
+                    handler.post(() -> { safeDismiss(progress); confirmInstall(activity, release, target); });
                     return;
                 }
                 if (target.isFile()) target.delete();
@@ -813,7 +834,7 @@ public final class AppUpdater {
                         downloadSource(release, url, target, part, bar, handler, progress, cancelled);
                         if (release.size > 0 && target.length() != release.size) throw new Exception("APK 大小不正确");
                         if (!verifyFile(target, release)) throw new Exception("APK SHA-256 校验失败");
-                        handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
+                        handler.post(() -> { safeDismiss(progress); confirmInstall(activity, release, target); });
                         return;
                     } catch (Exception error) {
                         lastError = error;
@@ -823,7 +844,7 @@ public final class AppUpdater {
                             final String next = forced.get();
                             forced.set(null);
                             cancelled.set(false);
-                            handler.post(() -> { progress.dismiss(); downloadAndInstall(activity, release, next); });
+                            handler.post(() -> { safeDismiss(progress); downloadAndInstall(activity, release, next); });
                             return;
                         }
                         if (cancelled.get()) throw error;
@@ -836,7 +857,7 @@ public final class AppUpdater {
                 if (target.isFile() && !verifyFile(target, release)) target.delete();
                 final String next = forced.get();
                 handler.post(() -> {
-                    progress.dismiss();
+                    safeDismiss(progress);
                     if (next != null) {
                         downloadAndInstall(activity, release, next);
                     } else if (cancelled.get()) {
@@ -1184,7 +1205,7 @@ public final class AppUpdater {
                     moveToTarget(deltaOut, target);
                     diag(activity, "delta ok: base=" + info.baseCode + " " + patchFile.getName());
                     cleanupOldUpdates(activity, release.versionCode);
-                    handler.post(() -> { progress.dismiss(); confirmInstall(activity, release, target); });
+                    handler.post(() -> { safeDismiss(progress); confirmInstall(activity, release, target); });
                     return true;
                 } catch (Exception error) {
                     lastError = error;
