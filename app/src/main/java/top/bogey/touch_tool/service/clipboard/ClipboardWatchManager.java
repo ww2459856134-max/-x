@@ -180,7 +180,7 @@ public final class ClipboardWatchManager {
         // 注意：取不到时保留无障碍事件里已记录的来源，不能覆盖成 null——
         // 否则「填了来源名单」的任务会因来源未知而静默不触发
         String fgPkg = foregroundPkg(context);
-        if (fgPkg != null) lastSignalPkg = fgPkg;
+        if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
         // 直读加速：回调时若读得到（不被焦点检查拦），零延迟直接交付；
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
         String content = readDirect(context);
@@ -199,7 +199,9 @@ public final class ClipboardWatchManager {
         ensureBaseline(context);
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : null;
-        if (pkg != null && !pkg.equals(context.getPackageName())) lastSignalPkg = pkg;
+        // 系统代理包（MIUI 内容扩展等）的事件不作为来源：QQ 里复制时 MIUI 会弹
+        // 内容扩展窗口写入剪贴板，来源若记成它，来源过滤就会全部落空
+        if (pkg != null && !pkg.equals(context.getPackageName()) && !isClipProxyPackage(pkg)) lastSignalPkg = pkg;
         switch (event.getEventType()) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
                 handleWindowChanged(context, pkg);
@@ -414,6 +416,12 @@ public final class ClipboardWatchManager {
         noChangeStreak = 0;
         cooldownUntil = 0;
         saveBaseline(context, content);
+        // 交付兜底：来源缺失或被系统代理包污染时，用前台应用补一次
+        // （用户刚复制完，前台大概率就是真实来源）
+        if (lastSignalPkg == null || isClipProxyPackage(lastSignalPkg)) {
+            String fg = foregroundPkg(context);
+            if (fg != null && !isClipProxyPackage(fg)) lastSignalPkg = fg;
+        }
         AppLog.add("Clip", "检测到新剪贴板内容", "长度=" + content.length()
                 + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
@@ -510,6 +518,15 @@ public final class ClipboardWatchManager {
                 || pkg.contains("security")
                 || pkg.contains("biometric")
                 || pkg.contains("faceunlock");
+    }
+
+    /** 系统剪贴板代理包：MIUI 内容扩展（全能剪贴板）等代真实应用写入剪贴板的系统服务，
+     *  它们的窗口事件不能作为复制来源，否则来源过滤全部落空 */
+    private boolean isClipProxyPackage(String pkg) {
+        if (pkg == null) return false;
+        return pkg.equals("com.miui.contentextension")
+                || pkg.equals("com.android.systemui")
+                || pkg.equals("com.miui.securitycenter");
     }
 
     private boolean systemDialogRecently() {
