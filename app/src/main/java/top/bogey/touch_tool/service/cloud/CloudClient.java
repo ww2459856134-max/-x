@@ -37,6 +37,8 @@ public final class CloudClient {
     private static final String HOST = "bemfa.com";
     private static final int PORT = 8344;
     private static final String CREATE_TOPIC_API = "https://pro.bemfa.com/v1/createTopic";
+    private static final java.util.regex.Pattern TOPIC_PATTERN = java.util.regex.Pattern.compile("^[A-Za-z0-9]{1,32}$");
+    private static final int MAX_MSG_LENGTH = 1024;
 
     private static final AtomicBoolean running = new AtomicBoolean(false);
     private static volatile Thread workerThread;
@@ -63,6 +65,11 @@ public final class CloudClient {
                             continue;
                         }
                         if (topic == null || topic.isEmpty()) continue;
+                        // 主题合法性校验：巴法云主题仅允许字母数字，非法主题会导致建主题/订阅静默失败
+                        if (!TOPIC_PATTERN.matcher(topic).matches()) {
+                            AppLog.d("Cloud", "任务[" + task.getTitle() + "]的主题「" + topic + "」不合法（仅允许字母和数字），已跳过");
+                            continue;
+                        }
                         configs.computeIfAbsent(uid, k -> new LinkedHashSet<>()).add(topic);
                     }
                 }
@@ -209,8 +216,13 @@ public final class CloudClient {
             Map<String, String> fields = parseFields(line);
             String cmd = fields.get("cmd");
             String topic = fields.get("topic");
-            String msg = fields.get("msg");
-            if ("2".equals(cmd) && topic != null && msg != null && uid.equals(fields.get("uid"))) {
+            if ("2".equals(cmd) && topic != null && uid.equals(fields.get("uid"))) {
+                // 消息内容取 "msg=" 之后的全部原文：消息本身可能含 & 分隔符，不能按 & 切分
+                int msgIdx = line.indexOf("&msg=");
+                if (msgIdx < 0) continue;
+                String msg = line.substring(msgIdx + 5);
+                if (msg.isEmpty()) continue;
+                if (msg.length() > MAX_MSG_LENGTH) msg = msg.substring(0, MAX_MSG_LENGTH);
                 // 容错：主题可能带 /set /up /app 等指令后缀
                 int slash = topic.indexOf('/');
                 if (slash > 0) topic = topic.substring(0, slash);
