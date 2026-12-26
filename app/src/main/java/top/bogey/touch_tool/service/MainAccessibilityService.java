@@ -278,6 +278,7 @@ public class MainAccessibilityService extends AccessibilityService {
             resetAllAlarm();
             resetAllBroadcast();
             resetAllFileObservers();
+            updateWebhookServer();
             replaceNodeAppear(null);
             updateGeofenceListener();
             rebuildTaskButtons();
@@ -298,6 +299,7 @@ public class MainAccessibilityService extends AccessibilityService {
             cancelAllAlarm();
             cancelAllBroadcast();
             cancelAllFileObservers();
+            top.bogey.touch_tool.service.webhook.WebhookServer.stop();
             nodeAppearEnabled = false;
             if (geofenceListener != null && locationManager != null) locationManager.removeUpdates(geofenceListener);
             geofenceListener = null;
@@ -904,6 +906,25 @@ public class MainAccessibilityService extends AccessibilityService {
             observer.stopWatching();
         }
         fileObservers.clear();
+    }
+
+    // Webhook 触发器：存在启用中的 WebhookStartAction 时保持 HTTP 服务运行，否则停止
+    public void updateWebhookServer() {
+        boolean need = false;
+        for (Task task : TaskSaver.getInstance().getTasks(top.bogey.touch_tool.bean.action.start.WebhookStartAction.class)) {
+            for (Action action : task.getActions(top.bogey.touch_tool.bean.action.start.WebhookStartAction.class)) {
+                if (action instanceof top.bogey.touch_tool.bean.action.start.WebhookStartAction webhook && webhook.isEnable()) {
+                    need = true;
+                    break;
+                }
+            }
+            if (need) break;
+        }
+        if (need && !top.bogey.touch_tool.service.webhook.WebhookServer.isRunning()) {
+            top.bogey.touch_tool.service.webhook.WebhookServer.start();
+        } else if (!need && top.bogey.touch_tool.service.webhook.WebhookServer.isRunning()) {
+            top.bogey.touch_tool.service.webhook.WebhookServer.stop();
+        }
     }
 
     public void cancelFileObserver(Task task, FileStartAction fileStartAction) {

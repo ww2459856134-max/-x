@@ -310,6 +310,7 @@ public class TaskSaver {
             service.replaceAlarm(task);
             service.replaceBroadcast(task);
             service.replaceFileObserver(task);
+            service.updateWebhookServer();
             service.replaceNodeAppear(task);
             service.updateGeofenceListener();
             service.rebuildTaskButtons();
@@ -329,6 +330,7 @@ public class TaskSaver {
             service.replaceAlarm(task);
             service.replaceBroadcast(task);
             service.replaceFileObserver(task);
+            service.updateWebhookServer();
             service.replaceNodeAppear(task);
             service.updateGeofenceListener();
             service.rebuildTaskButtons();

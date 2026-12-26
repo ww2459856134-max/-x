@@ -306,5 +306,8 @@ public enum ActionType {
     VD_SET_TARGET,
     VD_GET_ALL,
 
+    // Webhook 触发（加在末尾，避免 ordinal 变化破坏 CardLayoutEngineKt 的映射表）
+    WEBHOOK_START,
+
     // 手柄
 }

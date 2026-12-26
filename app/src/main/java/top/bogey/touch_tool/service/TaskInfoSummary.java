@@ -509,6 +509,17 @@ public class TaskInfoSummary {
         tryStartActions(FileStartAction.class);
     }
 
+    private volatile WebhookInfo webhookInfo;
+
+    public WebhookInfo getWebhookInfo() {
+        return webhookInfo;
+    }
+
+    public void setWebhookInfo(String path, Map<String, String> params, String body) {
+        webhookInfo = new WebhookInfo(path, params, body);
+        tryStartActions(top.bogey.touch_tool.bean.action.start.WebhookStartAction.class);
+    }
+
     public LocationInfo getLocationInfo() {
         return locationInfo;
     }
@@ -589,6 +600,9 @@ public class TaskInfoSummary {
     }
 
     public record FileEventInfo(String path, String event) {
+    }
+
+    public record WebhookInfo(String path, Map<String, String> params, String body) {
     }
 
     public record LocationInfo(double lat, double lng) {

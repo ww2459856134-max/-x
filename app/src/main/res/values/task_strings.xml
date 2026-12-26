@@ -107,6 +107,12 @@
     <string name="out_call_start_action_url">链接</string>
     <string name="out_call_start_action_shortcut">快捷方式</string>
 
+    <string name="webhook_start_action">Webhook 触发</string>
+    <string name="webhook_start_action_desc">手机开启 HTTP 服务后，任何设备访问指定网址即可触发任务并传参（如 http://手机IP:8765/路径?key=value）</string>
+    <string name="webhook_start_action_path">路径</string>
+    <string name="webhook_start_action_params">参数</string>
+    <string name="webhook_start_action_body">请求体</string>
+
     <!-- 动作-Logic -->
     <string name="if_action">如果…就…</string>
     <string name="if_action_desc">条件满足时执行，支持多条件组合</string>
