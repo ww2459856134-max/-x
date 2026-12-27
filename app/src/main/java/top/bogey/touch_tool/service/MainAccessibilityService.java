@@ -1123,10 +1123,7 @@ public class MainAccessibilityService extends AccessibilityService {
             () -> ClipboardWatchManager.getInstance().onSystemClipChanged(this);
 
     public void updateClipboardWatcher() {
-        // 剪贴板历史开关独立生效（2231）：即使没有任何剪贴板触发任务，
-        // 开关打开也要保持监听运行——deliverNew 只记历史不通知任务，无副作用
-        boolean need = hasEnabledActions(ClipboardStartAction.class)
-                || top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.get();
+        boolean need = hasEnabledActions(ClipboardStartAction.class);
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_LISTEN_MODE.get();
         boolean modeChanged = clipboardPolling && clipListenMode != mode;
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1170,7 +1167,7 @@ public class MainAccessibilityService extends AccessibilityService {
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;
             clipListenMode = -1;
-            AppLog.add("Clip", "监听停止", "没有启用的剪贴板触发任务，剪贴板历史开关也未打开");
+            AppLog.add("Clip", "监听停止", "没有启用的剪贴板触发任务");
             ClipboardWatchManager.getInstance().stopAll();
             try {
                 clipboard.removePrimaryClipChangedListener(clipChangedListener);
