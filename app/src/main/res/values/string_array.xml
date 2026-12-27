@@ -98,6 +98,10 @@
         <item>翻回正面</item>
         <item>靠近遮挡</item>
         <item>离开遮挡</item>
+        <item>光线变暗</item>
+        <item>光线变亮</item>
+        <item>快速旋转</item>
+        <item>计步</item>
     </string-array>
 
     <string-array name="network_state">

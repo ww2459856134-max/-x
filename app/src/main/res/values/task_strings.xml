@@ -123,7 +123,8 @@
     <string name="sensor_start_action">传感器触发</string>
     <string name="sensor_start_action_desc">摇一摇、翻转手机、遮挡距离传感器等动作触发任务；仅在有启用任务时监听，几乎不耗电</string>
     <string name="sensor_start_action_event">触发事件</string>
-    <string name="sensor_start_action_sensitivity">摇动灵敏度（m/s²，越小越灵敏）</string>
+    <string name="sensor_start_action_sensitivity">灵敏度</string>
+    <string name="sensor_start_action_step_interval">步数间隔</string>
     <string name="sensor_start_action_value">事件数据</string>
     <string name="cloud_start_action_desc">通过巴法云消息通道实现外网触发：任何设备访问一行网址（或接入小爱同学）即可远程执行任务，无需内网穿透。私钥先在「设置 → 云端触发私钥」配置，主题由 App 自动创建</string>
     <string name="cloud_start_action_topic">主题</string>

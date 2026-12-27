@@ -1188,7 +1188,7 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 有启用的传感器触发任务时注册监听，没有则注销（任务保存钩子调用） */
     public void updateSensorWatcher() {
         top.bogey.touch_tool.service.sensor.SensorWatchManager.getInstance()
-                .setEnabled(hasEnabledActions(top.bogey.touch_tool.bean.action.start.SensorStartAction.class), this);
+                .setEnabled(top.bogey.touch_tool.service.sensor.SensorWatchManager.collectRequiredEvents(), this);
     }
 
     // 传感器触发 ------------------------------------------------------------------------ end
