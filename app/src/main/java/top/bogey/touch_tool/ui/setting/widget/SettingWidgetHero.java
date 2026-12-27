@@ -93,8 +93,6 @@ public class SettingWidgetHero extends FrameLayout {
         }
 
         binding.getRoot().setCardBackgroundColor(containerColor);
-        // 花瓣底座（2234）：半透明前景色，与右上角图标按钮同款呼应，图标 tint 保持前景色
-        binding.icon.setBackgroundTintList(ColorStateList.valueOf(withAlpha(contentColor, 0.18f)));
         binding.icon.setImageTintList(ColorStateList.valueOf(contentColor));
         binding.title.setTextColor(contentColor);
         binding.state.setTextColor(withAlpha(contentColor, 0.78f));

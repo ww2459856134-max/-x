@@ -15,7 +15,6 @@ import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.databinding.WidgetSettingNormalBinding;
 
 public class SettingWidgetNormal extends FrameLayout {
-
     private final WidgetSettingNormalBinding binding;
 
     public SettingWidgetNormal(@NonNull Context context, @Nullable AttributeSet attrs) {
@@ -27,7 +26,6 @@ public class SettingWidgetNormal extends FrameLayout {
         try (TypedArray typedArray = context.obtainStyledAttributes(attrs, R.styleable.SettingWidgetNormal)) {
             int icon = typedArray.getResourceId(R.styleable.SettingWidgetNormal_icon, 0);
             binding.icon.setImageResource(icon);
-            SettingFlowerTint.apply(binding.icon, icon);
 
             String title = typedArray.getString(R.styleable.SettingWidgetNormal_title);
             binding.title.setText(title);
