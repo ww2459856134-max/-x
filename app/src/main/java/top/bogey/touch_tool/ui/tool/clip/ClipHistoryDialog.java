@@ -41,8 +41,14 @@ public final class ClipHistoryDialog {
         TextView empty = binding.clipHistoryEmpty;
         empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
         binding.clipHistorySwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.get());
-        binding.clipHistorySwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
-                top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.set(isChecked));
+        binding.clipHistorySwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.set(isChecked);
+            // 开关独立生效（2231）：切换时让无障碍服务立即挂起/解除监听，
+            // 不需要存在剪贴板触发任务（服务未运行时仅保存，下次启动生效）
+            top.bogey.touch_tool.service.MainAccessibilityService service =
+                    top.bogey.touch_tool.MainApplication.getInstance().getService();
+            if (service != null) service.updateClipboardWatcher();
+        });
 
         BaseAdapter adapter = new BaseAdapter() {
             @Override

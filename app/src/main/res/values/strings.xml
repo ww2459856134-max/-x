@@ -383,7 +383,7 @@
     <string name="permission_setting">权限设置</string>
     <string name="clipboard_history_tool">剪贴板历史</string>
     <string name="clipboard_history_enable">记录剪贴板历史</string>
-    <string name="clipboard_history_empty">暂无历史记录\n打开上方「记录剪贴板历史」并保持剪贴板监听开启，复制的内容就会出现在这里</string>
+    <string name="clipboard_history_empty">暂无历史记录\n打开上方「记录剪贴板历史」开关即可，无需剪贴板触发任务，复制的内容会自动出现在这里</string>
     <string name="clipboard_history_cleared">已清空剪贴板历史</string>
     <string name="clipboard_history_copied">已复制到剪贴板</string>
 
