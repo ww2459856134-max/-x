@@ -33,6 +33,7 @@ public class ActionMap {
                     ActionType.WEBHOOK_START,
                     ActionType.CLOUD_START,
                     ActionType.CLIPBOARD_START,
+                    ActionType.SENSOR_START,
                     ActionType.CUSTOM_START,
                     ActionType.CUSTOM_END
             ));

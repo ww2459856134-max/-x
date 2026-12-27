@@ -92,6 +92,14 @@
         <item>充满了</item>
     </string-array>
 
+    <string-array name="sensor_events">
+        <item>摇一摇</item>
+        <item>翻转朝下</item>
+        <item>翻回正面</item>
+        <item>靠近遮挡</item>
+        <item>离开遮挡</item>
+    </string-array>
+
     <string-array name="network_state">
         <item>无网络</item>
         <item>移动网络</item>

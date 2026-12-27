@@ -546,6 +546,17 @@ public class TaskInfoSummary {
         tryStartActions(top.bogey.touch_tool.bean.action.start.ClipboardStartAction.class);
     }
 
+    private volatile SensorInfo sensorInfo;
+
+    public SensorInfo getSensorInfo() {
+        return sensorInfo;
+    }
+
+    public void setSensorInfo(int eventType, String detail) {
+        sensorInfo = new SensorInfo(eventType, detail);
+        tryStartActions(top.bogey.touch_tool.bean.action.start.SensorStartAction.class);
+    }
+
     public LocationInfo getLocationInfo() {
         return locationInfo;
     }
@@ -636,6 +647,10 @@ public class TaskInfoSummary {
 
     /** content 剪贴板文本；sourcePkg 复制来源应用包名（未知为 null），供触发器做来源过滤 */
     public record ClipboardInfo(String content, String sourcePkg) {
+    }
+
+    /** eventType 事件类型（R.array.sensor_events 索引）；detail 事件数值（加速度偏移量/距离值） */
+    public record SensorInfo(int eventType, String detail) {
     }
 
     public record LocationInfo(double lat, double lng) {

@@ -298,6 +298,7 @@ public class MainAccessibilityService extends AccessibilityService {
             updateWebhookServer();
             updateCloudClient();
             updateClipboardWatcher();
+            updateSensorWatcher();
             replaceNodeAppear(null);
             updateGeofenceListener();
             rebuildTaskButtons();
@@ -319,6 +320,7 @@ public class MainAccessibilityService extends AccessibilityService {
             cancelAllBroadcast();
             cancelAllFileObservers();
             updateClipboardWatcher();
+            updateSensorWatcher();
             top.bogey.touch_tool.service.webhook.WebhookServer.stop();
             top.bogey.touch_tool.service.cloud.CloudClient.stop();
             nodeAppearEnabled = false;
@@ -1180,6 +1182,16 @@ public class MainAccessibilityService extends AccessibilityService {
     public void markClipboardWrite(String content) {
         ClipboardWatchManager.getInstance().markWrite(content);
     }
+
+    // 传感器触发 ------------------------------------------------------------------------ start
+
+    /** 有启用的传感器触发任务时注册监听，没有则注销（任务保存钩子调用） */
+    public void updateSensorWatcher() {
+        top.bogey.touch_tool.service.sensor.SensorWatchManager.getInstance()
+                .setEnabled(hasEnabledActions(top.bogey.touch_tool.bean.action.start.SensorStartAction.class), this);
+    }
+
+    // 传感器触发 ------------------------------------------------------------------------ end
 
     // 剪贴板触发器 ------------------------------------------------------------------------ end
 

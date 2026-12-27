@@ -315,5 +315,8 @@ public enum ActionType {
     // 剪贴板触发（无障碍服务读剪贴板，Android 10+ 可行的唯一路径）
     CLIPBOARD_START,
 
+    // 传感器触发（摇一摇/翻转/距离传感器）
+    SENSOR_START,
+
     // 手柄
 }

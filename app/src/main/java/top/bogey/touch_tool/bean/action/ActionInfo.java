@@ -276,6 +276,7 @@ public class ActionInfo {
     private final static ActionInfo WEBHOOK_START_INFO = new ActionInfo(ActionType.WEBHOOK_START, WebhookStartAction.class, R.drawable.icon_autoplay, R.string.webhook_start_action, R.string.webhook_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo CLOUD_START_INFO = new ActionInfo(ActionType.CLOUD_START, top.bogey.touch_tool.bean.action.start.CloudStartAction.class, R.drawable.icon_autoplay, R.string.cloud_start_action, R.string.cloud_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo CLIPBOARD_START_INFO = new ActionInfo(ActionType.CLIPBOARD_START, top.bogey.touch_tool.bean.action.start.ClipboardStartAction.class, R.drawable.icon_content_copy, R.string.clipboard_start_action, R.string.clipboard_start_action_desc, 0, NormalActionCard.class);
+    private final static ActionInfo SENSOR_START_INFO = new ActionInfo(ActionType.SENSOR_START, top.bogey.touch_tool.bean.action.start.SensorStartAction.class, R.drawable.icon_refresh, R.string.sensor_start_action, R.string.sensor_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo FILE_START_INFO = new ActionInfo(ActionType.FILE_START, FileStartAction.class, R.drawable.icon_folder, R.string.file_start_action, R.string.file_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo QUICK_TILE_START_INFO = new ActionInfo(ActionType.QUICK_TILE_START, QuickTileStartAction.class, R.drawable.icon_widgets, R.string.quick_tile_start_action, R.string.quick_tile_start_action_desc, 0, NormalActionCard.class);
     private final static ActionInfo GEOFENCE_START_INFO = new ActionInfo(ActionType.GEOFENCE_START, GeofenceStartAction.class, R.drawable.icon_map, R.string.geofence_start_action, R.string.geofence_start_action_desc, 0, NormalActionCard.class);
@@ -579,6 +580,7 @@ public class ActionInfo {
             case WEBHOOK_START -> WEBHOOK_START_INFO;
             case CLOUD_START -> CLOUD_START_INFO;
             case CLIPBOARD_START -> CLIPBOARD_START_INFO;
+            case SENSOR_START -> SENSOR_START_INFO;
             case FILE_START -> FILE_START_INFO;
             case QUICK_TILE_START -> QUICK_TILE_START_INFO;
             case GEOFENCE_START -> GEOFENCE_START_INFO;
