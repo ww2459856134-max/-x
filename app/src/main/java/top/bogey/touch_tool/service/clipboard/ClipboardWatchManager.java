@@ -508,7 +508,7 @@ public final class ClipboardWatchManager {
             if (noChangeStreak >= NO_CHANGE_COOLDOWN_STREAK && SystemClock.uptimeMillis() >= cooldownUntil) {
                 cooldownUntil = SystemClock.uptimeMillis() + NO_CHANGE_COOLDOWN_MS;
                 noChangeStreak = 0;
-                debugLog("焦点读取", "连续读到旧内容，点击信号冷却 5 秒");
+                debugLog("读取", "连续读到旧内容，点击信号冷却 5 秒");
             }
             return false;
         }
@@ -561,7 +561,7 @@ public final class ClipboardWatchManager {
     private void shellRead(Context context, int attempt) {
         if (lastReadFoundNew) return;
         String content = readViaShizuku();
-        debugLog("焦点读取", "Shizuku 直读" + (content == null ? "不可用" : "长度=" + content.length()));
+        debugLog("Shell 直读", "Shizuku 直读" + (content == null ? "不可用" : "长度=" + content.length()));
         if (content != null) {
             boolean delivered = deliver(context, content);
             lastReadFoundNew = delivered;
@@ -598,7 +598,7 @@ public final class ClipboardWatchManager {
                         long now = SystemClock.uptimeMillis();
                         if (now - lastNonTextLogAt > 10000) {
                             lastNonTextLogAt = now;
-                            AppLog.add("Clip", "焦点读取", "剪贴板为非文本内容（" + mime + "），仅支持文本触发");
+                            AppLog.add("Clip", "读取", "剪贴板为非文本内容（" + mime + "），仅支持文本触发");
                         }
                         return null;
                     }
