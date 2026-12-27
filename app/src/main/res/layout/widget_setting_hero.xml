@@ -24,9 +24,9 @@
             <!-- 普通 ImageView：花瓣底座不被裁剪（2235） -->
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/icon"
-                android:layout_width="?attr/smallIconButtonSize"
-                android:layout_height="?attr/smallIconButtonSize"
-                android:padding="7dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:padding="6dp"
                 android:scaleType="fitCenter"
                 android:background="@drawable/flower_base" />
 

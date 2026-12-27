@@ -18,9 +18,9 @@
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/icon"
             style="@style/Widget.Material3.ImageView.ListItem.LeadingIcon"
-            android:layout_width="?attr/smallIconButtonSize"
-            android:layout_height="?attr/smallIconButtonSize"
-            android:padding="7dp"
+            android:layout_width="32dp"
+                android:layout_height="32dp"
+            android:padding="6dp"
             android:background="@drawable/flower_base" />
 
         <LinearLayout
