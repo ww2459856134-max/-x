@@ -29,7 +29,7 @@ PUB_KEYS = [
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmxFM5tzV16ROr1OM28sgxvIFrgs/zTyV5X5V06PiWUb7AxTgb10eeYAbshieZC8Uqu5RJI2KlTnrstLDxBETQA==",
 ]
 REPO = "ww2459856134-max/-x"
-PROXIES = ["https://gh-proxy.com/", "https://ghfast.top/", "https://gh-proxy.org/",
+PROXIES = ["https://gh-proxy.com/", "https://gh-proxy.org/",
            "https://gh.monlor.com/", "https://edgeone.gh-proxy.org/", "https://ghproxy.monkeyray.net/"]
 REPO_ROOT = "/tmp/tt-repo"
 
