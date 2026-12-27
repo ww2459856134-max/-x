@@ -25,7 +25,9 @@
                 android:id="@+id/icon"
                 android:layout_width="?attr/smallIconButtonSize"
                 android:layout_height="?attr/smallIconButtonSize"
-                android:scaleType="fitCenter" />
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                android:background="@drawable/flower_base" />
 
             <LinearLayout
                 android:layout_width="0dp"

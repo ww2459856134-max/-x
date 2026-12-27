@@ -18,7 +18,9 @@
             android:id="@+id/icon"
             style="@style/Widget.Material3.ImageView.ListItem.LeadingIcon"
             android:layout_width="?attr/smallIconButtonSize"
-            android:layout_height="?attr/smallIconButtonSize" />
+            android:layout_height="?attr/smallIconButtonSize"
+            android:padding="6dp"
+            android:background="@drawable/flower_base" />
 
         <LinearLayout
             android:id="@+id/box"
