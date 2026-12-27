@@ -51,6 +51,7 @@ import top.bogey.touch_tool.databinding.ViewSettingBinding;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskInfoSummary;
 import top.bogey.touch_tool.service.notification.NotificationService;
+import top.bogey.touch_tool.service.super_user.CmdResult;
 import top.bogey.touch_tool.service.super_user.ISuperUser;
 import top.bogey.touch_tool.service.super_user.SuperUser;
 import top.bogey.touch_tool.service.super_user.root.RootSuperUser;
@@ -290,66 +291,67 @@ public class SettingView extends Fragment {
         });
         binding.superUserSelect.checkIndex(SettingSaver.PERMISSION_SUPER_USER.get());
 
-        // Shizuku 一键启动：root 直接执行 Shizuku 官方 start.sh 启动服务进程，随后自动重连
+        // Shizuku 一键授权：经 Shizuku（shell uid）自动授予运行时权限/悬浮窗/全部文件访问，并开启无障碍服务
         binding.shizukuStartButton.setOnClickListener(v -> {
             Activity act = getActivity();
             if (act == null) return;
-            boolean installed;
-            try {
-                act.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
-                installed = true;
-            } catch (Exception e) {
-                installed = false;
-            }
-            if (!installed) {
-                Toast.makeText(act, R.string.app_setting_shizuku_start_no_app, Toast.LENGTH_SHORT).show();
+            ISuperUser instance = SuperUser.getInstance();
+            if (instance == null || !instance.isValid()) {
+                Toast.makeText(act, R.string.app_setting_shizuku_grant_need_bind, Toast.LENGTH_LONG).show();
                 return;
             }
-            Toast.makeText(act, R.string.app_setting_shizuku_start_ok, Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, R.string.app_setting_shizuku_grant_running, Toast.LENGTH_SHORT).show();
             new Thread(() -> {
-                boolean ok = false;
-                String[] scripts = {
-                        "/storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh",
-                        "/sdcard/Android/data/moe.shizuku.privileged.api/start.sh"
+                String pkg = act.getPackageName();
+                String svc = pkg + "/com.google.android.accessibility.selecttospeak.SelectToSpeakService";
+                String[][] grants = {
+                        {"pm", "android.permission.READ_EXTERNAL_STORAGE"},
+                        {"pm", "android.permission.WRITE_EXTERNAL_STORAGE"},
+                        {"pm", "android.permission.ACCESS_FINE_LOCATION"},
+                        {"pm", "android.permission.ACCESS_COARSE_LOCATION"},
+                        {"pm", "android.permission.POST_NOTIFICATIONS"},
+                        {"pm", "android.permission.BLUETOOTH_CONNECT"},
                 };
-                for (String script : scripts) {
-                    try {
-                        Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "sh '" + script + "'"});
-                        BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream()));
-                        BufferedReader err = new BufferedReader(new InputStreamReader(p.getErrorStream()));
-                        StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = out.readLine()) != null) sb.append(line).append('\n');
-                        while ((line = err.readLine()) != null) sb.append(line).append('\n');
-                        int code = p.waitFor();
-                        AppLog.add("Shizuku", "一键启动", "su -c sh start.sh → exit=" + code + " " + sb);
-                        if (code == 0) {
-                            ok = true;
-                            break;
-                        }
-                    } catch (Throwable t) {
-                        AppLog.add("Shizuku", "一键启动", "失败 " + t);
+                int okCount = 0, failCount = 0;
+                StringBuilder failDetail = new StringBuilder();
+                for (String[] g : grants) {
+                    String cmd = g[0] + " grant " + pkg + " " + g[1];
+                    CmdResult r = instance.runCommand(cmd);
+                    boolean ok = r != null && (r.getExitCode() == 0 || (r.getResult() && (r.getOutput() == null || !r.getOutput().contains("Exception"))));
+                    if (ok) okCount++;
+                    else {
+                        failCount++;
+                        failDetail.append("\n").append(g[1]).append(" → ").append(r == null ? "null" : String.valueOf(r.getOutput()).trim());
                     }
                 }
-                boolean started = ok;
-                act.runOnUiThread(() -> {
-                    if (!started) {
-                        Toast.makeText(act, R.string.app_setting_shizuku_start_fail, Toast.LENGTH_SHORT).show();
-                        return;
+                for (String op : new String[]{"appops set " + pkg + " MANAGE_EXTERNAL_STORAGE allow",
+                        "appops set " + pkg + " SYSTEM_ALERT_WINDOW allow"}) {
+                    CmdResult r = instance.runCommand(op);
+                    if (r != null && r.getExitCode() == 0) okCount++;
+                    else failCount++;
+                }
+                // 无障碍服务：读取现有启用列表，追加本服务（不覆盖用户已开启的其他服务）
+                CmdResult cur = instance.runCommand("settings get secure enabled_accessibility_services");
+                String existing = cur != null && cur.getOutput() != null ? cur.getOutput().trim() : "";
+                if ("null".equals(existing) || existing.isEmpty()) existing = "";
+                if (!existing.contains("selecttospeak.SelectToSpeakService")) {
+                    String combined = existing.isEmpty() ? svc : existing + ":" + svc;
+                    CmdResult put = instance.runCommand("settings put secure enabled_accessibility_services " + combined);
+                    if (put != null && put.getExitCode() == 0) okCount++;
+                    else {
+                        failCount++;
+                        failDetail.append("\n无障碍服务写入失败");
                     }
-                    // 等服务就绪后重连当前 Shizuku 通道
-                    new Thread(() -> {
-                        try { Thread.sleep(2500); } catch (InterruptedException ignored) { }
-                        act.runOnUiThread(() -> {
-                            ISuperUser instance = SuperUser.getInstance();
-                            if (instance != null) instance.init(result -> {
-                                if (result) Toast.makeText(act, R.string.permission_setting_super_user_ok, Toast.LENGTH_SHORT).show();
-                                else Toast.makeText(act, R.string.permission_setting_super_user_no_shizuku, Toast.LENGTH_SHORT).show();
-                            });
-                        });
-                    }, "shizuku-rebind").start();
+                }
+                instance.runCommand("settings put secure accessibility_enabled 1");
+                final int okN = okCount, failN = failCount;
+                final String detail = failDetail.toString();
+                AppLog.add("Shizuku", "一键授权", "成功 " + okN + " 项，失败 " + failN + " 项" + detail);
+                act.runOnUiThread(() -> {
+                    if (failN == 0) Toast.makeText(act, act.getString(R.string.app_setting_shizuku_grant_ok, okN), Toast.LENGTH_SHORT).show();
+                    else Toast.makeText(act, act.getString(R.string.app_setting_shizuku_grant_partial, okN, failN) + detail, Toast.LENGTH_LONG).show();
                 });
-            }, "shizuku-start").start();
+            }, "shizuku-grant").start();
         });
 
         // 通知来源
