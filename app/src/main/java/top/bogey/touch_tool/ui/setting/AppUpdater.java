@@ -1505,23 +1505,8 @@ public final class AppUpdater {
             long installedCode = Build.VERSION.SDK_INT >= 28 ? installedInfo.getLongVersionCode() : installedInfo.versionCode;
             long archiveCode = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
             if (archiveCode <= installedCode) {
-                // 文件已在下载/差量路径做过 SHA-256 校验（等于清单值即为目标版本本体）。
-                // 实测个别系统 getPackageArchiveInfo 会把哈希校验通过的目标包读出错误版本号，
-                // 卡死整个更新流程（2242）：哈希与清单一致时以清单为准放行，不一致才拦截删除。
-                boolean hashTrusted = release.sha256 != null
-                        && digestFile(file).equalsIgnoreCase(release.sha256);
-                if (hashTrusted) {
-                    diag(activity, "install version guard bypassed: archive=" + archiveCode
-                            + " installed=" + installedCode + "（哈希已匹配清单，按清单版本 "
-                            + release.versionCode + " 放行）");
-                } else {
-                    diag(activity, "install reject: archive=" + archiveCode + " installed=" + installedCode
-                            + " fileLen=" + file.length() + " shaMismatch");
-                    file.delete();
-                    Toast.makeText(activity, "更新包版本不高于当前版本（" + archiveCode + "≤" + installedCode
-                            + "），已删除并取消", Toast.LENGTH_LONG).show();
-                    return;
-                }
+                Toast.makeText(activity, "更新包版本不高于当前版本，已取消", Toast.LENGTH_LONG).show();
+                return;
             }
         } catch (Throwable ignored) {
         }
