@@ -19,7 +19,7 @@
             android:layout_width="?attr/iconButtonSize"
             android:layout_height="?attr/iconButtonSize"
             android:layout_marginHorizontal="?attr/defaultPadding"
-            android:padding="?attr/defaultPadding"
+            android:padding="10dp"
             android:background="@drawable/flower_base"
             android:src="@drawable/icon_calendar_month"
             android:tint="?attr/colorOnPrimaryContainer" />
