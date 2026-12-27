@@ -24,6 +24,9 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.annotation.Nullable;
@@ -286,6 +289,68 @@ public class SettingView extends Fragment {
             }
         });
         binding.superUserSelect.checkIndex(SettingSaver.PERMISSION_SUPER_USER.get());
+
+        // Shizuku 一键启动：root 直接执行 Shizuku 官方 start.sh 启动服务进程，随后自动重连
+        binding.shizukuStartButton.setOnClickListener(v -> {
+            Activity act = getActivity();
+            if (act == null) return;
+            boolean installed;
+            try {
+                act.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
+                installed = true;
+            } catch (Exception e) {
+                installed = false;
+            }
+            if (!installed) {
+                Toast.makeText(act, R.string.app_setting_shizuku_start_no_app, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Toast.makeText(act, R.string.app_setting_shizuku_start_ok, Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                boolean ok = false;
+                String[] scripts = {
+                        "/storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh",
+                        "/sdcard/Android/data/moe.shizuku.privileged.api/start.sh"
+                };
+                for (String script : scripts) {
+                    try {
+                        Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "sh '" + script + "'"});
+                        BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                        BufferedReader err = new BufferedReader(new InputStreamReader(p.getErrorStream()));
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = out.readLine()) != null) sb.append(line).append('\n');
+                        while ((line = err.readLine()) != null) sb.append(line).append('\n');
+                        int code = p.waitFor();
+                        AppLog.add("Shizuku", "一键启动", "su -c sh start.sh → exit=" + code + " " + sb);
+                        if (code == 0) {
+                            ok = true;
+                            break;
+                        }
+                    } catch (Throwable t) {
+                        AppLog.add("Shizuku", "一键启动", "失败 " + t);
+                    }
+                }
+                boolean started = ok;
+                act.runOnUiThread(() -> {
+                    if (!started) {
+                        Toast.makeText(act, R.string.app_setting_shizuku_start_fail, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    // 等服务就绪后重连当前 Shizuku 通道
+                    new Thread(() -> {
+                        try { Thread.sleep(2500); } catch (InterruptedException ignored) { }
+                        act.runOnUiThread(() -> {
+                            ISuperUser instance = SuperUser.getInstance();
+                            if (instance != null) instance.init(result -> {
+                                if (result) Toast.makeText(act, R.string.permission_setting_super_user_ok, Toast.LENGTH_SHORT).show();
+                                else Toast.makeText(act, R.string.permission_setting_super_user_no_shizuku, Toast.LENGTH_SHORT).show();
+                            });
+                        });
+                    }, "shizuku-rebind").start();
+                });
+            }, "shizuku-start").start();
+        });
 
         // 通知来源
         binding.notificationTypeSelect.checkIndex(SettingSaver.PERMISSION_NOTIFICATION.get());
