@@ -252,8 +252,8 @@ public final class ClipboardWatchManager {
 
     // ---------------------------------- 信号源 ----------------------------------
 
-    /** 反射监听模式下弱信号不参与读取——前提是 shell 直读通道已就绪；
-     *  未就绪（Shizuku 未连）时弱信号保留，否则 QQ 等无 Toast 应用复制就完全没信号 */
+    /** 反射模式（shell 直读通道已就绪）：弱信号不弹窗，改走静默 shell 直读；
+     *  未就绪（Shizuku 未连）时弱信号走原焦点窗口路径 */
     private boolean reflectionMode() {
         if (SettingSaver.CLIP_LISTEN_MODE.get() != 1) return false;
         try {
@@ -264,11 +264,34 @@ public final class ClipboardWatchManager {
         }
     }
 
+    /** 反射模式弱信号静默读取：QQ「长按→编辑所选文本→复制」等路径不发系统剪贴板回调、
+     *  也无复制 Toast，只能靠无障碍弱信号触发。反射模式下不弹窗抢焦点，只走 shell 直读，
+     *  所以弱信号可以安全参与触发（保留冷却与节流防高频）。 */
+    private void scheduleSilentRead(Context context, String tag) {
+        if (SystemClock.uptimeMillis() < cooldownUntil) return;
+        if (handler == null) handler = new Handler(Looper.getMainLooper());
+        handler.postDelayed(() -> {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastPollAt < SIGNAL_THROTTLE_MS) return;
+            lastPollAt = now;
+            lastReadFoundNew = false;
+            if (readViaShizuku() != null) {
+                debugLog("信号捕获", tag + "（反射模式静默直读）");
+                handler.postDelayed(() -> shellRead(context, 0), 50);
+            } else {
+                debugLog("信号捕获", tag + "（反射模式 shell 直读不可用，跳过）");
+            }
+        }, 60);
+    }
+
     /** WEAK_WINDOW：窗口切换/弹窗——复制菜单关闭后的典型信号 */
     private void handleWindowChanged(Context context, String pkg) {
         if (pkg == null || pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
-        if (reflectionMode()) return;
+        if (reflectionMode()) {
+            if (!isImePackage(context, pkg) && !isSystemDialogPackage(pkg)) scheduleSilentRead(context, "窗口切换");
+            return;
+        }
         if (isImePackage(context, pkg)) return;
         if (isSystemDialogPackage(pkg)) {
             // 系统弹窗（指纹/应用锁/通知栏）出现：期间所有读取都要推迟
@@ -287,10 +310,14 @@ public final class ClipboardWatchManager {
     private void handleClick(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
-        if (reflectionMode()) return;
+        AccessibilityNodeInfo source = event.getSource();
+        if (reflectionMode()) {
+            // 反射模式静默直读：点输入框（要弹键盘）仍然跳过，其余点击都尝试直读
+            if (source == null || !source.isEditable()) scheduleSilentRead(context, "点击");
+            return;
+        }
         if (SystemClock.uptimeMillis() < cooldownUntil) return; // 无变化冷却期内跳过点击信号
         if (popupResting()) return; // 弹窗静默期内跳过，防止连续抢焦点闪烁
-        AccessibilityNodeInfo source = event.getSource();
         if (source != null && source.isEditable()) return; // 点输入框是要弹键盘，不触发
         if (imeVisible(context) || systemDialogRecently()) {
             debugLog("信号捕获", "点击（输入法/弹窗中，延迟读取）");
@@ -305,9 +332,12 @@ public final class ClipboardWatchManager {
     private void handleSelection(Context context, String pkg, AccessibilityEvent event) {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
-        if (reflectionMode()) return;
         if (event.getFromIndex() == event.getToIndex()) return; // 光标移动不算
         lastSelectionAt = SystemClock.uptimeMillis();
+        if (reflectionMode()) {
+            scheduleSilentRead(context, "文本选中");
+            return;
+        }
         debugLog("信号捕获", "文本选中（延迟到选区稳定后读取）");
         scheduleSettledRead(context);
     }
