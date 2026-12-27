@@ -14,4 +14,18 @@
     <color name="widget_stroke_color">#14FFFFFF</color>
     <color name="widget_text_color">#FFE8E8ED</color>
     <color name="widget_text_secondary_color">#FF98989F</color>
+
+    <!-- 花瓣底座六色板：深色主题（低亮度容器 + 高亮度图形） -->
+    <color name="flower_sage_bg">#FF31463A</color>
+    <color name="flower_sage_fg">#FFA9CDB2</color>
+    <color name="flower_rose_bg">#FF4A3330</color>
+    <color name="flower_rose_fg">#FFE3B0A8</color>
+    <color name="flower_butter_bg">#FF45402A</color>
+    <color name="flower_butter_fg">#FFD6C98A</color>
+    <color name="flower_mist_bg">#FF33404F</color>
+    <color name="flower_mist_fg">#FF9FB8DA</color>
+    <color name="flower_mauve_bg">#FF3D3247</color>
+    <color name="flower_mauve_fg">#FFC4ABD6</color>
+    <color name="flower_apricot_bg">#FF4A3A2C</color>
+    <color name="flower_apricot_fg">#FFDCB98F</color>
 </resources>
