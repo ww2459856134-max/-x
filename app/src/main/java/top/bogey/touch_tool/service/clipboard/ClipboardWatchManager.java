@@ -252,9 +252,16 @@ public final class ClipboardWatchManager {
 
     // ---------------------------------- 信号源 ----------------------------------
 
-    /** 反射监听模式下弱信号不参与读取（反射回调是精确信号，弱信号弹窗只会造成闪烁） */
+    /** 反射监听模式下弱信号不参与读取——前提是 shell 直读通道已就绪；
+     *  未就绪（Shizuku 未连）时弱信号保留，否则 QQ 等无 Toast 应用复制就完全没信号 */
     private boolean reflectionMode() {
-        return SettingSaver.CLIP_LISTEN_MODE.get() == 1;
+        if (SettingSaver.CLIP_LISTEN_MODE.get() != 1) return false;
+        try {
+            return top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser
+                    .getClipInstance().isClipServiceBound();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** WEAK_WINDOW：窗口切换/弹窗——复制菜单关闭后的典型信号 */

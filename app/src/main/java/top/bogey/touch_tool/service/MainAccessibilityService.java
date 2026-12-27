@@ -1151,6 +1151,15 @@ public class MainAccessibilityService extends AccessibilityService {
             }
             if (shizuku) {
                 top.bogey.touch_tool.service.clipboard.ClipListenerShizuku.getInstance().ensureBound(this);
+                // 预热 shell 直读专用实例：复制信号到来前就把 binder 连好，
+                // 避免首条信号触发懒绑定而错过直读（连上后弹窗兜底也不需要了）
+                new Thread(() -> {
+                    try {
+                        top.bogey.touch_tool.service.super_user.shizuku.ShizukuSuperUser
+                                .getClipInstance().getClipboardText();
+                    } catch (Throwable ignored) {
+                    }
+                }, "clip-warmup").start();
             }
         } else if (!need && clipboardPolling) {
             clipboardPolling = false;

@@ -414,6 +414,11 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     /** Shizuku（shell uid）读剪贴板：绕开 MIUI「智能允许」对三方应用后台读取的拦截。null=未连接/失败 */
+    /** 剪贴板专用实例的 binder 是否已连接（未连接时弱信号需回退弹窗路径） */
+    public boolean isClipServiceBound() {
+        return shizukuService != null;
+    }
+
     public String getClipboardText() {
         IShizukuService svc = shizukuService;
         if (svc == null) {
