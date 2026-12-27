@@ -41,6 +41,18 @@ public final class ClipListenerShizuku {
     private boolean binding = false;
     private Shizuku.UserServiceArgs args = null;
 
+    /**
+     * Shizuku 库 bind/unbind 的主线程收敛器（2230）：
+     * ShizukuServiceConnection 内部的 listeners HashMap 不加锁，库在主线程遍历它——
+     * 我们从任意线程 bind/unbind 都可能与之并发，触发 ConcurrentModificationException 崩溃。
+     * 所有库级 bind/unbind 统一 post 到主线程执行。
+     */
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private boolean isMainThread() {
+        return Looper.myLooper() == Looper.getMainLooper();
+    }
+
     /** 反射监听是否已连接并注册 */
     public boolean isConnected() {
         return service != null;
@@ -51,6 +63,11 @@ public final class ClipListenerShizuku {
      * Shizuku 服务运行中。不满足则静默跳过（标准监听兜底）。
      */
     public synchronized void ensureBound(Context context) {
+        if (!isMainThread()) {
+            final Context ctx = context;
+            mainHandler.post(() -> ensureBound(ctx));
+            return;
+        }
         if (service != null || binding) return;
         if (SettingSaver.CLIP_LISTEN_MODE.get() != 1) return;
         try {
@@ -72,6 +89,10 @@ public final class ClipListenerShizuku {
 
     /** 解除反射监听（监听关闭或切换模式时调用） */
     public synchronized void unbind() {
+        if (!isMainThread()) {
+            mainHandler.post(this::unbind);
+            return;
+        }
         if (service != null) {
             try {
                 service.unregisterClipListener();

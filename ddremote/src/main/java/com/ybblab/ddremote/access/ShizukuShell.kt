@@ -9,7 +9,9 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -208,7 +210,14 @@ class ShizukuShell(private val context: Context) {
             }
         }
         connection = callback
-        Shizuku.bindUserService(serviceArgs, callback)
+        // CME fix (2230): the library's ShizukuServiceConnection iterates its listeners map on the
+        // main thread without locking — bind/unbind from coroutine threads races that iteration
+        // (ConcurrentModificationException). All library-level bind/unbind calls go through the
+        // main thread to serialize with it. On the main thread itself we run inline: posting here
+        // would deadlock the latch.await below behind the queued bind.
+        val doBind = Runnable { runCatching { Shizuku.bindUserService(serviceArgs, callback) } }
+        if (Looper.myLooper() == Looper.getMainLooper()) doBind.run()
+        else Handler(Looper.getMainLooper()).post(doBind)
         if (!latch.await(BIND_TIMEOUT_S, TimeUnit.SECONDS)) { release(); return@synchronized null }
         val bound = service
         val owned = bound != null && runCatching {
@@ -229,8 +238,12 @@ class ShizukuShell(private val context: Context) {
         connection = null
         if (callback != null) {
             // Detach the callback first, so the old process's late death cannot clear a new binding.
-            runCatching { Shizuku.unbindUserService(serviceArgs, callback, false) }
-            runCatching { Shizuku.unbindUserService(serviceArgs, null, true) }
+            val unbind = Runnable {
+                runCatching { Shizuku.unbindUserService(serviceArgs, callback, false) }
+                runCatching { Shizuku.unbindUserService(serviceArgs, null, true) }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) unbind.run()
+            else Handler(Looper.getMainLooper()).post(unbind)
         }
     }
 

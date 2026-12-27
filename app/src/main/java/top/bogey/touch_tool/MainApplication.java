@@ -90,6 +90,27 @@ public class MainApplication extends com.ybblab.ddremote.RemoteApp implements Th
 
      @Override
      public void uncaughtException(@NonNull Thread t, @NonNull Throwable e) {
+         // 兜底（2230）：Shizuku 库的 ShizukuServiceConnection 在主线程遍历 listeners
+         // HashMap 且不加锁，库内部 binder 死亡回调等线程源无法在应用层完全收敛，
+         // 偶发 ConcurrentModificationException。该异常只意味着一次连接回调被中断，
+         // 后续重绑会自愈——吞掉记日志，不让整个进程陪葬
+         if (e instanceof java.util.ConcurrentModificationException) {
+             boolean shizuku = false;
+             for (StackTraceElement el : e.getStackTrace()) {
+                 if (el.getClassName().startsWith("rikka.shizuku.")) {
+                     shizuku = true;
+                     break;
+                 }
+             }
+             if (shizuku) {
+                 try {
+                     top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.logImportant(
+                             "Shizuku 连接回调并发异常已拦截（不影响功能，自动重绑）");
+                 } catch (Throwable ignored) {
+                 }
+                 return;
+             }
+         }
          dumpCrashToFile(e);
          String errorInfo = e.toString();
          try {

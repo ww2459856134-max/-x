@@ -27,6 +27,19 @@ public class ShizukuSuperUser implements ISuperUser {
     private volatile IShizukuService shizukuService = null;
     private Shizuku.UserServiceArgs ARGS;
 
+    /**
+     * Shizuku 库 bind/unbind 的主线程收敛器（2230）：
+     * ShizukuServiceConnection.connected() 会在主线程遍历内部的 listeners HashMap，
+     * 而库本身不加锁——我们从任务线程/探活线程同时 bind/unbind 就是
+     * ConcurrentModificationException 崩溃的根源。所有库级 bind/unbind 调用
+     * 统一 post 到主线程执行，与库的遍历线程串行化。
+     */
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private boolean isMainThread() {
+        return android.os.Looper.myLooper() == android.os.Looper.getMainLooper();
+    }
+
     private BooleanResultCallback callback;
 
     /** 绑定状态诊断（_64e）：绑定/断连/死亡事件的轨迹，排障时直接可见。 */
@@ -80,7 +93,7 @@ public class ShizukuSuperUser implements ISuperUser {
             lastBindDiag = "onBindingDied（宿主进程死亡）→ 强制重绑";
             top.bogey.touch_tool.utils.AppLog.add("Shizuku", "死亡", "绑定死亡，强制重绑");
             try {
-                Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+                unbindForceOnMain();
             } catch (Throwable ignored) {
             }
             bindShizukuService();
@@ -149,7 +162,7 @@ public class ShizukuSuperUser implements ISuperUser {
     public void exit() {
         if (existShizuku()) {
             try {
-                Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+                unbindForceOnMain();
             } catch (Exception ignored) {
             }
         }
@@ -335,10 +348,7 @@ public class ShizukuSuperUser implements ISuperUser {
                 } catch (android.os.DeadObjectException e) {
                     lastDumpDiag = "Shizuku 用户服务进程失活（DeadObject），正在重连…（第 " + (attempt + 1) + " 次）\n绑定状态: " + lastBindDiag;
                     // 强制清掉可能残留的死 binder 再重绑
-                    try {
-                        Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
-                    } catch (Throwable ignored) {
-                    }
+                    unbindForceOnMain();
                     bindShizukuService();
                 } catch (Throwable t) {
                     lastDumpDiag = "binder 调用异常: " + t;
@@ -518,6 +528,24 @@ public class ShizukuSuperUser implements ISuperUser {
     /** 上次发起 bind 的时间戳：限制重绑频率，避免 bind 风暴把刚启动的服务进程顶掉。 */
     private volatile long lastBindMs = 0L;
 
+    /** 主线程收敛的强制解绑（2230）：CME 修复，见 mainHandler 注释。 */
+    private void unbindForceOnMain() {
+        // 已在主线程（如 bindShizukuService 内部）：同步执行，保证与紧随的 bind 顺序一致
+        if (isMainThread()) {
+            try {
+                Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        mainHandler.post(() -> {
+            try {
+                Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     /** 服务进程自身的落盘日志尾部（shellLog 写 /data/local/tmp/vd-shell.log），死因排查用。 */
     private String readBootLog() {
         try {
@@ -623,6 +651,12 @@ public class ShizukuSuperUser implements ISuperUser {
     }
 
     private void bindShizukuService() {
+        // 主线程收敛（2230）：库的 connected() 在主线程遍历 listeners map，
+        // 任何线程的 bind 都可能与之并发 → CME。非主线程统一 post 回主线程执行。
+        if (!isMainThread()) {
+            mainHandler.post(this::bindShizukuService);
+            return;
+        }
         if (shizukuService != null) return;
         // bind 风暴防护（_64j）：重试循环里每次都 unbind(force)+bind 会把刚拉起的进程强杀，
         // 两次 bind 之间至少间隔 3 秒
@@ -644,7 +678,7 @@ public class ShizukuSuperUser implements ISuperUser {
                 } else if (version != USER_SERVICE_VERSION) {
                     // 真正的版本不符（旧服务进程还在跑旧代码）：解绑并强制重启服务
                     try {
-                        Shizuku.unbindUserService(ARGS, USER_SERVICE_CONNECTION, true);
+                        unbindForceOnMain();
                         lastBindDiag = "peek 版本=" + version + " ≠ " + USER_SERVICE_VERSION + " → 强制重启服务进程";
                     } catch (Exception e) {
                         lastBindDiag = "peek 版本=" + version + "，unbind 异常: " + e;
