@@ -41,6 +41,7 @@ public class ToolView extends Fragment {
     public static final String TOOL_MEMORY_DIAG = "memory_diag";
     public static final String TOOL_REMOTE_CONTROL = "remote_control";
     public static final String TOOL_REMOTE_CONTROLLER = "remote_controller";
+    public static final String TOOL_CLIP_HISTORY = "clip_history";
 
     @Nullable
     @Override
@@ -55,6 +56,7 @@ public class ToolView extends Fragment {
         items.add(new ToolItem(TOOL_NODE_PICKER, R.drawable.icon_widgets, R.string.node_picker));
         items.add(new ToolItem(TOOL_COLOR_PICKER, R.drawable.icon_palette, R.string.color_picker));
         items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_draw, R.string.running_log));
+        items.add(new ToolItem(TOOL_CLIP_HISTORY, R.drawable.icon_content_copy, R.string.clipboard_history_tool));
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
         items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
         items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
@@ -94,6 +96,7 @@ public class ToolView extends Fragment {
             case TOOL_NODE_PICKER -> new NodePickerPreview(context, null, null).show();
             case TOOL_COLOR_PICKER -> new ColorPickerPreview(context, null, new PinColor.ColorInfo(0, 0, 0)).show();
             case TOOL_RUNNING_LOG -> new LogFloatView(context).show();
+            case TOOL_CLIP_HISTORY -> top.bogey.touch_tool.ui.tool.clip.ClipHistoryDialog.show(context);
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
             case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
             case TOOL_MEMORY_DIAG -> showMemoryDiagDialog(context);

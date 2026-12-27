@@ -381,6 +381,10 @@
 
     <!-- 设置-权限设置 -->
     <string name="permission_setting">权限设置</string>
+    <string name="clipboard_history_tool">剪贴板历史</string>
+    <string name="clipboard_history_empty">暂无历史记录\n开启剪贴板监听后复制的内容会出现在这里</string>
+    <string name="clipboard_history_cleared">已清空剪贴板历史</string>
+    <string name="clipboard_history_copied">已复制到剪贴板</string>
 
     <string name="permission_setting_super_user">超级用户</string>
     <string name="permission_setting_super_user_desc">启用超级用户可以使用Shell指令</string>
