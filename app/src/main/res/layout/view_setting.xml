@@ -189,17 +189,6 @@
                     app:options="@array/super_user_type"
                     app:title="@string/permission_setting_super_user" />
 
-                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
-                    android:id="@+id/shizukuStartButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="?attr/defaultOffset"
-                    android:layout_marginTop="?attr/defaultOffset"
-                    app:rowCorner="middle"
-                    app:description="@string/app_setting_shizuku_start_desc"
-                    app:icon="@drawable/icon_adb"
-                    app:title="@string/app_setting_shizuku_start" />
-
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSelect
                     android:id="@+id/notificationTypeSelect"
                     android:layout_width="match_parent"

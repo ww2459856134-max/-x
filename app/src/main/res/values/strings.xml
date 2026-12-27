@@ -387,12 +387,6 @@
     <string name="permission_setting_super_user_no_shizuku">未开启/授权Shizuku</string>
     <string name="permission_setting_super_user_no_root">没有Root权限</string>
     <string name="permission_setting_super_user_ok">超级用户已就绪</string>
-    <string name="app_setting_shizuku_start">Shizuku 一键授权</string>
-    <string name="app_setting_shizuku_start_desc">通过 Shizuku 自动授予存储/定位/通知等运行时权限、悬浮窗与全部文件访问，并开启无障碍服务（需已连接 Shizuku）</string>
-    <string name="app_setting_shizuku_grant_running">正在通过 Shizuku 授权…</string>
-    <string name="app_setting_shizuku_grant_need_bind">Shizuku 未连接：请先把超级用户切换到 Shizuku 并授权</string>
-    <string name="app_setting_shizuku_grant_ok">授权完成（%1$d 项成功）</string>
-    <string name="app_setting_shizuku_grant_partial">授权部分完成（成功 %1$d 项，失败 %2$d 项）</string>
 
     <string name="permission_setting_notification_type">通知来源</string>
     <string name="permission_setting_notification_type_desc">选择通知来源。无障碍来源不必额外权限，但不是特别精准。通知服务来源需要额外授权。</string>

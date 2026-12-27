@@ -51,7 +51,6 @@ import top.bogey.touch_tool.databinding.ViewSettingBinding;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 import top.bogey.touch_tool.service.TaskInfoSummary;
 import top.bogey.touch_tool.service.notification.NotificationService;
-import top.bogey.touch_tool.service.super_user.CmdResult;
 import top.bogey.touch_tool.service.super_user.ISuperUser;
 import top.bogey.touch_tool.service.super_user.SuperUser;
 import top.bogey.touch_tool.service.super_user.root.RootSuperUser;
@@ -290,69 +289,6 @@ public class SettingView extends Fragment {
             }
         });
         binding.superUserSelect.checkIndex(SettingSaver.PERMISSION_SUPER_USER.get());
-
-        // Shizuku 一键授权：经 Shizuku（shell uid）自动授予运行时权限/悬浮窗/全部文件访问，并开启无障碍服务
-        binding.shizukuStartButton.setOnClickListener(v -> {
-            Activity act = getActivity();
-            if (act == null) return;
-            ISuperUser instance = SuperUser.getInstance();
-            if (instance == null || !instance.isValid()) {
-                Toast.makeText(act, R.string.app_setting_shizuku_grant_need_bind, Toast.LENGTH_LONG).show();
-                return;
-            }
-            Toast.makeText(act, R.string.app_setting_shizuku_grant_running, Toast.LENGTH_SHORT).show();
-            new Thread(() -> {
-                String pkg = act.getPackageName();
-                String svc = pkg + "/com.google.android.accessibility.selecttospeak.SelectToSpeakService";
-                String[][] grants = {
-                        {"pm", "android.permission.READ_EXTERNAL_STORAGE"},
-                        {"pm", "android.permission.WRITE_EXTERNAL_STORAGE"},
-                        {"pm", "android.permission.ACCESS_FINE_LOCATION"},
-                        {"pm", "android.permission.ACCESS_COARSE_LOCATION"},
-                        {"pm", "android.permission.POST_NOTIFICATIONS"},
-                        {"pm", "android.permission.BLUETOOTH_CONNECT"},
-                };
-                int okCount = 0, failCount = 0;
-                StringBuilder failDetail = new StringBuilder();
-                for (String[] g : grants) {
-                    String cmd = g[0] + " grant " + pkg + " " + g[1];
-                    CmdResult r = instance.runCommand(cmd);
-                    boolean ok = r != null && (r.getExitCode() == 0 || (r.getResult() && (r.getOutput() == null || !r.getOutput().contains("Exception"))));
-                    if (ok) okCount++;
-                    else {
-                        failCount++;
-                        failDetail.append("\n").append(g[1]).append(" → ").append(r == null ? "null" : String.valueOf(r.getOutput()).trim());
-                    }
-                }
-                for (String op : new String[]{"appops set " + pkg + " MANAGE_EXTERNAL_STORAGE allow",
-                        "appops set " + pkg + " SYSTEM_ALERT_WINDOW allow"}) {
-                    CmdResult r = instance.runCommand(op);
-                    if (r != null && r.getExitCode() == 0) okCount++;
-                    else failCount++;
-                }
-                // 无障碍服务：读取现有启用列表，追加本服务（不覆盖用户已开启的其他服务）
-                CmdResult cur = instance.runCommand("settings get secure enabled_accessibility_services");
-                String existing = cur != null && cur.getOutput() != null ? cur.getOutput().trim() : "";
-                if ("null".equals(existing) || existing.isEmpty()) existing = "";
-                if (!existing.contains("selecttospeak.SelectToSpeakService")) {
-                    String combined = existing.isEmpty() ? svc : existing + ":" + svc;
-                    CmdResult put = instance.runCommand("settings put secure enabled_accessibility_services " + combined);
-                    if (put != null && put.getExitCode() == 0) okCount++;
-                    else {
-                        failCount++;
-                        failDetail.append("\n无障碍服务写入失败");
-                    }
-                }
-                instance.runCommand("settings put secure accessibility_enabled 1");
-                final int okN = okCount, failN = failCount;
-                final String detail = failDetail.toString();
-                AppLog.add("Shizuku", "一键授权", "成功 " + okN + " 项，失败 " + failN + " 项" + detail);
-                act.runOnUiThread(() -> {
-                    if (failN == 0) Toast.makeText(act, act.getString(R.string.app_setting_shizuku_grant_ok, okN), Toast.LENGTH_SHORT).show();
-                    else Toast.makeText(act, act.getString(R.string.app_setting_shizuku_grant_partial, okN, failN) + detail, Toast.LENGTH_LONG).show();
-                });
-            }, "shizuku-grant").start();
-        });
 
         // 通知来源
         binding.notificationTypeSelect.checkIndex(SettingSaver.PERMISSION_NOTIFICATION.get());
