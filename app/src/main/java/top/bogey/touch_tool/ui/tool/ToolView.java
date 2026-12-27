@@ -48,18 +48,18 @@ public class ToolView extends Fragment {
         ViewToolBinding binding = ViewToolBinding.inflate(inflater, container, false);
 
         List<ToolItem> items = new ArrayList<>();
-        items.add(new ToolItem(TOOL_CAPTURE_SERVICE, R.drawable.icon_videocam, R.string.capture_service));
-        items.add(new ToolItem(TOOL_MAIN_SHOT_MODE, R.drawable.icon_document_scanner, R.string.main_shot_mode_tool));
-        items.add(new ToolItem(TOOL_MODEL_MANAGER, R.drawable.icon_detection_and_zone, R.string.model_manager));
-        items.add(new ToolItem(TOOL_PACKAGE_ACTIVITY, R.drawable.icon_apps, R.string.package_activity));
+        items.add(new ToolItem(TOOL_CAPTURE_SERVICE, R.drawable.icon_screen_record, R.string.capture_service));
+        items.add(new ToolItem(TOOL_MAIN_SHOT_MODE, R.drawable.icon_crop, R.string.main_shot_mode_tool));
+        items.add(new ToolItem(TOOL_MODEL_MANAGER, R.drawable.icon_folder, R.string.model_manager));
+        items.add(new ToolItem(TOOL_PACKAGE_ACTIVITY, R.drawable.icon_info, R.string.package_activity));
         items.add(new ToolItem(TOOL_NODE_PICKER, R.drawable.icon_widgets, R.string.node_picker));
         items.add(new ToolItem(TOOL_COLOR_PICKER, R.drawable.icon_palette, R.string.color_picker));
-        items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_draw, R.string.running_log));
+        items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_note_stack, R.string.running_log));
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
-        items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
+        items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_image, R.string.image_recognition_tool));
         items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
-        items.add(new ToolItem(TOOL_REMOTE_CONTROL, R.drawable.icon_virtual_display, R.string.remote_control_tool));
-        items.add(new ToolItem(TOOL_REMOTE_CONTROLLER, R.drawable.icon_apps, R.string.remote_controller_tool));
+        items.add(new ToolItem(TOOL_REMOTE_CONTROL, R.drawable.icon_link, R.string.remote_control_tool));
+        items.add(new ToolItem(TOOL_REMOTE_CONTROLLER, R.drawable.icon_bluetooth, R.string.remote_controller_tool));
 
         ToolViewAdapter adapter = new ToolViewAdapter(items);
         binding.toolList.setAdapter(adapter);
