@@ -397,28 +397,6 @@
                     app:icon="@drawable/icon_draw"
                     app:title="@string/task_setting_detail_log" />
 
-                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
-                    android:id="@+id/clipDebugLogSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="?attr/defaultOffset"
-                    android:layout_marginTop="?attr/defaultOffset"
-                    app:rowCorner="middle"
-                    app:description="@string/setting_clip_debug_log_desc"
-                    app:icon="@drawable/icon_draw"
-                    app:title="@string/setting_clip_debug_log" />
-
-                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
-                    android:id="@+id/clipRepeatTriggerSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="?attr/defaultOffset"
-                    android:layout_marginTop="?attr/defaultOffset"
-                    app:rowCorner="middle"
-                    app:description="@string/setting_clip_repeat_trigger_desc"
-                    app:icon="@drawable/icon_draw"
-                    app:title="@string/setting_clip_repeat_trigger" />
-
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
                     android:id="@+id/clipListenSetting"
                     android:layout_width="match_parent"
@@ -429,6 +407,45 @@
                     app:description="@string/setting_clipboard_listen_desc"
                     app:icon="@drawable/icon_draw"
                     app:title="@string/setting_clipboard_listen" />
+
+                <!-- 剪贴板配置组：点击上面的卡片展开/收起，默认收起保持设置页清爽 -->
+                <LinearLayout
+                    android:id="@+id/clipConfigGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                        android:id="@+id/clipModeEntry"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="?attr/defaultOffset"
+                        app:rowCorner="middle"
+                        app:description="@string/setting_clip_mode_entry_desc"
+                        app:icon="@drawable/icon_draw"
+                        app:title="@string/setting_clip_mode_entry" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/clipDebugLogSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="?attr/defaultOffset"
+                        app:rowCorner="middle"
+                        app:description="@string/setting_clip_debug_log_desc"
+                        app:icon="@drawable/icon_draw"
+                        app:title="@string/setting_clip_debug_log" />
+
+                    <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                        android:id="@+id/clipRepeatTriggerSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="?attr/defaultOffset"
+                        app:rowCorner="middle"
+                        app:description="@string/setting_clip_repeat_trigger_desc"
+                        app:icon="@drawable/icon_draw"
+                        app:title="@string/setting_clip_repeat_trigger" />
+                </LinearLayout>
 
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
                     android:id="@+id/resetLogSwitch"

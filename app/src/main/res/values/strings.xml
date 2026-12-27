@@ -463,7 +463,9 @@
     <!-- 设置-偏好设置-手动执行 -->
     <string name="preference_setting_manual_play">手动执行</string>
     <string name="setting_clipboard_listen">剪贴板后台监听</string>
-    <string name="setting_clipboard_listen_desc">监听模式选择：标准公开监听（不提权）或 Shizuku 反射监听（系统直回调，时序精确）</string>
+    <string name="setting_clipboard_listen_desc">监听模式、调试日志、重复触发等剪贴板配置（点击展开/收起）</string>
+    <string name="setting_clip_mode_entry">监听模式选择</string>
+    <string name="setting_clip_mode_entry_desc">标准公开监听（不提权）或 Shizuku 反射监听（系统直回调，时序精确）</string>
     <string name="setting_clip_listen_status_title">当前工作状态</string>
     <string name="setting_clip_listen_mode_title">监听模式</string>
     <string name="setting_clip_listen_mode_standard">标准公开监听（不提权）</string>

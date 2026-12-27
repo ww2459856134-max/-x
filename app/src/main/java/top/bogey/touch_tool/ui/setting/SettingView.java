@@ -536,8 +536,14 @@ public class SettingView extends Fragment {
             controller.navigate(SettingViewDirections.actionSettingToSettingPlayView());
         });
 
-        // 剪贴板后台监听
+        // 剪贴板后台监听：一级菜单卡片，点击展开/收起剪贴板配置组（默认收起）
         binding.clipListenSetting.setOnClickListener(v -> {
+            boolean expanded = binding.clipConfigGroup.getVisibility() == View.VISIBLE;
+            binding.clipConfigGroup.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        });
+
+        // 监听模式选择：进入剪贴板监听子页面
+        binding.clipModeEntry.setOnClickListener(v -> {
             NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
             controller.navigate(SettingViewDirections.actionSettingToSettingClipboardView());
         });
