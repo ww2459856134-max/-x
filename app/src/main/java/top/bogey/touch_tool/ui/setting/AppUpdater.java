@@ -785,7 +785,9 @@ public final class AppUpdater {
 
     private static void downloadAndInstall(Activity activity, Release release, String forcedSource) {
         File target = updateFile(activity, release);
-        File part = new File(target.getParentFile(), target.getName() + ".part");
+        // .part 断点带版本号：跨版本的同名 .part 是旧文件的半截数据，续传必然 416
+        File part = new File(target.getParentFile(),
+                target.getName() + "." + release.versionCode + ".part");
         ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -1271,7 +1273,10 @@ public final class AppUpdater {
             int code = http.getResponseCode();
             if (code == 416) {
                 if (expectedSize > 0 && have == expectedSize) return;   // 断点已完整
-                throw new Exception("断点范围无效 HTTP 416");
+                // 断点对应的是旧版本/旧文件的半截数据，续传无意义：删掉从头下载
+                part.delete();
+                downloadWithResume(url, part, expectedSize, bar, handler, progress, cancelled);
+                return;
             }
             if (code == 206) {
                 append = true;
@@ -1366,7 +1371,11 @@ public final class AppUpdater {
                 if (release.size > 0 && have == release.size) {
                     if (verifyFile(part, release)) { moveToTarget(part, target); return; }
                 }
-                throw new Exception("断点范围无效 HTTP 416");
+                // 断点对应的是旧版本/旧文件的半截数据（版本升级后同名 .part 已失配）：
+                // 删掉从头下载，不再抛错保留坏断点
+                part.delete();
+                downloadSource(release, url, target, part, bar, handler, progress, cancelled);
+                return;
             }
             if (code == 206) {
                 String range = http.getHeaderField("Content-Range");
