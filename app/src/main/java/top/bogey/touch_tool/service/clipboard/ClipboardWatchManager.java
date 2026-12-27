@@ -60,8 +60,14 @@ import top.bogey.touch_tool.utils.AppLog;
  *   - ACTION 信号双次读取：0ms 一次 + 500ms 补一次（复制事件先于剪贴板写入）
  *
  * 去重基线持久化：重启应用/无障碍服务后第一次读到剪贴板旧内容不会误触发任务。
+ * 基线只存 SHA-256 哈希，不落明文（剪贴板可能含密码/验证码）。
  * 诊断日志（信号捕获/首读补读等）受设置「剪贴板调试日志」开关控制，关键节点
  * （新内容交付、错误、缺权限）始终记录。
+ *
+ * 线程模型：本类所有可变状态（lastReadFoundNew / cooldownUntil / handler 等）
+ * 仅允许主线程读写——系统回调、无障碍事件、Handler 回调都在主线程串行执行；
+ * 唯一例外是 Shizuku 专用实例（自带同步），以及 active/lastContent 两个
+ * volatile 字段允许跨线程读。新增后台逻辑前必须确认不破坏这一约定。
  */
 public final class ClipboardWatchManager {
     private static final ClipboardWatchManager INSTANCE = new ClipboardWatchManager();
@@ -84,7 +90,6 @@ public final class ClipboardWatchManager {
     private boolean baselineLoaded = false;
 
     private long lastPollAt = 0;
-    private long lastSelectionAt = 0;
     private long lastSysDialogAt = 0;
     private boolean lastReadFoundNew = false;
 
@@ -98,6 +103,8 @@ public final class ClipboardWatchManager {
 
     private View focusView = null;
     private Handler handler = null;
+    /** 监听是否开启：关闭后任何读取动作（尤其焦点窗口）一律拒绝 */
+    private volatile boolean active = false;
 
     /** 已启用输入法包名缓存（60 秒刷新），用于过滤键盘事件 */
     private Set<String> imePackages = new HashSet<>();
@@ -134,16 +141,39 @@ public final class ClipboardWatchManager {
         try {
             if (prefs == null) prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             lastContent = prefs.getString(PREF_KEY_LAST_CONTENT, null);
+            // 旧版本基线存的是明文原文（隐私问题），迁移为 SHA-256：
+            // 非十六进制 64 位视为明文，转为哈希后再参与比对
+            if (lastContent != null && !lastContent.matches("[0-9a-f]{64}")) {
+                lastContent = sha256Hex(lastContent);
+            }
         } catch (Throwable ignored) {
         }
     }
 
     private void saveBaseline(Context context, String content) {
-        lastContent = content;
+        lastContent = sha256Hex(content);
         try {
             if (prefs == null) prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            prefs.edit().putString(PREF_KEY_LAST_CONTENT, content).apply();
+            prefs.edit().putString(PREF_KEY_LAST_CONTENT, lastContent).apply();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 去重基线只存 SHA-256，不落明文（剪贴板可能有密码/验证码） */
+    private boolean sameAsLast(String content) {
+        String hash = sha256Hex(content);
+        return hash != null && hash.equals(lastContent);
+    }
+
+    private static String sha256Hex(String s) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -166,6 +196,19 @@ public final class ClipboardWatchManager {
         }
     }
 
+    /** 监听开启时由 MainAccessibilityService.updateClipboardWatcher 调用 */
+    public void onWatchStarted() {
+        active = true;
+    }
+
+    /** 监听停止：清掉队列里所有 pending 回调（补读/二次读取/复位定时器），
+     *  并停用焦点窗口兜底——service onUnbind 后不允许再有任何读取动作 */
+    public void stopAll() {
+        active = false;
+        lastReadFoundNew = false;
+        if (handler != null) handler.removeCallbacksAndMessages(null);
+    }
+
     // ---------------------------------- 外部入口 ----------------------------------
 
     /** 任务写剪贴板时登记，避免「写 → 触发」自触发（回调读回相同内容会被去重丢弃） */
@@ -175,14 +218,21 @@ public final class ClipboardWatchManager {
             ensureBaseline(context);
             saveBaseline(context, content);
         } else {
-            lastContent = content;
+            lastContent = sha256Hex(content);
         }
     }
+
+    /** 锁屏期间收到的剪贴板变化：挂起标记，解锁后第一个无障碍事件到来时重放 */
+    private boolean deferredClipChanged = false;
 
     /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
     public void onSystemClipChanged(Context context) {
         ensureBaseline(context);
-        if (!screenOn(context)) return;
+        if (!screenOn(context)) {
+            // 锁屏期间不丢信号，挂起待解锁后重试（借鉴 ClipDitto 的 CLIP-LOCK-DEFER）
+            deferredClipChanged = true;
+            return;
+        }
         if (lastReadFoundNew) return;
         // 回调不带来源信息，用当前前台应用兜底（用户刚复制，前台大概率就是来源）；
         // 注意：取不到时保留无障碍事件里已记录的来源，不能覆盖成 null——
@@ -193,9 +243,10 @@ public final class ClipboardWatchManager {
         // 读不到（MIUI 拦截返回旧值/空值）再走焦点窗口路径
         String content = readViaShizuku();
         if (content == null) content = readDirect(context);
-        if (content != null && (!content.equals(lastContent) || repeatDue())) {
+        if (content != null && (!sameAsLast(content) || repeatDue())) {
             if (deliver(context, content)) {
                 lastReadFoundNew = true;
+                lastPollAt = SystemClock.uptimeMillis(); // 直读命中计入节流，防止弱信号紧接着重复读
                 return;
             }
         }
@@ -209,15 +260,19 @@ public final class ClipboardWatchManager {
      */
     public void onShizukuClipChanged(Context context) {
         ensureBaseline(context);
-        if (!screenOn(context)) return;
+        if (!screenOn(context)) {
+            deferredClipChanged = true;
+            return;
+        }
         if (lastReadFoundNew) return;
         String fgPkg = foregroundPkg(context);
         if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
         String content = readViaShizuku();
         if (content == null) content = readDirect(context);
-        if (content != null && (!content.equals(lastContent) || repeatDue())) {
+        if (content != null && (!sameAsLast(content) || repeatDue())) {
             if (deliver(context, content)) {
                 lastReadFoundNew = true;
+                lastPollAt = SystemClock.uptimeMillis();
                 return;
             }
         }
@@ -229,6 +284,12 @@ public final class ClipboardWatchManager {
     public void onEvent(Context context, AccessibilityEvent event) {
         if (event == null) return;
         ensureBaseline(context);
+        // 锁屏期间挂起的剪贴板变化：解锁后第一个事件到来时重放读取
+        if (deferredClipChanged && screenOn(context)) {
+            deferredClipChanged = false;
+            AppLog.add("Clip", "锁屏挂起重放", "解锁后重试读取剪贴板变化");
+            onSystemClipChanged(context);
+        }
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : null;
         // 系统代理包（MIUI 内容扩展等）的事件不作为来源：QQ 里复制时 MIUI 会弹
@@ -268,7 +329,10 @@ public final class ClipboardWatchManager {
      *  也无复制 Toast，只能靠无障碍弱信号触发。反射模式下不弹窗抢焦点，只走 shell 直读，
      *  所以弱信号可以安全参与触发（保留冷却与节流防高频）。 */
     private void scheduleSilentRead(Context context, String tag) {
-        if (SystemClock.uptimeMillis() < cooldownUntil) return;
+        if (SystemClock.uptimeMillis() < cooldownUntil) {
+            debugLog("信号捕获", tag + "（无变化冷却期内，跳过静默直读）");
+            return;
+        }
         if (handler == null) handler = new Handler(Looper.getMainLooper());
         handler.postDelayed(() -> {
             long now = SystemClock.uptimeMillis();
@@ -289,7 +353,16 @@ public final class ClipboardWatchManager {
         if (pkg == null || pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
         if (reflectionMode()) {
-            if (!isImePackage(context, pkg) && !isSystemDialogPackage(pkg)) scheduleSilentRead(context, "窗口切换");
+            if (isImePackage(context, pkg)) return;
+            if (isSystemDialogPackage(pkg)) {
+                lastSysDialogAt = SystemClock.uptimeMillis(); // 与标准路径一致：弹窗期间推迟
+                return;
+            }
+            if (systemDialogRecently()) {
+                debugLog("信号捕获", "窗口切换（系统弹窗近期出现，反射模式跳过）");
+                return;
+            }
+            scheduleSilentRead(context, "窗口切换");
             return;
         }
         if (isImePackage(context, pkg)) return;
@@ -312,7 +385,9 @@ public final class ClipboardWatchManager {
         if (!screenOn(context)) return;
         AccessibilityNodeInfo source = event.getSource();
         if (reflectionMode()) {
-            // 反射模式静默直读：点输入框（要弹键盘）仍然跳过，其余点击都尝试直读
+            // 反射模式静默直读：点输入框（要弹键盘）仍然跳过，其余点击都尝试直读；
+            // 系统弹窗（指纹/应用锁）近期出现时也跳过，避免认证场景读剪贴板
+            if (systemDialogRecently()) return;
             if (source == null || !source.isEditable()) scheduleSilentRead(context, "点击");
             return;
         }
@@ -333,7 +408,6 @@ public final class ClipboardWatchManager {
         if (pkg != null && pkg.equals(context.getPackageName())) return;
         if (!screenOn(context)) return;
         if (event.getFromIndex() == event.getToIndex()) return; // 光标移动不算
-        lastSelectionAt = SystemClock.uptimeMillis();
         if (reflectionMode()) {
             scheduleSilentRead(context, "文本选中");
             return;
@@ -396,7 +470,7 @@ public final class ClipboardWatchManager {
     }
 
     private void readOnce(Context context, boolean allowSecondRead, int busyRetry) {
-        if (lastReadFoundNew) return;
+        if (!active || lastReadFoundNew) return;
         if (!Settings.canDrawOverlays(context)) {
             AppLog.add("Clip", "焦点读取", "缺少悬浮窗权限，无法抢焦点读取");
             return;
@@ -497,7 +571,7 @@ public final class ClipboardWatchManager {
 
     /** 去重 + 交付；读到旧内容时累计无变化冷却。返回是否真正交付了新内容 */
     private boolean deliver(Context context, String content) {
-        if (content.equals(lastContent)) {
+        if (sameAsLast(content)) {
             // 重复内容也触发：距上次交付超过 3 秒视为用户再次复制，重新执行
             // （3 秒内视为同一次复制的重复读取，不重复执行）
             if (SettingSaver.CLIP_REPEAT_TRIGGER.get()
@@ -612,8 +686,10 @@ public final class ClipboardWatchManager {
         }
     }
 
-    /** 当前前台应用包名：取焦点应用窗口的根包名（系统回调来源兜底） */
+    /** 当前前台应用包名：取焦点应用窗口的根包名（系统回调来源兜底）。
+     *  仅支持无障碍服务自身上下文，其他上下文返回 null */
     private String foregroundPkg(Context context) {
+        if (!(context instanceof AccessibilityService)) return null;
         try {
             AccessibilityService service = (AccessibilityService) context;
             if (service.getWindows() == null) return null;

@@ -1137,6 +1137,7 @@ public class MainAccessibilityService extends AccessibilityService {
             }
             clipboardPolling = true;
             clipListenMode = mode;
+            ClipboardWatchManager.getInstance().onWatchStarted();
             boolean shizuku = mode == 1;
             AppLog.add("Clip", "监听开启", shizuku
                     ? "Shizuku 反射监听 + 标准回调信号（读取走 shell 直读，不弹窗）"
@@ -1165,6 +1166,7 @@ public class MainAccessibilityService extends AccessibilityService {
             clipboardPolling = false;
             clipListenMode = -1;
             AppLog.add("Clip", "监听停止", "没有启用的剪贴板触发任务");
+            ClipboardWatchManager.getInstance().stopAll();
             try {
                 clipboard.removePrimaryClipChangedListener(clipChangedListener);
             } catch (Throwable t) {
