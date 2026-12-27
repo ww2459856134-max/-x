@@ -14,12 +14,13 @@
         android:minHeight="?attr/minTouchTargetSize"
         android:orientation="horizontal">
 
-        <com.google.android.material.imageview.ShapeableImageView
+        <!-- 普通 ImageView：花瓣底座不被 ShapeableImageView 裁成圆角方形（2235） -->
+        <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/icon"
             style="@style/Widget.Material3.ImageView.ListItem.LeadingIcon"
             android:layout_width="?attr/smallIconButtonSize"
             android:layout_height="?attr/smallIconButtonSize"
-            android:padding="6dp"
+            android:padding="7dp"
             android:background="@drawable/flower_base" />
 
         <LinearLayout

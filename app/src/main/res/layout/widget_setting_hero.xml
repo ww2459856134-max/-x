@@ -21,11 +21,12 @@
             android:orientation="horizontal"
             android:padding="?attr/halfIconButtonSize">
 
-            <com.google.android.material.imageview.ShapeableImageView
+            <!-- 普通 ImageView：花瓣底座不被裁剪（2235） -->
+            <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/icon"
                 android:layout_width="?attr/smallIconButtonSize"
                 android:layout_height="?attr/smallIconButtonSize"
-                android:padding="6dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 android:background="@drawable/flower_base" />
 

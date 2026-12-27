@@ -13,7 +13,8 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical">
 
-        <com.google.android.material.imageview.ShapeableImageView
+        <!-- 普通 ImageView：ShapeableImageView 会把背景裁成圆角方形，花瓣底座会被切掉（2235） -->
+        <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/icon"
             android:layout_width="?attr/iconButtonSize"
             android:layout_height="?attr/iconButtonSize"
