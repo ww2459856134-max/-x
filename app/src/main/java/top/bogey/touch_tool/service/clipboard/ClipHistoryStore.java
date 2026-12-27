@@ -45,6 +45,7 @@ public final class ClipHistoryStore {
     /** 剪贴板监听交付新内容时调用；与最后一条相同则只更新时间 */
     public static synchronized void add(String content, String pkg) {
         if (content == null || content.isEmpty()) return;
+        if (!top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.get()) return;
         load();
         String text = content.length() > MAX_LEN ? content.substring(0, MAX_LEN) : content;
         if (!ITEMS.isEmpty()) {

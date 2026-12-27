@@ -40,6 +40,9 @@ public final class ClipHistoryDialog {
 
         TextView empty = binding.clipHistoryEmpty;
         empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
+        binding.clipHistorySwitch.setChecked(top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.get());
+        binding.clipHistorySwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                top.bogey.touch_tool.bean.save.setting.SettingSaver.CLIP_HISTORY_ENABLE.set(isChecked));
 
         BaseAdapter adapter = new BaseAdapter() {
             @Override

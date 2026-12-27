@@ -113,6 +113,8 @@ public class SettingSaver {
     public final static SettingSave<Integer> CLIP_LISTEN_MODE = new SettingSave<>("CLIP_LISTEN_MODE", 0);
     /// 剪贴板重复内容也触发：同一内容距上次交付超过 3 秒再次复制即重新触发（默认同一内容只触发一次）
     public final static SettingSave<Boolean> CLIP_REPEAT_TRIGGER = new SettingSave<>("CLIP_REPEAT_TRIGGER", false);
+    /** 剪贴板历史记录开关：开启后监听交付的内容才写入历史 */
+    public final static SettingSave<Boolean> CLIP_HISTORY_ENABLE = new SettingSave<>("CLIP_HISTORY_ENABLE", false);
     public final static SettingSave<Boolean> TASK_LOG_FAIL_SCREENSHOT = new SettingSave<>("TASK_LOG_FAIL_SCREENSHOT", false);
 
     /// 图像识别多尺度档扫描（1.0/0.9/1.1/0.8/1.25 缩放模板梯子）：
