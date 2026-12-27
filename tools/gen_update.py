@@ -154,6 +154,14 @@ def main():
 
     apk = args.apk
     code, name = apk_info(apk)
+    # 门禁：清单版本号必须与 APK 实际值一致，杜绝 --code/--name 手写错号
+    # （2026-12-27 事故：清单写 202612477，APK 实际 202612474，低于线上包导致全员无法安装）
+    if code is not None and args.code and args.code != code:
+        print(f"FATAL：--code {args.code} 与 APK 实际 versionCode {code} 不一致，拒绝生成清单", file=sys.stderr)
+        sys.exit(1)
+    if name is not None and args.name and args.name != name:
+        print(f"FATAL：--name {args.name} 与 APK 实际 versionName {name} 不一致，拒绝生成清单", file=sys.stderr)
+        sys.exit(1)
     if args.code:
         code = args.code
     if args.name:
