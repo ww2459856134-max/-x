@@ -148,6 +148,135 @@ public class ShizukuService extends IShizukuService.Stub {
         this.serviceContext = context;
     }
 
+    /** IClipboard 直连对象（隐藏 API 反射，shell uid + com.android.shell 身份） */
+    private volatile Object iClipboard;
+    /** 反射注册的 IOnPrimaryClipChangedListener 代理（保持强引用防回收） */
+    private volatile Object iClipboardListenerProxy;
+    private volatile boolean reflectionListenerOk = false;
+
+    private Object getIClipboard() {
+        if (iClipboard != null) return iClipboard;
+        try {
+            Object binder = Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "clipboard");
+            if (binder == null) {
+                bootLog("IClipboard: clipboard 服务不存在");
+                return null;
+            }
+            iClipboard = Class.forName("android.content.IClipboard$Stub")
+                    .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            bootLog("IClipboard 直连成功");
+        } catch (Throwable t) {
+            bootLog("IClipboard 获取失败: " + t);
+        }
+        return iClipboard;
+    }
+
+    /** IClipboard 直连读剪贴板：getPrimaryClip 各版本签名不同（1/3/4 参），逐一探测 */
+    private String readViaIClipboard() {
+        try {
+            Object svc = getIClipboard();
+            if (svc == null) return null;
+            Context ctx = getShellClipContext() != null ? getShellClipContext() : serviceContext;
+            Throwable lastErr = null;
+            for (java.lang.reflect.Method m : svc.getClass().getMethods()) {
+                if (!"getPrimaryClip".equals(m.getName())) continue;
+                Class<?>[] ps = m.getParameterTypes();
+                try {
+                    Object clip;
+                    if (ps.length == 3 && ps[0] == String.class) clip = m.invoke(svc, "com.android.shell", null, 0);
+                    else if (ps.length == 4 && ps[0] == String.class) clip = m.invoke(svc, "com.android.shell", null, 0, 0);
+                    else if (ps.length == 1 && ps[0] == String.class) clip = m.invoke(svc, "com.android.shell");
+                    else continue;
+                    if (clip instanceof android.content.ClipData) {
+                        android.content.ClipData cd = (android.content.ClipData) clip;
+                        if (cd.getItemCount() > 0) {
+                            CharSequence text = cd.getItemAt(0).coerceToText(ctx);
+                            if (text != null && text.length() > 0) {
+                                bootLog("IClipboard 直读成功 长度=" + text.length());
+                                return text.toString();
+                            }
+                        }
+                        bootLog("IClipboard 直读：clip 为空或非文本");
+                        return null;
+                    }
+                } catch (Throwable t2) {
+                    lastErr = t2;
+                }
+            }
+            bootLog("IClipboard 直读失败" + (lastErr != null ? ": " + lastErr : "（未匹配到 getPrimaryClip 签名）"));
+        } catch (Throwable t) {
+            bootLog("IClipboard 直读异常: " + t);
+        }
+        return null;
+    }
+
+    /** IClipboard 直连注册剪贴板变化监听（IOnPrimaryClipChangedListener 动态代理） */
+    private boolean registerReflectionListener() {
+        try {
+            Object svc = getIClipboard();
+            if (svc == null) return false;
+            Class<?> lstCls = Class.forName("android.content.IOnPrimaryClipChangedListener");
+            java.lang.reflect.InvocationHandler handler = (proxy, method, args) -> {
+                if ("onPrimaryClipChanged".equals(method.getName())) {
+                    new Thread(() -> {
+                        IClipCallback cb = clipCallback;
+                        if (cb == null) return;
+                        try {
+                            cb.onClipChanged(null);
+                        } catch (Throwable ignored) {
+                        }
+                    }, "clip-callback").start();
+                }
+                return null;
+            };
+            iClipboardListenerProxy = java.lang.reflect.Proxy.newProxyInstance(
+                    lstCls.getClassLoader(), new Class[]{lstCls}, handler);
+            for (java.lang.reflect.Method m : svc.getClass().getMethods()) {
+                if (!"addPrimaryClipChangedListener".equals(m.getName())) continue;
+                Class<?>[] ps = m.getParameterTypes();
+                if (ps.length == 3 && ps[0] == lstCls && ps[1] == String.class) {
+                    m.invoke(svc, iClipboardListenerProxy, "com.android.shell", 0);
+                    bootLog("反射监听已注册（IClipboard 直连，com.android.shell 身份）");
+                    return true;
+                }
+                if (ps.length == 2 && ps[0] == lstCls && ps[1] == String.class) {
+                    m.invoke(svc, iClipboardListenerProxy, "com.android.shell");
+                    bootLog("反射监听已注册（IClipboard 直连，com.android.shell 身份，旧签名）");
+                    return true;
+                }
+            }
+            bootLog("IClipboard 未匹配到 addPrimaryClipChangedListener 签名");
+        } catch (Throwable t) {
+            bootLog("反射监听注册失败: " + t);
+        }
+        return false;
+    }
+
+    private boolean unregisterReflectionListener() {
+        try {
+            Object svc = getIClipboard();
+            if (svc == null || iClipboardListenerProxy == null) return false;
+            Class<?> lstCls = Class.forName("android.content.IOnPrimaryClipChangedListener");
+            for (java.lang.reflect.Method m : svc.getClass().getMethods()) {
+                if (!"removePrimaryClipChangedListener".equals(m.getName())) continue;
+                Class<?>[] ps = m.getParameterTypes();
+                if (ps.length == 3 && ps[0] == lstCls && ps[1] == String.class) {
+                    m.invoke(svc, iClipboardListenerProxy, "com.android.shell", 0);
+                    iClipboardListenerProxy = null;
+                    return true;
+                }
+                if (ps.length == 2 && ps[0] == lstCls && ps[1] == String.class) {
+                    m.invoke(svc, iClipboardListenerProxy, "com.android.shell");
+                    iClipboardListenerProxy = null;
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     /**
      * shell uid 读剪贴板：三方应用的「读取剪贴板」在 MIUI/澎湃OS 被「智能允许」机制
      * 静默拦截（后台任意内容一律拒绝），shell uid 不在拦截范围内，可直读。
@@ -156,7 +285,13 @@ public class ShizukuService extends IShizukuService.Stub {
     @Override
     public String getClipboardText() {
         ensureShellAppOp();
-        // 优先：com.android.shell 包名身份读取（uid/包名一致，绕开一致性校验拒绝）
+        // 最优先：IClipboard 隐藏 API 直连（显式传 com.android.shell 包名，与 shell uid 一致）
+        try {
+            String text = readViaIClipboard();
+            if (text != null) return text;
+        } catch (Throwable ignored) {
+        }
+        // 次选：com.android.shell 包名身份读取（uid/包名一致，绕开一致性校验拒绝）
         try {
             Context shellCtx = getShellClipContext();
             if (shellCtx != null) {
@@ -1366,6 +1501,9 @@ public class ShizukuService extends IShizukuService.Stub {
         if (callback == null || serviceContext == null) return;
         clipCallback = callback;
         ensureShellAppOp();
+        reflectionListenerOk = registerReflectionListener();
+        if (reflectionListenerOk) return;
+        bootLog("IClipboard 直连注册未成功，回退 ClipboardManager 注册");
         try {
             // 优先用 com.android.shell 包名身份注册（与 shell uid 一致，可能被系统放行）
             Context regCtx = getShellClipContext();
@@ -1392,6 +1530,11 @@ public class ShizukuService extends IShizukuService.Stub {
     @Override
     public void unregisterClipListener() {
         clipCallback = null;
+        if (reflectionListenerOk) {
+            unregisterReflectionListener();
+            reflectionListenerOk = false;
+            return;
+        }
         try {
             if (clipListener != null && serviceContext != null) {
                 ClipboardManager cm = (ClipboardManager) serviceContext.getSystemService(Context.CLIPBOARD_SERVICE);
