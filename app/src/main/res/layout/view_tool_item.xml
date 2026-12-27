@@ -19,8 +19,9 @@
             android:layout_height="?attr/iconButtonSize"
             android:layout_marginHorizontal="?attr/defaultPadding"
             android:padding="?attr/defaultPadding"
+            android:background="@drawable/flower_base"
             android:src="@drawable/icon_calendar_month"
-            android:tint="?attr/colorPrimary" />
+            android:tint="?attr/colorOnPrimaryContainer" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/title"
