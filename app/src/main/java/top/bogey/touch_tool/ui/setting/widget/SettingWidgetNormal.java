@@ -27,7 +27,7 @@ public class SettingWidgetNormal extends FrameLayout {
         try (TypedArray typedArray = context.obtainStyledAttributes(attrs, R.styleable.SettingWidgetNormal)) {
             int icon = typedArray.getResourceId(R.styleable.SettingWidgetNormal_icon, 0);
             binding.icon.setImageResource(icon);
-            FlowerTint.apply(binding.icon, icon);
+            SettingFlowerTint.apply(binding.icon, icon);
 
             String title = typedArray.getString(R.styleable.SettingWidgetNormal_title);
             binding.title.setText(title);

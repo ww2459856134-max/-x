@@ -24,7 +24,7 @@ public class SettingWidgetSwitch extends FrameLayout {
         try (TypedArray typedArray = context.obtainStyledAttributes(attrs, R.styleable.SettingWidgetSwitch)) {
             int icon = typedArray.getResourceId(R.styleable.SettingWidgetSwitch_icon, 0);
             binding.icon.setImageResource(icon);
-            FlowerTint.apply(binding.icon, icon);
+            SettingFlowerTint.apply(binding.icon, icon);
 
             String title = typedArray.getString(R.styleable.SettingWidgetSwitch_title);
             binding.title.setText(title);

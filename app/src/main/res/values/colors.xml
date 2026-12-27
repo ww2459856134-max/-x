@@ -36,18 +36,4 @@
     <color name="widget_stroke_color">#14000000</color>
     <color name="widget_text_color">#FF1A1A2E</color>
     <color name="widget_text_secondary_color">#FF8A8F9E</color>
-
-    <!-- 花瓣底座六色板（2240）：Strata 风格暖调柔和色，工具页/设置页共用 -->
-    <color name="flower_sage_bg">#FFD5E6D3</color>
-    <color name="flower_sage_fg">#FF3D6B44</color>
-    <color name="flower_rose_bg">#FFF4DBD6</color>
-    <color name="flower_rose_fg">#FF96504A</color>
-    <color name="flower_butter_bg">#FFF1EAC9</color>
-    <color name="flower_butter_fg">#FF7A6B2F</color>
-    <color name="flower_mist_bg">#FFD6E2F2</color>
-    <color name="flower_mist_fg">#FF3F5E8C</color>
-    <color name="flower_mauve_bg">#FFE8DAEE</color>
-    <color name="flower_mauve_fg">#FF6D4B87</color>
-    <color name="flower_apricot_bg">#FFF6E0CE</color>
-    <color name="flower_apricot_fg">#FF96603A</color>
 </resources>
