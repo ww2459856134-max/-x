@@ -500,6 +500,10 @@ public final class ClipboardWatchManager {
         AppLog.add("Clip", repeated ? "重复内容再次触发" : "检测到新剪贴板内容", "长度=" + content.length()
                 + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
+        // 2 秒后自动复位「本次复制已交付」标志：反射模式下弱信号不重置它，
+        // 不复位会让后续所有复制（如 QQ 长按消息复制，无 Toast）的系统回调被吞
+        if (handler == null) handler = new Handler(Looper.getMainLooper());
+        handler.postDelayed(() -> lastReadFoundNew = false, 2000);
         return true;
     }
 
