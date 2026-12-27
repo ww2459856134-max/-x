@@ -52,6 +52,7 @@ public class SettingWidgetSelect extends FrameLayout {
         try (TypedArray typedArray = context.obtainStyledAttributes(attrs, R.styleable.SettingWidgetSelect)) {
             int icon = typedArray.getResourceId(R.styleable.SettingWidgetSelect_icon, 0);
             binding.icon.setImageResource(icon);
+            SettingFlowerTint.apply(binding.icon, icon);
 
             String title = typedArray.getString(R.styleable.SettingWidgetSelect_title);
             binding.title.setText(title);

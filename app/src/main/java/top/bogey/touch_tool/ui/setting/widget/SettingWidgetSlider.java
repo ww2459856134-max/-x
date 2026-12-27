@@ -43,6 +43,7 @@ public class SettingWidgetSlider extends FrameLayout {
         try (TypedArray typedArray = context.obtainStyledAttributes(attrs, R.styleable.SettingWidgetSlider)) {
             int icon = typedArray.getResourceId(R.styleable.SettingWidgetSlider_icon, 0);
             binding.icon.setImageResource(icon);
+            SettingFlowerTint.apply(binding.icon, icon);
 
             String title = typedArray.getString(R.styleable.SettingWidgetSlider_title);
             binding.title.setText(title);
