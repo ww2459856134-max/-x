@@ -289,9 +289,18 @@ public class MainScreenMirror {
         try {
             Image image = r.acquireLatestImage();
             if (image == null) return;
+            try {
+                lastFrameLatencyMs = Math.max(0,
+                        (SystemClock.elapsedRealtimeNanos() - image.getTimestamp()) / 1_000_000L);
+            } catch (Throwable ignored) {
+            }
             long now = SystemClock.elapsedRealtime();
-            // #3 自适应节拍：5 秒内取过图 → 500ms 全速保证新鲜；长时间没人取 → 2000ms 省电
-            long throttle = (now - lastFetchTs < 5000L) ? 500L : 2000L;
+            // #3 自适应节拍（2247 收紧）：有人取图 → 100ms 拷贝节拍。原 500ms 节拍下，
+            // 领队 acquireLatestImage 与本监听器赛跑——动画期间帧一到就被监听器拿走，
+            // 未到节拍的帧被直接 close 丢弃，领队大概率 acquire 到 null 而回退
+            // 500ms~2000ms 前的旧缓存，表现为截图明显滞后。收紧到 100ms 后缓存
+            // 最坏落后 100ms；长时间无人取图 → 2000ms 省电（静止画面缓存内容即当前画面）
+            long throttle = (now - lastFetchTs < 5000L) ? 100L : 2000L;
             if (now - lastCopyTs < throttle) {
                 // 排水：不到拷贝节拍，关掉帧防缓冲池耗尽（主屏合成不受阻）
                 image.close();
@@ -457,6 +466,9 @@ public class MainScreenMirror {
 
     /** 最近一次取图耗时（ms，诊断用）：新帧直取应 <5ms，回退缓存含全帧拷贝 ~10-20ms。 */
     public static volatile long lastFetchCost = 0;
+    /** 帧龄（ms，诊断用 2247）：最近一次真实 acquire 的 Image 时间戳与当前墙钟差，
+     *  反映镜像合成链路的真实端到端延迟。-1=从未取到带时间戳的帧。 */
+    public static volatile long lastFrameLatencyMs = -1;
 
     /**
      * 任务取图入口（261221 并发优化版）：
@@ -493,6 +505,11 @@ public class MainScreenMirror {
         try {
             Image image = reader.acquireLatestImage();
             if (image != null) {
+                try {
+                    lastFrameLatencyMs = Math.max(0,
+                            (SystemClock.elapsedRealtimeNanos() - image.getTimestamp()) / 1_000_000L);
+                } catch (Throwable ignored) {
+                }
                 long now = SystemClock.elapsedRealtime();
                 lastCopyTs = now;
                 Bitmap fresh = toSoftwareBitmap(image);
@@ -542,6 +559,7 @@ public class MainScreenMirror {
         if (!running) return "主屏镜像：未运行" + (lastError.isEmpty() ? "" : "（" + lastError + "）");
         if (cacheTs == 0) return "主屏镜像：运行中 " + width + "x" + height + "，从未收到帧";
         long age = SystemClock.elapsedRealtime() - cacheTs;
-        return "主屏镜像：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms，上次批次共享 " + lastBatchShared + " 份";
+        return "主屏镜像：运行中 " + width + "x" + height + "，缓存帧龄 " + age + "ms，镜像帧龄 " + lastFrameLatencyMs
+                + "ms，上次批次共享 " + lastBatchShared + " 份";
     }
 }

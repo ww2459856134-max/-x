@@ -58,6 +58,8 @@ public class ShellFrameStream {
     private static volatile String probeSps = "";   // SPS 解析出的真实编码分辨率
     private static volatile boolean bannedForSession = false;
     private static long ptsUs = 0;
+    /** 端到端链路延迟（ms，诊断用）：墙钟 pts 经解码输出端回算，含解码器流水线深度。 */
+    public static volatile long lastChainLatencyMs = -1;
     private static byte[] lastSps, lastPps;
     private static volatile boolean surfacelessMode = false; // 当前解码器是否无 Surface
     private static volatile boolean surfaceBroken = false;   // Surface 直渲已判死：后续启动直接无 Surface
@@ -352,7 +354,7 @@ public class ShellFrameStream {
             }
             in.clear();
             in.put(au);
-            ptsUs += 16_666; // 递增时间戳，全 0 的 pts 部分解码器拒绝出帧
+            ptsUs = SystemClock.elapsedRealtimeNanos() / 1000; // 2247：直接用墙钟做 pts，解码输出端即可算端到端链路延迟
             decoder.queueInputBuffer(idx, 0, au.length, ptsUs, 0);
             pendingAu.reset(); // 仅在成功入队后才清空
             statAu++;
@@ -447,6 +449,9 @@ public class ShellFrameStream {
                     img.close();
                     decoder.releaseOutputBuffer(o, false);
                 } else {
+                    // Surface 直渲：输出瞬间回算墙钟差即端到端链路延迟（含解码排队）
+                    lastChainLatencyMs = Math.max(0,
+                            SystemClock.elapsedRealtimeNanos() / 1000 - info.ptsUs) / 1000;
                     decoder.releaseOutputBuffer(o, true);
                 }
                 statOut++;
@@ -471,6 +476,16 @@ public class ShellFrameStream {
         // 无 Surface 解码必须显式要灵活 YUV 输出，getOutputImage 才能拿到标准 YUV_420_888
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+        // 低延迟（2247）：vendor 解码器默认会在输出端流水线排队数帧，屏幕持续变化时
+        // 积压叠加造成秒级滞后。KEY_LATENCY=0 + KEY_LOW_LATENCY=1 请求解码器逐帧直出
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 23) format.setInteger(MediaFormat.KEY_LATENCY, 0);
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        } catch (Throwable ignored) {
+        }
         if (softwareMode) {
             if (softDecoderNames == null) softDecoderNames = findSoftwareDecoders();
             if (softDecoderNames == null || softDecoderIdx >= softDecoderNames.length)
@@ -893,6 +908,6 @@ public class ShellFrameStream {
                     + (decoderName.isEmpty() ? "" : "｜解码器 " + decoderName) + "｜重启 " + restartCount
                     + (probeTypes.isEmpty() ? "" : "｜类型 " + probeTypes) + "）";
         return "H.264帧流：运行中，编码 " + width + "x" + height + (surfacelessMode ? "（无Surface）" : "")
-                + "，缓存帧龄 " + age + "ms";
+                + "，缓存帧龄 " + age + "ms，链路延迟 " + lastChainLatencyMs + "ms";
     }
 }

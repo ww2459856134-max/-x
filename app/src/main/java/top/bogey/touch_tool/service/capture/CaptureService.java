@@ -44,6 +44,8 @@ public class CaptureService extends Service {
     private VirtualDisplay virtualDisplay;
 
     private int width = 0, height = 0;
+    /** 帧龄（ms，诊断用 2247）：最近一次取到的 Image 时间戳与墙钟差。 */
+    public static volatile long lastFrameLatencyMs = -1;
 
     // 新帧信号：ImageReader 满帧停摆修复（2246）。maxImages=2 且无人消费时合成器停止渲染，
     // acquireLatestImage 只能拿到上次取图后的旧帧（慢一拍）。现在取图前先排掉旧帧释放缓冲，
@@ -218,6 +220,12 @@ public class CaptureService extends Service {
                 }
                 try (Image image = imageReader.acquireLatestImage()) {
                     if (image == null) return null;
+                    // 帧龄埋点（2247）：Image 时间戳与墙钟差 = 镜像合成到取图的端到端延迟
+                    try {
+                        lastFrameLatencyMs = Math.max(0,
+                                (android.os.SystemClock.elapsedRealtimeNanos() - image.getTimestamp()) / 1_000_000L);
+                    } catch (Throwable ignored) {
+                    }
                     bitmap = rgba8888ImageToBitmap(image);
                 }
             } catch (Exception | Error e) {

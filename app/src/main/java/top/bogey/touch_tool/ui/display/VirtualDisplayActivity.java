@@ -800,7 +800,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 long cost = android.os.SystemClock.elapsedRealtime() - t1;
                 if (b != null) {
                     sb.append("② 录屏：✅ 正常，取图 ").append(cost).append("ms，")
-                            .append(b.getWidth()).append("x").append(b.getHeight()).append("\n");
+                            .append(b.getWidth()).append("x").append(b.getHeight())
+                            .append("，帧龄 ").append(top.bogey.touch_tool.service.capture.CaptureService.lastFrameLatencyMs).append("ms\n");
                 } else {
                     sb.append("② 录屏：⚠️ 已授权但取图失败（").append(cost).append("ms）\n");
                 }
@@ -857,8 +858,10 @@ public class VirtualDisplayActivity extends AppCompatActivity {
             if (end != null && !end.isRecycled()) {
                 sb.append("\n④ 端到端实测（当前模式取图）：✅ ").append(cost3).append("ms，")
                         .append(end.getWidth()).append("x").append(end.getHeight())
-                        .append("，实际来源：").append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotSource)
+                        .append("，实际来源：")                        .append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotSource)
                         .append("｜镜像取图耗时 ").append(top.bogey.touch_tool.service.display.MainScreenMirror.lastFetchCost).append("ms")
+                        .append("｜镜像帧龄 ").append(top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs).append("ms")
+                        .append("｜帧流链路 ").append(top.bogey.touch_tool.service.display.ShellFrameStream.lastChainLatencyMs).append("ms")
                         .append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotFallback.isEmpty()
                                 ? "" : "｜" + top.bogey.touch_tool.service.MainAccessibilityService.lastShotFallback)
                         .append("\n");
