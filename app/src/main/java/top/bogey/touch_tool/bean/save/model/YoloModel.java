@@ -129,15 +129,26 @@ public class YoloModel extends LiteRTModel {
             resultList = parseOutputs(output, confThreshold);
         }
 
-        // 这时的区域是百分比的区域，需要转换成实际的区域
-        Log.d("TAG", "execute yolo: " + resultList);
+        // 区域坐标自适应：模型输出可能是归一化 0-1（* inputWidth 恢复像素），
+        // 也可能是模型输入坐标系的像素坐标（Ultralytics 官方导出 tflite 的行为），
+        // 按坐标数值量级判断（归一化模型坐标恒 <=1，像素坐标一般 >1.5）
+        boolean pixelCoords = false;
+        for (ModelResult result : resultList) {
+            RectF a = result.getArea();
+            if (a.left > 1.5f || a.top > 1.5f || a.right > 1.5f || a.bottom > 1.5f) {
+                pixelCoords = true;
+                break;
+            }
+        }
+
+        Log.d("TAG", "execute yolo: " + resultList + " pixelCoords=" + pixelCoords);
 
         resultList.forEach(result -> {
             RectF area = result.getArea();
-            float left = (area.left * inputWidth - letterBox.getOffsetX()) / letterBox.getScale();
-            float top = (area.top * inputHeight - letterBox.getOffsetY()) / letterBox.getScale();
-            float right = (area.right * inputWidth - letterBox.getOffsetX()) / letterBox.getScale();
-            float bottom = (area.bottom * inputHeight - letterBox.getOffsetY()) / letterBox.getScale();
+            float left = ((pixelCoords ? area.left : area.left * inputWidth) - letterBox.getOffsetX()) / letterBox.getScale();
+            float top = ((pixelCoords ? area.top : area.top * inputHeight) - letterBox.getOffsetY()) / letterBox.getScale();
+            float right = ((pixelCoords ? area.right : area.right * inputWidth) - letterBox.getOffsetX()) / letterBox.getScale();
+            float bottom = ((pixelCoords ? area.bottom : area.bottom * inputHeight) - letterBox.getOffsetY()) / letterBox.getScale();
             area.set(left, top, right, bottom);
         });
         return resultList;
