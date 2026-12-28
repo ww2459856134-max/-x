@@ -551,49 +551,20 @@ public class ShizukuService extends IShizukuService.Stub {
             // ——DisplayManagerService 在服务端直接镜像指定 displayId，无需手动建屏挂 Surface，
             // 链路最短且不依赖 SurfaceControl/DisplayControl 的建屏 API（Android 15 常被删）。
             // 隐藏重载带 displayIdToMirror 语义，与公开 API 的 AUTO_MIRROR（需 CAPTURE 权限语义）不同
-            // （MIUI 门控 ROM 跳过此路径：拿不到 token 无法解除门控，见上）
-            if (!miuiGated) try {
-                Context ctx = serviceContext;
-                if (ctx != null) {
-                    android.hardware.display.DisplayManager dm =
-                            (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
-                    java.lang.reflect.Method hidden = null;
-                    for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
-                            .getDeclaredMethods(android.hardware.display.DisplayManager.class)) {
-                        if (!(e instanceof java.lang.reflect.Method)) continue;
-                        java.lang.reflect.Method m = (java.lang.reflect.Method) e;
-                        Class<?>[] ps = m.getParameterTypes();
-                        if (m.getName().equals("createVirtualDisplay") && ps.length == 5
-                                && ps[0] == String.class && ps[1] == int.class && ps[2] == int.class
-                                && ps[3] == int.class && ps[4] == Surface.class) {
-                            hidden = m;
-                            break;
-                        }
-                    }
-                    if (hidden != null) {
-                        Object vd = hidden.invoke(dm, "TouchToolMainMirror", Math.max(1, width),
-                                Math.max(1, height), android.view.Display.DEFAULT_DISPLAY, surface);
-                        if (vd instanceof android.hardware.display.VirtualDisplay) {
-                            mainMirrorToken = null;
-                            mainMirrorFallbackVD = (android.hardware.display.VirtualDisplay) vd;
-                            int id = mainMirrorFallbackVD.getDisplay() != null
-                                    ? mainMirrorFallbackVD.getDisplay().getDisplayId() : -1;
-                            mirrorDiag += "｜隐藏DM镜像: 成功 displayId=" + id;
-                            mirrorDiag += "｜采用路径: 隐藏DM直镜像(displayId=" + id + ")";
-                            miVisibleToken = tokenOfDisplay(mainMirrorFallbackVD);
-                            mirrorDiag += "｜MIUI可见性: " + tryMiVisibleState(miVisibleToken, true);
-                            Log.i(TAG, "主屏镜像已建立（隐藏 DisplayManager 直镜像）displayId=" + id);
-                            return Math.max(1, id);
-                        }
-                        mirrorDiag += "｜隐藏DM镜像: 返回非 VirtualDisplay";
-                    } else {
-                        mirrorDiag += "｜隐藏DM镜像: 无 5 参隐藏重载";
-                    }
-                } else {
-                    mirrorDiag += "｜隐藏DM镜像: 无 serviceContext";
+            // （2256：门控 ROM 优先直建，此路径下沉为直建失败后的兜底，见下）
+            if (!miuiGated) {
+                android.hardware.display.VirtualDisplay vd = tryHiddenDmMirror(width, height, surface, "隐藏DM镜像");
+                if (vd != null) {
+                    mainMirrorToken = null;
+                    mainMirrorFallbackVD = vd;
+                    int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
+                    mirrorDiag += "｜隐藏DM镜像: 成功 displayId=" + id;
+                    mirrorDiag += "｜采用路径: 隐藏DM直镜像(displayId=" + id + ")";
+                    miVisibleToken = tokenOfDisplay(vd);
+                    mirrorDiag += "｜MIUI可见性: " + tryMiVisibleState(miVisibleToken, true);
+                    Log.i(TAG, "主屏镜像已建立（隐藏 DisplayManager 直镜像）displayId=" + id);
+                    return Math.max(1, id);
                 }
-            } catch (Throwable t) {
-                mirrorDiag += "｜隐藏DM镜像: " + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
             }
             // scrcpy 同款：SurfaceFlinger 层直建虚拟显示（screenrecord 同一通道，shell uid
             // 天然有权，不受 DisplayManager/ROM 应用层拦截），再把主屏内容挂到应用传入的 Surface
@@ -649,6 +620,24 @@ public class ShizukuService extends IShizukuService.Stub {
                 } catch (Throwable ignored) {
                 }
             }
+            // 2256 兜底：MIUI 门控 ROM 直建链全挂时（createDisplay/DisplayControl 被删或拒、
+            // 公开 DM 回退也被 MIUI 拦），回退隐藏DM直镜像。2255 曾彻底跳过此路径，
+            // 导致门控 ROM 上主屏镜像返回 -1 彻底不生效。兜底后行为最多退回 2254
+            // （建屏成功、帧龄健康、冻结靠 assertMainMirrorVisible 保活），绝不更差。
+            if (miuiGated) {
+                android.hardware.display.VirtualDisplay vd = tryHiddenDmMirror(width, height, surface, "隐藏DM兜底");
+                if (vd != null) {
+                    mainMirrorToken = null;
+                    mainMirrorFallbackVD = vd;
+                    int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
+                    mirrorDiag += "｜隐藏DM兜底: 成功 displayId=" + id;
+                    mirrorDiag += "｜采用路径: 隐藏DM兜底(displayId=" + id + ")";
+                    miVisibleToken = tokenOfDisplay(vd);
+                    mirrorDiag += "｜MIUI可见性: " + tryMiVisibleState(miVisibleToken, true);
+                    Log.i(TAG, "主屏镜像已建立（隐藏 DM 兜底）displayId=" + id);
+                    return Math.max(1, id);
+                }
+            }
             // 回退：DisplayManager 通道（部分 ROM 允许 shell 建镜像虚拟屏）
             Context ctx = serviceContext;
             if (ctx != null) {
@@ -675,6 +664,47 @@ public class ShizukuService extends IShizukuService.Stub {
             if (mirrorDiag.isEmpty()) mirrorDiag = "异常: " + throwable;
             Log.e(TAG, "createMainMirror 失败", throwable);
             return -1;
+        }
+    }
+
+    /** 隐藏 DisplayManager 直镜像（scrcpy wrappers/DisplayManager.java 同款 5 参隐藏重载：
+     *  createVirtualDisplay(name, w, h, displayIdToMirror, surface)，DMS 服务端直接镜像主屏）。
+     *  2256 提取为独立方法：非门控 ROM 首选 + 门控 ROM 直建失败时兜底（2255 曾彻底跳过，
+     *  导致门控 ROM 直建链全挂时返回 -1——主屏镜像不生效）。成功返回 VirtualDisplay，失败返回 null。 */
+    private android.hardware.display.VirtualDisplay tryHiddenDmMirror(int width, int height, Surface surface, String diagTag) {
+        try {
+            Context ctx = serviceContext;
+            if (ctx == null) {
+                mirrorDiag += "｜" + diagTag + ": 无 serviceContext";
+                return null;
+            }
+            android.hardware.display.DisplayManager dm =
+                    (android.hardware.display.DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+            java.lang.reflect.Method hidden = null;
+            for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
+                    .getDeclaredMethods(android.hardware.display.DisplayManager.class)) {
+                if (!(e instanceof java.lang.reflect.Method)) continue;
+                java.lang.reflect.Method m = (java.lang.reflect.Method) e;
+                Class<?>[] ps = m.getParameterTypes();
+                if (m.getName().equals("createVirtualDisplay") && ps.length == 5
+                        && ps[0] == String.class && ps[1] == int.class && ps[2] == int.class
+                        && ps[3] == int.class && ps[4] == Surface.class) {
+                    hidden = m;
+                    break;
+                }
+            }
+            if (hidden == null) {
+                mirrorDiag += "｜" + diagTag + ": 无 5 参隐藏重载";
+                return null;
+            }
+            Object vd = hidden.invoke(dm, "TouchToolMainMirror", Math.max(1, width),
+                    Math.max(1, height), android.view.Display.DEFAULT_DISPLAY, surface);
+            if (vd instanceof android.hardware.display.VirtualDisplay) return (android.hardware.display.VirtualDisplay) vd;
+            mirrorDiag += "｜" + diagTag + ": 返回非 VirtualDisplay";
+            return null;
+        } catch (Throwable t) {
+            mirrorDiag += "｜" + diagTag + ": " + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            return null;
         }
     }
 
