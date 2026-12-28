@@ -99,7 +99,35 @@ inline std::vector<float> jfloatarray_to_float_vector(JNIEnv *env, jfloatArray d
     return data_vec;
 }
 
+// 2266：当前线程临时把某个代理 Bitmap 的像素读取重定向到主屏镜像的原始 RGBA Image。
+// 只有 jobject 完全相等（同一快照实例）才生效，模板 Bitmap 等其它对象仍走原 AndroidBitmap 路径。
+struct RawBitmapOverride {
+    void *pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    int pixelStride = 0;
+    int rowStride = 0;
+    jobject bitmapRef = nullptr;
+};
+extern thread_local RawBitmapOverride g_rawBitmapOverride;
+
+inline bool rawOverrideMatches(JNIEnv *env, jobject bitmap) {
+    return g_rawBitmapOverride.pixels != nullptr && g_rawBitmapOverride.bitmapRef != nullptr
+           && env->IsSameObject(bitmap, g_rawBitmapOverride.bitmapRef);
+}
+
+inline cv::Mat rawOverrideRgba() {
+    return cv::Mat(g_rawBitmapOverride.height, g_rawBitmapOverride.width, CV_8UC4,
+                   g_rawBitmapOverride.pixels, (size_t) g_rawBitmapOverride.rowStride);
+}
+
 inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap) {
+    if (rawOverrideMatches(env, bitmap)) {
+        cv::Mat rgba = rawOverrideRgba();
+        cv::Mat out;
+        cv::cvtColor(rgba, out, cv::COLOR_RGBA2BGR);
+        return out;
+    }
     AndroidBitmapInfo info;
     int result = AndroidBitmap_getInfo(env, bitmap, &info);
     if (result != ANDROID_BITMAP_RESULT_SUCCESS) {
@@ -121,6 +149,12 @@ inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap) {
 }
 
 inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap, int code) {
+    if (rawOverrideMatches(env, bitmap)) {
+        cv::Mat rgba = rawOverrideRgba();
+        cv::Mat out;
+        cv::cvtColor(rgba, out, code);
+        return out;
+    }
     AndroidBitmapInfo info;
     int result = AndroidBitmap_getInfo(env, bitmap, &info);
     if (result != ANDROID_BITMAP_RESULT_SUCCESS) {
@@ -144,6 +178,15 @@ inline cv::Mat bitmap_to_cv_mat(JNIEnv *env, jobject bitmap, int code) {
 // 缩放优先转换：锁定像素零拷贝包装 → 先在 RGBA 上降采样（转换量缩小 1/factor² 倍）
 // → 再做颜色空间转换。加速档匹配的粗筛路径专用。
 inline cv::Mat bitmap_to_cv_mat_resized(JNIEnv *env, jobject bitmap, double factor, int code) {
+    if (rawOverrideMatches(env, bitmap)) {
+        cv::Mat rgba = rawOverrideRgba();
+        cv::Mat small;
+        if (factor < 1.0) cv::resize(rgba, small, cv::Size(), factor, factor, cv::INTER_AREA);
+        else small = rgba;
+        cv::Mat out;
+        cv::cvtColor(small, out, code);
+        return out;
+    }
     AndroidBitmapInfo info;
     int result = AndroidBitmap_getInfo(env, bitmap, &info);
     if (result != ANDROID_BITMAP_RESULT_SUCCESS) {

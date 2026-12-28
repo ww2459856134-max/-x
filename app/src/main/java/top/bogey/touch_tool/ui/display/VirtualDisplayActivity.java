@@ -893,6 +893,8 @@ public class VirtualDisplayActivity extends AppCompatActivity {
 
             sb.append("\n提示：智能模式优先级 = 主屏镜像 → 隐藏直采 → H.264 帧流 → 无障碍截屏（频控 1s）→ shell 截屏 → 录屏；"
                     + "镜像/上一级不可用时自动落到下一级，无需手动干预。");
+            sb.append("\n\nPhase0 性能统计（P50/P95 + 原始帧直读）：\n")
+                    .append(top.bogey.touch_tool.utils.ShotPerf.snapshot());
             String text = sb.toString();
             top.bogey.touch_tool.utils.AppLog.add("截图诊断", "结果", text);
             runOnUiThread(() -> {

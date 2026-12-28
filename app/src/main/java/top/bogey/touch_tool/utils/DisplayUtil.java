@@ -809,6 +809,41 @@ public class DisplayUtil {
     private static final HashMap<String, List<MatchResult>> frameAllResults = new HashMap<>();
 
     // 自动蒙版（图片识别1）：native 侧按模板梯度生成蒙版，精匹配阶段剔除低对比/易变区域
+    /** 2266：当前线程 native 像素读取重定向到主屏镜像原始 Image 的 RAII 作用域。 */
+    private static final class RawBitmapScope implements AutoCloseable {
+        private top.bogey.touch_tool.service.display.MainScreenMirror.RawLease lease;
+        RawBitmapScope(Bitmap bitmap) {
+            try {
+                lease = top.bogey.touch_tool.service.display.MainScreenMirror.leaseRawForBitmap(bitmap);
+                if (lease != null && !nativeSetRawOverride(bitmap, lease.buffer,
+                        lease.width, lease.height, lease.pixelStride, lease.rowStride)) {
+                    lease.close();
+                    lease = null;
+                }
+            } catch (Throwable ignored) {
+                if (lease != null) {
+                    try { lease.close(); } catch (Throwable ignored2) { }
+                    lease = null;
+                }
+            }
+            if (lease != null) ShotPerf.rawLeaseUsed(lease.width, lease.height);
+            else ShotPerf.rawMissed();
+        }
+        boolean active() { return lease != null; }
+        @Override
+        public void close() {
+            if (lease == null) return;
+            try { nativeClearRawOverride(); } finally {
+                lease.close();
+                lease = null;
+            }
+        }
+    }
+    private static native boolean nativeSetRawOverride(Bitmap proxyBitmap, java.nio.ByteBuffer buffer,
+            int width, int height, int pixelStride, int rowStride);
+    private static native void nativeClearRawOverride();
+
+    // 自动蒙版（图片识别1）：native 侧按模板梯度生成蒙版，精匹配阶段剔除低对比/易变区域
     public static MatchResult matchTemplateResult(Bitmap bitmap, Bitmap template, Rect area, int similarity, int speed, boolean canny, boolean gray, boolean automask) {
         if (bitmap == null) return null;
         if (template == null) return null;
@@ -862,7 +897,7 @@ public class DisplayUtil {
             }
             MatchResult matchResult;
             long t0 = android.os.SystemClock.elapsedRealtime();
-            try {
+            try (RawBitmapScope rawScope = new RawBitmapScope(bitmap)) {
                 matchResult = nativeMatchFeature(bitmap, template, prepareTemplate(template));
             } finally {
                 ShotPerf.ok("识图·特征匹配", android.os.SystemClock.elapsedRealtime() - t0);
@@ -896,7 +931,7 @@ public class DisplayUtil {
         }
         MatchResult matchResult;
         long t0 = android.os.SystemClock.elapsedRealtime();
-        try {
+        try (RawBitmapScope rawScope = new RawBitmapScope(bitmap)) {
             matchResult = nativeMatchTemplate(bitmap, template, (int) Math.pow(2, speed), canny, gray, automask, pyramidK(), frameToken(bitmap), prepareTemplate(template));
         } finally {
             ShotPerf.ok(fullScan ? "识图·模板全扫" : "识图·模板ROI", android.os.SystemClock.elapsedRealtime() - t0);
@@ -1029,7 +1064,9 @@ public class DisplayUtil {
             return null;
         }
         try {
-            matchResults = nativeMatchAllTemplate(bitmap, template, similarity, (int) Math.pow(2, speed), canny);
+            try (RawBitmapScope rawScope = new RawBitmapScope(bitmap)) {
+                matchResults = nativeMatchAllTemplate(bitmap, template, similarity, (int) Math.pow(2, speed), canny);
+            }
         } finally {
             if (fullScanAll) releaseHeavyGate();
         }
@@ -1080,7 +1117,10 @@ public class DisplayUtil {
         int[] rgb = {Color.red(color), Color.green(color), Color.blue(color)};
 
         long t0 = android.os.SystemClock.elapsedRealtime();
-        List<MatchResult> matchResults = nativeMatchColor(bitmap, rgb, similarity);
+        List<MatchResult> matchResults;
+        try (RawBitmapScope rawScope = new RawBitmapScope(bitmap)) {
+            matchResults = nativeMatchColor(bitmap, rgb, similarity);
+        }
         ShotPerf.ok("识图·找色", android.os.SystemClock.elapsedRealtime() - t0);
         if (tmp != null) tmp.recycle();
 

@@ -21,6 +21,10 @@ public class ShotPerf {
     }
 
     private static final LinkedHashMap<String, Ring> rings = new LinkedHashMap<>();
+    // 2266 Phase0：原始帧直读命中/回退计数与节省的整帧拷贝字节数。
+    private static final java.util.concurrent.atomic.AtomicLong rawHits = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong rawMisses = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong rawSavedBytes = new java.util.concurrent.atomic.AtomicLong();
 
     /** 诊断采集总开关（_61）：关闭即停止采样，已有样本保留供诊断卡回看。 */
     private static boolean enabled() {
@@ -43,10 +47,32 @@ public class ShotPerf {
         }
     }
 
+    /** 2266 Phase0：一次原生识图成功把像素读取重定向到原始帧。 */
+    public static void rawLeaseUsed(int width, int height) {
+        rawHits.incrementAndGet();
+    }
+
+    /** 2266 Phase0：直接原始帧识图；avoidedMaterialize=true 时确有一次 Image→Bitmap 材料化被省掉。 */
+    public static void rawDirectUsed(int width, int height, boolean avoidedMaterialize) {
+        rawHits.incrementAndGet();
+        if (avoidedMaterialize) rawSavedBytes.addAndGet((long) width * height * 4);
+    }
+
+    /** 2266 Phase0：一次识图仍是 Bitmap/裁剪副本路径（未直读镜像原始 Image）。 */
+    public static void rawMissed() {
+        rawMisses.incrementAndGet();
+    }
+
+    private static String rawStatsLine() {
+        long hits = rawHits.get(), misses = rawMisses.get(), saved = rawSavedBytes.get();
+        return "原始帧直读：命中 " + hits + " 次，Bitmap/裁剪回退 " + misses + " 次，已省整帧拷贝 "
+                + (saved / 1048576L) + " MB";
+    }
+
     /** 每通道一行："n=样本数，p50=xms，p95=yms，max=zms，失败=f" */
     public static String snapshot() {
         synchronized (rings) {
-            if (rings.isEmpty()) return "（暂无样本）";
+            if (rings.isEmpty()) return "（暂无样本）\n" + rawStatsLine();
             StringBuilder sb = new StringBuilder();
             boolean first = true;
             for (Map.Entry<String, Ring> e : rings.entrySet()) {
@@ -64,7 +90,7 @@ public class ShotPerf {
                         .append("ms");
                 if (e.getValue().fail > 0) sb.append("，失败 ").append(e.getValue().fail);
             }
-            return sb.toString();
+            return sb.toString() + "\n" + rawStatsLine();
         }
     }
 

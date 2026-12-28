@@ -40,14 +40,16 @@ public class MainScreenMirror {
 
     /** 最新帧信箱（2258）：当前快照，发布后内容永不擦写，消费者只读共享。 */
     static final class Snapshot {
-        final Bitmap bitmap;
+        /** 2266：原始 Image 是主存储；Bitmap 只按需材料化（第一次需要 Bitmap 的消费者才付拷贝）。 */
+        final RawImageRef raw;
+        volatile Bitmap bitmap;
         final long generation;
         final long imageTsNs;
         final long publishedAtMs;
         /** 发布时刻按差值补偿法算好的帧龄（ms）——被丢弃的帧不会再刷掉它。 */
         final long latencyMs;
-        Snapshot(Bitmap bitmap, long generation, long imageTsNs, long publishedAtMs, long latencyMs) {
-            this.bitmap = bitmap;
+        Snapshot(RawImageRef raw, long generation, long imageTsNs, long publishedAtMs, long latencyMs) {
+            this.raw = raw;
             this.generation = generation;
             this.imageTsNs = imageTsNs;
             this.publishedAtMs = publishedAtMs;
@@ -58,13 +60,31 @@ public class MainScreenMirror {
     private static volatile long generation = 0;
     /** 尚未被取走的最新一帧 Image（frameLock 保护）：空闲时不拷贝也不丢，下一次取图零等待现拷。 */
     private static Image pendingImage;
-    /** 2265：与当前 Bitmap 快照同源的最新 Image（已拷贝发布，仍保活给原生识图直读）。 */
-    private static RawImageRef rawPublished;
     private static final class RawImageRef {
         final Image image;
         int refs = 1;
         boolean replaced = false;
         RawImageRef(Image image) { this.image = image; }
+    }
+    /** 2266：该原始帧的 Image→Bitmap 拷贝耗时（只统计真正发生材料化的次数）。 */
+    public static volatile long lastMaterializeCostMs = -1;
+    public static volatile long materializeCount = 0;
+    /** 2266：给 native 识图借用当前快照同源 Image 的短期租约；用完必须 close。 */
+    public static final class RawLease {
+        final RawImageRef ref;
+        public final ByteBuffer buffer;
+        public final int width, height, pixelStride, rowStride;
+        RawLease(RawImageRef ref, ByteBuffer buffer, int width, int height, int pixelStride, int rowStride) {
+            this.ref = ref;
+            this.buffer = buffer;
+            this.width = width;
+            this.height = height;
+            this.pixelStride = pixelStride;
+            this.rowStride = rowStride;
+        }
+        public void close() {
+            releaseRawRef(ref);
+        }
     }
     // ===== 2264：镜像也接上原生 RGBA 直拷 + Bitmap 复用池 + 耗时诊断 =====
     private static final Object bitmapPoolLock = new Object();
@@ -336,16 +356,12 @@ public class MainScreenMirror {
         // 快照 Bitmap 不 recycle：可能有消费者还在只读使用，交给 GC 兜底（与旧批次帧同纪律）
         synchronized (frameLock) {
             closePendingLocked();
-            RawImageRef rp = rawPublished;
-            rawPublished = null;
-            if (rp != null) {
-                rp.replaced = true;
-                rp.refs--;
-                if (rp.refs <= 0) {
-                    try { rp.image.close(); } catch (Throwable ignored) { }
-                }
-            }
+            Snapshot old = snapshot;
             snapshot = null;
+            if (old != null) {
+                old.raw.replaced = true;
+                releaseRawRefLocked(old.raw);
+            }
             inputBarrierToken = -1;
             inputBarrierAtMs = 0;
             frameLock.notifyAll();
@@ -361,9 +377,8 @@ public class MainScreenMirror {
     }
 
     /**
-     * 监听路径：ImageReader 回调线程。
-     * 有等待者/取图活跃：限 30fps 发布快照；空闲：只把最新 Image 留在 pendingImage，
-     * 不再丢弃（之前丢弃导致空闲后画面变化、下一次取图要等 80ms 新帧，静止时干脆拿旧帧）。
+     * 监听路径：ImageReader 回调线程。2266 raw-first：发布快照只登记原始 Image 引用，
+     * 不再为每次新帧预拷贝 Bitmap；只有调用 getLatestMainFrame() 的旧消费者才在需要时材料化。
      */
     private static void onImageAvailable(ImageReader r) {
         try {
@@ -381,35 +396,29 @@ public class MainScreenMirror {
                     frameLock.notifyAll();
                     return;
                 }
-                if (now - lastCopyTs < COPY_MIN_INTERVAL_MS) {
-                    image.close(); // 30fps 上限：动画期防全速分配
-                    return;
-                }
-                lastCopyTs = now;
                 closePendingLocked();
                 long tsNs = image.getTimestamp();
-                long copyStart = SystemClock.elapsedRealtime();
-                Bitmap bmp = toSoftwareBitmap(image);
-                lastCopyCostMs = SystemClock.elapsedRealtime() - copyStart;
-                if (bmp == null) {
-                    image.close();
-                    return;
-                }
-                publishBitmapLocked(bmp, tsNs, now);
-                replaceRawPublishedLocked(image); // 原始 Image 保活给识图直读；旧帧按租约延迟关闭
+                publishRawLocked(image, tsNs, now);
+                lastCopyTs = now;
             }
         } catch (Throwable ignored) {
         }
     }
 
-    /** 必须在 frameLock 内调用。发布一张新只读快照并唤醒等待者。 */
-    private static Snapshot publishBitmapLocked(Bitmap bmp, long tsNs, long nowMs) {
+    /** 必须在 frameLock 内调用。发布新只读原始帧快照并唤醒等待者；Bitmap 延迟到旧接口需要时生成。 */
+    private static Snapshot publishRawLocked(Image image, long tsNs, long nowMs) {
         long diff = SystemClock.elapsedRealtimeNanos() - tsNs;
         long latency = minDiffNs == Long.MAX_VALUE ? -1
                 : Math.max(0, (diff - minDiffNs) / 1_000_000L);
         generation++;
-        Snapshot s = new Snapshot(bmp, generation, tsNs, nowMs, latency);
+        RawImageRef ref = new RawImageRef(image); // refs=1，由快照持有
+        Snapshot s = new Snapshot(ref, generation, tsNs, nowMs, latency);
+        Snapshot old = snapshot;
         snapshot = s;
+        if (old != null) {
+            old.raw.replaced = true;
+            releaseRawRefLocked(old.raw);
+        }
         frameLock.notifyAll();
         return s;
     }
@@ -421,16 +430,12 @@ public class MainScreenMirror {
         }
     }
 
-    /** 必须在 frameLock 内调用：替换保活的原始 Image；旧帧有租约时延迟到最后一个使用者释放再关。 */
-    private static void replaceRawPublishedLocked(Image image) {
-        RawImageRef old = rawPublished;
-        rawPublished = new RawImageRef(image);
-        if (old != null) {
-            old.replaced = true;
-            old.refs--;
-            if (old.refs <= 0) {
-                try { old.image.close(); } catch (Throwable ignored) { }
-            }
+    /** 必须在 frameLock 内调用：被替换的旧快照 Image 若有租约，延迟到最后一个使用者释放再关。 */
+    private static void releaseRawRefLocked(RawImageRef ref) {
+        if (ref == null) return;
+        ref.refs--;
+        if (ref.refs <= 0 && ref.replaced) {
+            try { ref.image.close(); } catch (Throwable ignored) { }
         }
     }
 
@@ -485,6 +490,22 @@ public class MainScreenMirror {
         }
     }
 
+    /** 必须在 frameLock 内调用：只有旧 Bitmap API 真需要像素时才做 Image→Bitmap 材料化。 */
+    private static Bitmap materializeLocked(Snapshot s) {
+        if (s == null) return null;
+        Bitmap b = s.bitmap;
+        if (b != null && !b.isRecycled()) return b;
+        long c0 = SystemClock.elapsedRealtime();
+        b = toSoftwareBitmap(s.raw.image);
+        if (b != null) {
+            s.bitmap = b;
+            lastMaterializeCostMs = SystemClock.elapsedRealtime() - c0;
+            lastCopyCostMs = lastMaterializeCostMs;
+            materializeCount++;
+        }
+        return b;
+    }
+
     /** 等待一张 generation > gen0 的新快照；超时返回 null（不回退旧帧）。 */
     private static Snapshot awaitSnapshotAfter(long gen0, long timeoutMs) {
         long deadline = SystemClock.elapsedRealtime() + timeoutMs;
@@ -493,7 +514,11 @@ public class MainScreenMirror {
             try {
                 while (true) {
                     Snapshot s = snapshot;
-                    if (s != null && s.generation > gen0) return s;
+                    if (s != null && s.generation > gen0) {
+                        // 调用方要的是 Bitmap（旧 API）：在锁内材料化，避免返回后快照被替换导致 raw 已关闭。
+                        materializeLocked(s);
+                        return s;
+                    }
                     long remain = deadline - SystemClock.elapsedRealtime();
                     if (remain <= 0) return null;
                     try {
@@ -660,39 +685,39 @@ public class MainScreenMirror {
             inputBarrierAtMs = 0;
             Snapshot out = fresh != null ? fresh : snapshot;
             if (fresh == null) lastFetchWaitTimedOut = true;
+            Bitmap outBmp = fresh != null ? fresh.bitmap : null;
+            if (outBmp == null) {
+                synchronized (frameLock) {
+                    outBmp = materializeLocked(snapshot);
+                }
+            }
             lastFrameLatencyMs = out != null ? out.latencyMs : -1;
             lastFetchCost = SystemClock.elapsedRealtime() - t0;
-            return out != null ? out.bitmap : null;
+            return outBmp;
         }
 
-        // 普通取图：不等 80ms 新帧。有 pending（画面在空闲期变过）就现拷发布，通常 5~20ms；
-        // 没有 pending 说明当前快照就是最新内容，直接毫秒级返回。此前每次先等新帧导致
-        // 静止画面必等满 80ms（诊断实测取图 83ms），且空闲期变化帧已被丢弃还会拿旧快照。
+        // 普通取图：raw-first。pending 只发布为原始快照，不预先拷贝 Bitmap；
+        // 只有这个返回 Bitmap 的旧接口才在锁内按需材料化（raw 找色/模板不会走到这里）。
         synchronized (frameLock) {
             if (pendingImage != null) {
                 Image p = pendingImage;
                 pendingImage = null;
                 long tsNs = 0;
                 try { tsNs = p.getTimestamp(); } catch (Throwable ignored) { }
-                long copyStart = SystemClock.elapsedRealtime();
-                Bitmap bmp = toSoftwareBitmap(p);
-                lastCopyCostMs = SystemClock.elapsedRealtime() - copyStart;
-                if (bmp != null) {
-                    long now = SystemClock.elapsedRealtime();
-                    lastCopyTs = now;
-                    Snapshot s = publishBitmapLocked(bmp, tsNs, now);
-                    replaceRawPublishedLocked(p);
-                    lastFrameLatencyMs = s.latencyMs;
-                    lastFetchCost = SystemClock.elapsedRealtime() - t0;
-                    return s.bitmap;
-                }
-                try { p.close(); } catch (Throwable ignored) { }
+                long now = SystemClock.elapsedRealtime();
+                lastCopyTs = now;
+                Snapshot s = publishRawLocked(p, tsNs, now);
+                Bitmap bmp = materializeLocked(s);
+                lastFrameLatencyMs = s.latencyMs;
+                lastFetchCost = SystemClock.elapsedRealtime() - t0;
+                return bmp;
             }
             Snapshot cur = snapshot;
             if (cur != null) {
+                Bitmap bmp = materializeLocked(cur);
                 lastFrameLatencyMs = cur.latencyMs;
                 lastFetchCost = SystemClock.elapsedRealtime() - t0;
-                return cur.bitmap;
+                return bmp;
             }
         }
         // 极早期冷启动（刚建屏还没收到第一帧）：短暂等首帧，之后绝不再等。
@@ -706,6 +731,41 @@ public class MainScreenMirror {
         return null;
     }
 
+    private static void releaseRawRef(RawImageRef ref) {
+        if (ref == null) return;
+        synchronized (frameLock) {
+            ref.refs--;
+            if (ref.refs <= 0 && ref.replaced) {
+                try { ref.image.close(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    /**
+     * 2266：给定主屏镜像当前快照 Bitmap，借用与它同源、同内容的原始 RGBA Image。
+     * 返回 null 表示该 Bitmap 不是当前镜像快照（可能是旧缓存/录屏/无障碍/裁剪副本），
+     * 调用方继续走原 Bitmap 路径。必须保证 Bitmap 与该快照 raw Image 内容一致才返回。
+     */
+    public static RawLease leaseRawForBitmap(Bitmap bitmap) {
+        if (bitmap == null) return null;
+        synchronized (frameLock) {
+            Snapshot s = snapshot;
+            if (s == null || s.bitmap != bitmap || s.raw == null) return null;
+            Image img = s.raw.image;
+            try {
+                if (img.getFormat() != PixelFormat.RGBA_8888) return null;
+                Image.Plane plane = img.getPlanes()[0];
+                int pixelStride = plane.getPixelStride();
+                if (pixelStride != 4) return null;
+                s.raw.refs++;
+                return new RawLease(s.raw, plane.getBuffer(), img.getWidth(), img.getHeight(),
+                        pixelStride, plane.getRowStride());
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+    }
+
     /**
      * 2265：识图直读原始 Image（不经过 Bitmap）。只读租赁当前已发布同源 Image，原生 cv::Mat
      * 直接包住其 RGBA 指针找色；识别完成立即释放租约。返回 null 表示本通道当前不可用，
@@ -713,27 +773,40 @@ public class MainScreenMirror {
      */
     public static java.util.List<android.graphics.Rect> matchColorRaw(
             int color, android.graphics.Rect area, int similarity) {
-        boolean hadPending;
-        synchronized (frameLock) {
-            hadPending = pendingImage != null;
-        }
-        if (hadPending) {
-            // 空闲期已有更新帧：先让镜像发布它（保持 snapshot 与 rawPublished 同步）。
-            getLatestMainFrame();
-        }
         RawImageRef ref = null;
+        boolean avoidedMaterialize = false;
         long t0 = SystemClock.elapsedRealtime();
         synchronized (frameLock) {
-            if (pendingImage != null || rawPublished == null) return null;
-            rawPublished.refs++;
-            ref = rawPublished;
+            if (pendingImage != null) {
+                // raw 消费者直接发布原始帧，绝不为找色材料化 Bitmap。
+                Image p = pendingImage;
+                pendingImage = null;
+                long tsNs = 0;
+                try { tsNs = p.getTimestamp(); } catch (Throwable ignored) { }
+                publishRawLocked(p, tsNs, SystemClock.elapsedRealtime());
+            }
+            Snapshot s = snapshot;
+            if (s == null || s.raw == null) return null;
+            ref = s.raw;
+            ref.refs++;
+            avoidedMaterialize = s.bitmap == null || s.bitmap.isRecycled();
+            try {
+                Image img = ref.image;
+                if (img.getFormat() != PixelFormat.RGBA_8888) { releaseRawRefLocked(ref); return null; }
+                Image.Plane plane = img.getPlanes()[0];
+                int pixelStride = plane.getPixelStride();
+                if (pixelStride != 4) { releaseRawRefLocked(ref); return null; }
+                top.bogey.touch_tool.utils.ShotPerf.rawDirectUsed(img.getWidth(), img.getHeight(), avoidedMaterialize);
+                // 在锁外识别：先确保引用计数，再释放锁。
+            } catch (Throwable ignored) {
+                releaseRawRefLocked(ref);
+                return null;
+            }
         }
         try {
             Image img = ref.image;
-            if (img.getFormat() != PixelFormat.RGBA_8888) return null;
             Image.Plane plane = img.getPlanes()[0];
             int pixelStride = plane.getPixelStride();
-            if (pixelStride != 4) return null; // 极少数非紧凑布局回退 Bitmap 路径
             ByteBuffer buffer = plane.getBuffer();
             return top.bogey.touch_tool.utils.DisplayUtil.matchColorRaw(
                     buffer, img.getWidth(), img.getHeight(), pixelStride, plane.getRowStride(),
@@ -741,12 +814,7 @@ public class MainScreenMirror {
         } catch (Throwable ignored) {
             return null;
         } finally {
-            synchronized (frameLock) {
-                ref.refs--;
-                if (ref.refs <= 0 && ref.replaced) {
-                    try { ref.image.close(); } catch (Throwable ignored) { }
-                }
-            }
+            releaseRawRef(ref);
             lastFetchCost = SystemClock.elapsedRealtime() - t0;
         }
     }

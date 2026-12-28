@@ -26,6 +26,8 @@
 using namespace std;
 using namespace cv;
 
+thread_local RawBitmapOverride g_rawBitmapOverride;
+
 
 // ---- 同帧缩图缓存（金字塔粗筛提速）：镜像共享批次帧下多个分支拿到同一帧，
 // 各自做 1/K 整屏 INTER_AREA 缩放是重复劳动；以 Java 侧帧令牌（frameToken，同令牌⇒同内容）
@@ -1312,6 +1314,48 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeCopyRgbaToBitmap(
     }
     AndroidBitmap_unlockPixels(env, dstBitmap);
     return 0;
+}
+
+// 2266：临时把 proxyBitmap 的 native 像素读取重定向到原始 RGBA Image（不占 Bitmap 像素）。
+extern "C" JNIEXPORT jboolean JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeSetRawOverride(
+        JNIEnv *env, jclass clazz, jobject proxyBitmap, jobject buffer,
+        jint width, jint height, jint pixelStride, jint rowStride) {
+    if (g_rawBitmapOverride.bitmapRef != nullptr) {
+        env->DeleteGlobalRef(g_rawBitmapOverride.bitmapRef);
+        g_rawBitmapOverride.bitmapRef = nullptr;
+    }
+    g_rawBitmapOverride.pixels = nullptr;
+    if (proxyBitmap == nullptr || buffer == nullptr || width <= 0 || height <= 0 || pixelStride != 4 || rowStride <= 0) {
+        return JNI_FALSE;
+    }
+    void *ptr = env->GetDirectBufferAddress(buffer);
+    if (ptr == nullptr) return JNI_FALSE;
+    jlong capacity = env->GetDirectBufferCapacity(buffer);
+    jlong need = (jlong) (height - 1) * rowStride + (jlong) (width - 1) * pixelStride + 4;
+    if (capacity >= 0 && capacity < need) return JNI_FALSE;
+    jobject ref = env->NewGlobalRef(proxyBitmap);
+    if (ref == nullptr) return JNI_FALSE;
+    g_rawBitmapOverride.bitmapRef = ref;
+    g_rawBitmapOverride.pixels = ptr;
+    g_rawBitmapOverride.width = width;
+    g_rawBitmapOverride.height = height;
+    g_rawBitmapOverride.pixelStride = pixelStride;
+    g_rawBitmapOverride.rowStride = rowStride;
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeClearRawOverride(JNIEnv *env, jclass clazz) {
+    if (g_rawBitmapOverride.bitmapRef != nullptr) {
+        env->DeleteGlobalRef(g_rawBitmapOverride.bitmapRef);
+        g_rawBitmapOverride.bitmapRef = nullptr;
+    }
+    g_rawBitmapOverride.pixels = nullptr;
+    g_rawBitmapOverride.width = 0;
+    g_rawBitmapOverride.height = 0;
+    g_rawBitmapOverride.pixelStride = 0;
+    g_rawBitmapOverride.rowStride = 0;
 }
 
 #endif
