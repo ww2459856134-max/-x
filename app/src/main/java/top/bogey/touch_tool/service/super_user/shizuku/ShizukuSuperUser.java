@@ -114,7 +114,19 @@ public class ShizukuSuperUser implements ISuperUser {
      * v7：移除隐藏 API 直取截屏（captureScreenHidden/getCaptureDiag）。
      * v19：新增剪贴板反射监听（registerClipListener/unregisterClipListener，shell uid 注册系统监听器）。
      */
-    public static final int USER_SERVICE_VERSION = 21;
+    public static final int USER_SERVICE_VERSION = appVersionCode();
+
+    /** 服务进程版本 = APK versionCode（2254）：以前是手写常量 21 永不变化，
+     *  APK 更新后 Shizuku 复用旧服务进程跑旧代码（本轮多次「改了没生效」的根因）。
+     *  绑定后每次版本不符自动强杀重启，恢复服务端代码随 APK 更新生效。 */
+    private static int appVersionCode() {
+        try {
+            android.content.Context c = top.bogey.touch_tool.MainApplication.getInstance();
+            return (int) c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
+        } catch (Throwable t) {
+            return 21;
+        }
+    }
 
     /** 剪贴板直读专用单例：与全局提权渠道设置无关，反射监听模式下独立绑定 UserService 读剪贴板 */
     private static volatile ShizukuSuperUser clipInstance;
