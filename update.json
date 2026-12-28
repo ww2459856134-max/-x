@@ -1,21 +1,21 @@
 {
   "manifestVersion": 2,
-  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk",
   "apkUrls": [
-    "https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk",
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261228_2228/touchtool-b.apk"
+    "https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk",
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261228_2308/touchtool-b.apk"
   ],
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "录屏模式恢复毫秒级取图（2262）：MediaProjection ImageReader 改为事件驱动 pending 信箱，空闲保留最新帧，普通取图立即返回不再每次 drain+wait80；输入动作后栅栏同步到录屏通道。",
-  "sha256": "278d438aa84360c3b33cf5d1b28003592157c7644b3d3a705d22cd149fa64b68",
-  "size": 67019906,
-  "versionCode": 202612507,
-  "versionName": "261228_2228",
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjIyOC90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMjI4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMjI4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMjI4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjIyOC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMjI4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMjI4L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLlvZXlsY/mqKHlvI/mgaLlpI3mr6vnp5Lnuqflj5blm77vvIgyMjYy77yJ77yaTWVkaWFQcm9qZWN0aW9uIEltYWdlUmVhZGVyIOaUueS4uuS6i+S7tumpseWKqCBwZW5kaW5nIOS/oeeuse+8jOepuumXsuS/neeVmeacgOaWsOW4p++8jOaZrumAmuWPluWbvueri+WNs+i/lOWbnuS4jeWGjeavj+asoSBkcmFpbit3YWl0ODDvvJvovpPlhaXliqjkvZzlkI7moIXmoI/lkIzmraXliLDlvZXlsY/pgJrpgZPjgIIiLCJzaGEyNTYiOiIyNzhkNDM4YWE4NDM2MGMzYjMzY2Y1ZDFiMjgwMDM1OTIxNTdjNzY0NGIzZDNhNzA1ZDIyY2QxNDlmYTY0YjY4Iiwic2l6ZSI6NjcwMTk5MDYsInZlcnNpb25Db2RlIjoyMDI2MTI1MDcsInZlcnNpb25OYW1lIjoiMjYxMjI4XzIyMjgifQ==",
-  "signature": "MEUCIQCGUN87263wWS7awcZ3nko1G4D7qM0YbKIG8U8RUnGm8QIgStqSycZ7p+9LhA7uawidgiwFzGEQQqSeTKAOgwWJNFg="
+  "notes": "录屏取图提速增强（2263）：JNI 原生 RGBA 直拷 Bitmap、Bitmap 复用池、等待/转换/总计耗时拆分诊断；输入后无新帧直接换通道不回退旧图；转换移出锁外支持并行取图。",
+  "sha256": "5bff8b58f99b47234658dfca9823897e39350eebbd9fdbe70b1922521feef167",
+  "size": 67022238,
+  "versionCode": 202612508,
+  "versionName": "261228_2308",
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjMwOC90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzA4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzA4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzA4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjMwOC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzA4L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzA4L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLlvZXlsY/lj5blm77mj5DpgJ/lop7lvLrvvIgyMjYz77yJ77yaSk5JIOWOn+eUnyBSR0JBIOebtOaLtyBCaXRtYXDjgIFCaXRtYXAg5aSN55So5rGg44CB562J5b6FL+i9rOaNoi/mgLvorqHogJfml7bmi4bliIbor4rmlq3vvJvovpPlhaXlkI7ml6DmlrDluKfnm7TmjqXmjaLpgJrpgZPkuI3lm57pgIDml6flm77vvJvovazmjaLnp7vlh7rplIHlpJbmlK/mjIHlubbooYzlj5blm77jgIIiLCJzaGEyNTYiOiI1YmZmOGI1OGY5OWI0NzIzNDY1OGRmY2E5ODIzODk3ZTM5MzUwZWViYmQ5ZmRiZTcwYjE5MjI1MjFmZWVmMTY3Iiwic2l6ZSI6NjcwMjIyMzgsInZlcnNpb25Db2RlIjoyMDI2MTI1MDgsInZlcnNpb25OYW1lIjoiMjYxMjI4XzIzMDgifQ==",
+  "signature": "MEQCIFuIave8vzTaI7da6l9UQlwLwOSntou6bFth+oEIaqswAiBoNeQ5jyogi0J9H+dHs47uix+bYpCmTV9L1O6sYps5Mg=="
 }
