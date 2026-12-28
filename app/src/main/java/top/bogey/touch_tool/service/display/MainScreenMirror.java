@@ -93,8 +93,11 @@ public class MainScreenMirror {
         return frame != null && frame == batchFrame ? frameEpoch : 0L;
     }
 
-    /** 建屏失败/无帧后调用：本会话不再尝试镜像。 */
+    /** 建屏失败/无帧后调用：本会话不再尝试镜像（2257：ban 生效时打日志，失败原因显形）。 */
     public static synchronized void banForSession() {
+        if (!bannedForSession && lastError != null && !lastError.isEmpty()) {
+            top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "会话禁用", lastError);
+        }
         bannedForSession = true;
     }
 
@@ -127,6 +130,8 @@ public class MainScreenMirror {
         top.bogey.touch_tool.service.super_user.ISuperUser suCheck = SuperUser.getInstance();
         if (!(suCheck instanceof ShizukuSuperUser)) {
             lastError = "Shizuku 不可用";
+            // 2257：失败原因显形（此前建屏失败完全静默，日志里查不到原因）
+            top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动失败", lastError);
             return lastError;
         }
         try {
@@ -149,6 +154,8 @@ public class MainScreenMirror {
             if (err != null) {
                 newReader.close();
                 lastError = err;
+                // 2257：失败原因显形——err 里已含 Shizuku 服务端完整 mirrorDiag（门控检测/DisplayControl 方法表/各路径结果）
+                top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动失败", err);
                 return err;
             }
 
