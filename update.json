@@ -1,21 +1,21 @@
 {
   "manifestVersion": 2,
-  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk",
   "apkUrls": [
-    "https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk",
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_0110/touchtool-b.apk"
+    "https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk",
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_0119/touchtool-b.apk"
   ],
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "captureDisplay 直采 DPU 优化尝试（2268）：反射 setCaptureMode(1)=CAPTURE_MODE_REQUIRE_OPTIMIZED；optimized 失败或空 buffer 自动以普通 capture 重试，旧 Android 无该 flag 时直接普通模式，不丢弃直采。",
-  "sha256": "d824dda674ab94b7586141c1cfd2cc65ad4e4feb79f01a77580e1d709863fd9a",
-  "size": 67028238,
-  "versionCode": 202612523,
-  "versionName": "261229_0110",
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMDExMC90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTEwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTEwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTEwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMDExMC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTEwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTEwL3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiJjYXB0dXJlRGlzcGxheSDnm7Tph4cgRFBVIOS8mOWMluWwneivle+8iDIyNjjvvInvvJrlj43lsIQgc2V0Q2FwdHVyZU1vZGUoMSk9Q0FQVFVSRV9NT0RFX1JFUVVJUkVfT1BUSU1JWkVE77ybb3B0aW1pemVkIOWksei0peaIluepuiBidWZmZXIg6Ieq5Yqo5Lul5pmu6YCaIGNhcHR1cmUg6YeN6K+V77yM5penIEFuZHJvaWQg5peg6K+lIGZsYWcg5pe255u05o6l5pmu6YCa5qih5byP77yM5LiN5Lii5byD55u06YeH44CCIiwic2hhMjU2IjoiZDgyNGRkYTY3NGFiOTRiNzU4NjE0MWMxY2ZkMmNjNjVhZDRlNGZlYjc5ZjAxYTc3NTgwZTFkNzA5ODYzZmQ5YSIsInNpemUiOjY3MDI4MjM4LCJ2ZXJzaW9uQ29kZSI6MjAyNjEyNTIzLCJ2ZXJzaW9uTmFtZSI6IjI2MTIyOV8wMTEwIn0=",
-  "signature": "MEUCIFyHV+06DxTFoEhoUI7fneQDMIa4K6QVh+vVQUhaxWC+AiEAl2iWF+IWSkHx0Qu76HhqaBnlMmrs80hY47w9GTSauQM="
+  "notes": "直采 optimized 探测顺序修复（2269）：SDK36+ 先试新版 ScreenCaptureParams 的 CAPTURE_MODE_REQUIRE_OPTIMIZED=1；若 API/flag 不存在或失败，在进程内记住并回到已可用 captureArgs 旧路径，避免经常规链直接吞掉 optimized 机会。",
+  "sha256": "d486e97959c5ba06fdb6ea1ead93926e543df86ef14c66d280d560a64c4267a2",
+  "size": 67028298,
+  "versionCode": 202612524,
+  "versionName": "261229_0119",
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMDExOS90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTE5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTE5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTE5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMDExOS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTE5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMTE5L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLnm7Tph4cgb3B0aW1pemVkIOaOoua1i+mhuuW6j+S/ruWkje+8iDIyNjnvvInvvJpTREszNisg5YWI6K+V5paw54mIIFNjcmVlbkNhcHR1cmVQYXJhbXMg55qEIENBUFRVUkVfTU9ERV9SRVFVSVJFX09QVElNSVpFRD0x77yb6IulIEFQSS9mbGFnIOS4jeWtmOWcqOaIluWksei0pe+8jOWcqOi/m+eoi+WGheiusOS9j+W5tuWbnuWIsOW3suWPr+eUqCBjYXB0dXJlQXJncyDml6fot6/lvoTvvIzpgb/lhY3nu4/luLjop4Tpk77nm7TmjqXlkJ7mjokgb3B0aW1pemVkIOacuuS8muOAgiIsInNoYTI1NiI6ImQ0ODZlOTc5NTljNWJhMDZmZGI2ZWExZWFkOTM5MjZlNTQzZGY4NmVmMTRjNjZkMjgwZDU2MGE2NGM0MjY3YTIiLCJzaXplIjo2NzAyODI5OCwidmVyc2lvbkNvZGUiOjIwMjYxMjUyNCwidmVyc2lvbk5hbWUiOiIyNjEyMjlfMDExOSJ9",
+  "signature": "MEQCIDZNQQvZRIHf/3Z8CeSdHJ6/JM3XefvZto/GjNwgR4H6AiAqUaUqLi2SEmY+U1O6Kk7UEiSy9gdpUUemRt8ThkzvJQ=="
 }
