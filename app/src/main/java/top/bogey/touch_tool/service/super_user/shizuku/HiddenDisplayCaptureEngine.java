@@ -42,6 +42,8 @@ final class HiddenDisplayCaptureEngine {
     private static volatile boolean hiddenExempted = false;
     private static volatile Class<?> displayControlClass;
     private static volatile String displayControlError = "";
+    /** 2269：SDK36+ 先探测新版 ScreenCaptureParams 的 DPU optimized 路径；失败过则本进程不再优先重试。 */
+    private static volatile boolean asyncOptimizedUnavailable = false;
 
     /**
      * 串行化：直采一次只允许一个在飞，避免并发分配多个全帧位图把 shell 服务打爆。
@@ -63,6 +65,18 @@ final class HiddenDisplayCaptureEngine {
 
             if (sdk >= 31) {
                 Bitmap b;
+                if (sdk >= 36 && !asyncOptimizedUnavailable) {
+                    // Android 16 QPR2 / 17 的 optimized 模式只在新 ScreenCaptureParams.Builder 上：
+                    // 旧 DisplayCaptureArgs.Builder 即使 captureDisplay 成功，也不一定暴露 setCaptureMode。
+                    boolean[] optimizedApplied = new boolean[1];
+                    b = tryAsyncScreenCaptureOnce(diag, "asyncOptimized", true, optimizedApplied);
+                    if (b != null) {
+                        if (optimizedApplied[0]) return new Result(b, "asyncOptimized", diag.toString());
+                        // 新 API 有 capture() 但不支持 setCaptureMode：不切路径，回到已验证的旧路径。
+                    }
+                    asyncOptimizedUnavailable = true;
+                    b = null;
+                }
                 if (sdk >= 34) {
                     b = tryCaptureArgs("android.window.ScreenCapture", w, h, diag, "windowScreenCapture");
                     if (b == null) b = tryCaptureArgs("android.view.SurfaceControl", w, h, diag, "surfaceControl");
