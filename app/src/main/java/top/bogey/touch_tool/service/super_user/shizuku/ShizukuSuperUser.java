@@ -463,7 +463,16 @@ public class ShizukuSuperUser implements ISuperUser {
         IShizukuService svc = shizukuService; if (svc == null) return "Shizuku 服务未连接";
         try {
             int id = svc.createMainMirror(width, height, surface);
-            if (id >= 0) return null;
+            if (id >= 0) {
+                // 建屏成功也要回读诊断（2250）：用户 ROM 冻结镜像时，只有这里有建屏路径信息
+                try {
+                    String diag = svc.getMainMirrorDiag();
+                    top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "启动诊断",
+                            "displayId=" + id + (diag == null || diag.isEmpty() ? "" : "｜" + diag));
+                } catch (Throwable ignored) {
+                }
+                return null;
+            }
             try {
                 String diag = svc.getMainMirrorDiag();
                 return "主屏镜像建立失败（SurfaceControl 直建与 DisplayManager 均被拒绝）"

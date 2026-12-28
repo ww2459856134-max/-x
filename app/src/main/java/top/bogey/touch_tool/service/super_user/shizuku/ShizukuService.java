@@ -558,6 +558,7 @@ public class ShizukuService extends IShizukuService.Stub {
                             int id = mainMirrorFallbackVD.getDisplay() != null
                                     ? mainMirrorFallbackVD.getDisplay().getDisplayId() : -1;
                             mirrorDiag += "｜隐藏DM镜像: 成功 displayId=" + id;
+                            mirrorDiag += "｜采用路径: 隐藏DM直镜像(displayId=" + id + ")";
                             Log.i(TAG, "主屏镜像已建立（隐藏 DisplayManager 直镜像）displayId=" + id);
                             return Math.max(1, id);
                         }
@@ -613,6 +614,7 @@ public class ShizukuService extends IShizukuService.Stub {
                 boolean attached = attachMirrorSurface(sc, token, surface, layerRect);
                 if (attached) {
                     mainMirrorToken = (IBinder) token;
+                    mirrorDiag += "｜采用路径: SurfaceControl直建(displayControl=" + displayControlCreateMethod + ")";
                     Log.i(TAG, "主屏镜像已建立（SurfaceControl 直建）" + width + "x" + height);
                     return 1;
                 }
@@ -636,6 +638,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     mainMirrorToken = null;
                     mainMirrorFallbackVD = vd;
                     int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
+                    mirrorDiag += "｜采用路径: DM回退(displayId=" + id + ")";
                     Log.i(TAG, "主屏镜像已建立（DisplayManager 回退）displayId=" + id);
                     return Math.max(1, id);
                 }

@@ -479,7 +479,7 @@ public class MainScreenMirror {
     private static long startedAtMs = 0;
     private static long lastImageTsNs = 0;
     private static int newFrameCount = 0;
-    /** 镜像是否被冻结保护跳过（诊断可见）。 */
+    /** 是否已观察到冻结（仅记录，不干预取图）。 */
     public static volatile boolean frozenSkipped = false;
     // 时钟偏移补偿（2249）：部分 ROM 的 Image 时间戳时钟基准与 elapsedRealtimeNanos
     // 差一个固定偏移。帧龄 = diff - min(diff)（diff 的历史最小值即纯时钟偏移）。
@@ -517,15 +517,12 @@ public class MainScreenMirror {
         long t0 = SystemClock.elapsedRealtime();
         lastFetchTs = t0; // #3：有人取图，心跳恢复全速
 
-        // 冻结保护（2249）：启动 5 秒后仍未收到过第 2 个内容变化帧 → 该 ROM 不给镜像
-        // 合成新画面，取回的必然是启动瞬间的旧帧。返回 null 让智能链路落到下一通道
-        if (startedAtMs > 0 && t0 - startedAtMs > 5000L && newFrameCount <= 1) {
-            if (!frozenSkipped) {
-                frozenSkipped = true;
-                top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "冻结保护",
-                        "启动 5s+ 仅收到 " + newFrameCount + " 个内容帧，跳过镜像回退下一通道");
-            }
-            return null;
+        // 冻结观察（2250，方案 C 诊断期）：只记录不干预。ROM 只合成一帧时这里会
+        // 打一行观察日志，配合「启动诊断」的建屏路径一起发回来，用于精准修对应路径
+        if (startedAtMs > 0 && t0 - startedAtMs > 5000L && newFrameCount <= 1 && !frozenSkipped) {
+            frozenSkipped = true;
+            top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "冻结观察",
+                    "启动 5s+ 仅收到 " + newFrameCount + " 个内容帧（仅记录，不干预）");
         }
 
         // 共享批次帧（#⓪，默认开）：领队新帧只读共享，joiner 零拷贝。
