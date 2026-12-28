@@ -1424,12 +1424,8 @@ public class MainAccessibilityService extends AccessibilityService {
         }
         if (binderSnapshot == null) return cachedBitmap;
 
-        // 100ms 帧缓存（性能优化 #3）：命中时直接复用上一帧，不再走 ImageReader 抓全屏。
-        // 返回缓存位图的语义与原"抓取失败回退缓存"分支一致，调用方本就须容忍共享位图。
-        if (cachedBitmap != null && !cachedBitmap.isRecycled()
-                && SystemClock.elapsedRealtime() - screenShotAt < SCREEN_SHOT_CACHE_MS) {
-            return cachedBitmap;
-        }
+        // 2246：移除 100ms 帧缓存窗（原性能优化 #3）。窗内复用旧帧导致截图滞后于实时画面，
+        // 回归原项目语义：每次调用都真实抓取当前帧。
 
         Bitmap bitmap;
         try {
@@ -1655,8 +1651,9 @@ public class MainAccessibilityService extends AccessibilityService {
         lastV1FetchAt = SystemClock.elapsedRealtime();
         startShotPatrol();
         Bitmap cached = getCachedScreenShot();
-        // 新鲜阈值跟随当前巡逻节奏（间隔 + 700ms 余量），自适应降速后不会误判过期
-        long fresh = patrolInterval + 700L;
+        // 新鲜阈值收紧（2246）：原 patrolInterval+700ms 最坏拿 2.7s 前的旧帧，截图滞后明显。
+        // 现在最多容忍一个巡逻拍 + 200ms 余量；超龄直接走单飞阻塞截屏兜底（单飞已合并并发，不撞频控）
+        long fresh = Math.min(patrolInterval, 1000L) + 200L;
         long now = SystemClock.elapsedRealtime();
         if (cached != null && !cached.isRecycled() && now - screenShotAt < fresh) {
             return cached;

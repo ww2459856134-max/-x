@@ -45,6 +45,29 @@ public class CaptureService extends Service {
 
     private int width = 0, height = 0;
 
+    // 新帧信号：ImageReader 满帧停摆修复（2246）。maxImages=2 且无人消费时合成器停止渲染，
+    // acquireLatestImage 只能拿到上次取图后的旧帧（慢一拍）。现在取图前先排掉旧帧释放缓冲，
+    // 等 onImageAvailable 通知新帧渲染进来再取，保证拿到当前画面。
+    private final Object frameLock = new Object();
+    private android.os.Handler frameHandler;
+
+    private void ensureFrameHandler() {
+        if (frameHandler == null) {
+            android.os.HandlerThread ht = new android.os.HandlerThread("capture-frame");
+            ht.start();
+            frameHandler = new android.os.Handler(ht.getLooper());
+        }
+    }
+
+    private void watchReader(ImageReader reader) {
+        ensureFrameHandler();
+        reader.setOnImageAvailableListener(r -> {
+            synchronized (frameLock) {
+                frameLock.notifyAll();
+            }
+        }, frameHandler);
+    }
+
     @Nullable
     @Override
     public IBinder onBind(Intent intent) {
@@ -83,6 +106,10 @@ public class CaptureService extends Service {
         super.onDestroy();
         if (virtualDisplay != null) virtualDisplay.release();
         if (imageReader != null) imageReader.close();
+        if (frameHandler != null) {
+            frameHandler.getLooper().quitSafely();
+            frameHandler = null;
+        }
         if (projection != null) projection.stop();
 
         NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -158,6 +185,7 @@ public class CaptureService extends Service {
     private void setVirtualDisplay() {
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2);
+        watchReader(imageReader);
         virtualDisplay = projection.createVirtualDisplay("CaptureService", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.getSurface(), null, null);
     }
 
@@ -171,6 +199,7 @@ public class CaptureService extends Service {
         int densityDpi = metrics.densityDpi;
         imageReader.close();
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        watchReader(imageReader);
         virtualDisplay.resize(width, height, densityDpi);
         virtualDisplay.setSurface(imageReader.getSurface());
     }
@@ -179,9 +208,18 @@ public class CaptureService extends Service {
 
         public synchronized Bitmap getScreenShot() {
             Bitmap bitmap = null;
-            try (Image image = imageReader.acquireLatestImage()) {
-                if (image == null) return null;
-                bitmap = rgba8888ImageToBitmap(image);
+            try {
+                // ① 排掉停摆期的旧帧，释放缓冲让合成器能渲染当前画面
+                try (Image stale = imageReader.acquireLatestImage()) {
+                }
+                // ② 等新帧回调（最长 80ms）；画面完全静止时可能无新帧，超时后直接取现有帧
+                synchronized (frameLock) {
+                    frameLock.wait(80);
+                }
+                try (Image image = imageReader.acquireLatestImage()) {
+                    if (image == null) return null;
+                    bitmap = rgba8888ImageToBitmap(image);
+                }
             } catch (Exception | Error e) {
                 e.printStackTrace();
             }

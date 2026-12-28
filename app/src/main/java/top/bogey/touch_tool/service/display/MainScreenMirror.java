@@ -472,11 +472,13 @@ public class MainScreenMirror {
         lastFetchTs = t0; // #3：有人取图，心跳恢复全速
 
         // 共享批次帧（#⓪，默认开）：领队新帧只读共享，joiner 零拷贝。
+        // 2246：joiner 只复用帧龄 <120ms 的共享帧；批次内但帧已超龄时不再跟随
+        // （原先 batchJoin 一律跟随，最坏拿 400ms 前的旧帧导致截图滞后），转为领队真实 acquire。
         // 开关回退：关掉时 joiner 走副本池独占副本（261221 行为）
         boolean sharedOn = top.bogey.touch_tool.bean.save.setting.SettingSaver.IMAGE_MIRROR_SHARED_FRAME.get();
         Bitmap shared = sharedOn ? batchFrame : null;
         boolean batchJoin = t0 - batchLeadTs < BATCH_WINDOW_MS;
-        if (shared != null && !shared.isRecycled() && (batchJoin || t0 - batchFrameTs < 50L)) {
+        if (shared != null && !shared.isRecycled() && t0 - batchFrameTs < 120L) {
             lastBatchShared = lastBatchShared + 1;
             lastFetchCost = SystemClock.elapsedRealtime() - t0;
             return shared;
@@ -487,34 +489,34 @@ public class MainScreenMirror {
 
         if (!batchJoin) {
             batchLeadTs = t0;
-            try {
-                Image image = reader.acquireLatestImage();
-                if (image != null) {
-                    long now = SystemClock.elapsedRealtime();
-                    lastCopyTs = now;
-                    Bitmap fresh = toSoftwareBitmap(image);
-                    image.close();
-                    if (fresh != null) {
-                        // 领队：新帧自己返回（作为共享批次帧，同批 joiner 零拷贝直用），
-                        // 同时 copy 一份入缓存并立即补货副本池（关共享开关时的回退通道）。
-                        // 缓存不能直接引用 fresh：心跳纪律要求 cache 与外发对象隔离
-                        frameEpoch++;
-                        batchFrame = fresh;
-                        batchFrameTs = now;
-                        Bitmap cacheCopy = fresh.copy(Bitmap.Config.ARGB_8888, false);
-                        if (cacheCopy != null) {
-                            synchronized (frameLock) {
-                                cache = cacheCopy;
-                                cacheTs = now;
-                            }
-                            refillSpare();
+        }
+        try {
+            Image image = reader.acquireLatestImage();
+            if (image != null) {
+                long now = SystemClock.elapsedRealtime();
+                lastCopyTs = now;
+                Bitmap fresh = toSoftwareBitmap(image);
+                image.close();
+                if (fresh != null) {
+                    // 领队：新帧自己返回（作为共享批次帧，同批 joiner 零拷贝直用），
+                    // 同时 copy 一份入缓存并立即补货副本池（关共享开关时的回退通道）。
+                    // 缓存不能直接引用 fresh：心跳纪律要求 cache 与外发对象隔离
+                    frameEpoch++;
+                    batchFrame = fresh;
+                    batchFrameTs = now;
+                    Bitmap cacheCopy = fresh.copy(Bitmap.Config.ARGB_8888, false);
+                    if (cacheCopy != null) {
+                        synchronized (frameLock) {
+                            cache = cacheCopy;
+                            cacheTs = now;
                         }
-                        lastFetchCost = SystemClock.elapsedRealtime() - t0;
-                        return fresh;
+                        refillSpare();
                     }
+                    lastFetchCost = SystemClock.elapsedRealtime() - t0;
+                    return fresh;
                 }
-            } catch (Throwable ignored) {
             }
+        } catch (Throwable ignored) {
         }
 
         return takeSpareFrame(t0);
