@@ -169,6 +169,7 @@ public class MainScreenMirror {
             minDiffNs = Long.MAX_VALUE;
             lastFrameLatencyMs = -1;
             frozenSkipped = false;
+            lastMiRetryAtMs = 0;
             batchFrame = null;
             batchFrameTs = 0;
             lastBatchShared = 0;
@@ -503,6 +504,8 @@ public class MainScreenMirror {
         }
     }
     private static long lastNewFrameAtMs = 0;
+    /** 上次 MIUI 可见性重试时间（2251，限流 2s 一次）。 */
+    private static long lastMiRetryAtMs = 0;
 
     /**
      * 任务取图入口（261221 并发优化版）：
@@ -523,6 +526,22 @@ public class MainScreenMirror {
             frozenSkipped = true;
             top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "冻结观察",
                     "启动 5s+ 仅收到 " + newFrameCount + " 个内容帧（仅记录，不干预）");
+        }
+
+        // HyperOS 可见性自愈（2251）：停帧 >1200ms 时重新标记镜像屏为可见（MIUI 门控解锁）。
+        // 每 2s 最多一次，不跳过通道——标记生效后合成恢复，帧龄自动回落。
+        if (startedAtMs > 0 && t0 - startedAtMs > 5000L
+                && t0 - lastNewFrameAtMs > 1200L && t0 - lastMiRetryAtMs > 2000L) {
+            lastMiRetryAtMs = t0;
+            try {
+                top.bogey.touch_tool.service.super_user.ISuperUser suR = SuperUser.getInstance();
+                if (suR instanceof ShizukuSuperUser) {
+                    String r = ((ShizukuSuperUser) suR).assertMainMirrorVisible();
+                    top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "MIUI可见性",
+                            "停帧 " + (t0 - lastNewFrameAtMs) + "ms 重试 → " + r);
+                }
+            } catch (Throwable ignored) {
+            }
         }
 
         // 共享批次帧（#⓪，默认开）：领队新帧只读共享，joiner 零拷贝。

@@ -37,6 +37,8 @@ public class ShizukuService extends IShizukuService.Stub {
     private CommandShellSession commandShellSession;
     /** 主屏镜像 display token（SurfaceControl.createDisplay，scrcpy 同款），releaseMainMirror 用。 */
     private IBinder mainMirrorToken;
+    /** HyperOS 可见性保活用的镜像屏 token（2251）。 */
+    private IBinder miVisibleToken;
     /** 回退通道：DisplayManager 虚拟屏（部分 ROM 允许 shell 建镜像屏）。 */
     private android.hardware.display.VirtualDisplay mainMirrorFallbackVD;
     /** Shizuku 用户服务的 Context（shell uid），DisplayManager 镜像通道用它建屏。 */
@@ -559,6 +561,8 @@ public class ShizukuService extends IShizukuService.Stub {
                                     ? mainMirrorFallbackVD.getDisplay().getDisplayId() : -1;
                             mirrorDiag += "｜隐藏DM镜像: 成功 displayId=" + id;
                             mirrorDiag += "｜采用路径: 隐藏DM直镜像(displayId=" + id + ")";
+                            miVisibleToken = tokenOfDisplay(mainMirrorFallbackVD);
+                            mirrorDiag += "｜MIUI可见性: " + tryMiVisibleState(miVisibleToken, true);
                             Log.i(TAG, "主屏镜像已建立（隐藏 DisplayManager 直镜像）displayId=" + id);
                             return Math.max(1, id);
                         }
@@ -615,6 +619,8 @@ public class ShizukuService extends IShizukuService.Stub {
                 if (attached) {
                     mainMirrorToken = (IBinder) token;
                     mirrorDiag += "｜采用路径: SurfaceControl直建(displayControl=" + displayControlCreateMethod + ")";
+                    miVisibleToken = (IBinder) token;
+                    mirrorDiag += "｜MIUI可见性: " + tryMiVisibleState(miVisibleToken, true);
                     Log.i(TAG, "主屏镜像已建立（SurfaceControl 直建）" + width + "x" + height);
                     return 1;
                 }
@@ -639,6 +645,8 @@ public class ShizukuService extends IShizukuService.Stub {
                     mainMirrorFallbackVD = vd;
                     int id = vd.getDisplay() != null ? vd.getDisplay().getDisplayId() : -1;
                     mirrorDiag += "｜采用路径: DM回退(displayId=" + id + ")";
+                    miVisibleToken = tokenOfDisplay(mainMirrorFallbackVD);
+                    mirrorDiag += "｜MIUI可见性: " + tryMiVisibleState(miVisibleToken, true);
                     Log.i(TAG, "主屏镜像已建立（DisplayManager 回退）displayId=" + id);
                     return Math.max(1, id);
                 }
@@ -655,6 +663,56 @@ public class ShizukuService extends IShizukuService.Stub {
      * 把应用 Surface 挂到 display token：优先 Transaction（Android 10+ 标准路径），
      * 失败再走静态 openTransaction/setDisplaySurface/closeTransaction（旧版路径）。
      */
+    @Override
+    public String assertMainMirrorVisible() {
+        IBinder token = miVisibleToken;
+        if (token == null && mainMirrorFallbackVD != null) {
+            token = tokenOfDisplay(mainMirrorFallbackVD);
+            miVisibleToken = token;
+        }
+        String r = tryMiVisibleState(token, true);
+        Log.i(TAG, "assertMainMirrorVisible: " + r);
+        return r;
+    }
+
+    /** HyperOS 可见性保活（2251）：MIUI/HyperOS 对虚拟屏做可见性门控，未标记 visible 的
+     *  镜像屏只合成一帧就停（用户设备实锤）。反射调 nativeSetMiVisibleStateForDisplay。 */
+    private String tryMiVisibleState(IBinder token, boolean on) {
+        if (token == null) return "无token";
+        try {
+            Class<?> sc = Class.forName("android.view.SurfaceControl");
+            try {
+                invokeHidden(sc, null, "nativeSetMiVisibleStateForDisplay",
+                        new Class<?>[]{IBinder.class, int.class}, token, on ? 1 : 0);
+                return "OK(int=" + (on ? 1 : 0) + ")";
+            } catch (Throwable t1) {
+                invokeHidden(sc, null, "nativeSetMiVisibleStateForDisplay",
+                        new Class<?>[]{IBinder.class, boolean.class}, token, on);
+                return "OK(boolean=" + on + ")";
+            }
+        } catch (Throwable t) {
+            return "失败: " + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+        }
+    }
+
+    /** 从 VirtualDisplay 反射取显示 token（隐藏 API）。 */
+    private IBinder tokenOfDisplay(android.hardware.display.VirtualDisplay vd) {
+        try {
+            if (vd == null || vd.getDisplay() == null) return null;
+            for (java.lang.reflect.Method m : org.lsposed.hiddenapibypass.HiddenApiBypass
+                    .getDeclaredMethods(android.hardware.display.Display.class)) {
+                if (m.getName().equals("getDisplayToken") && m.getParameterTypes().length == 0) {
+                    m.setAccessible(true);
+                    return (IBinder) m.invoke(vd.getDisplay());
+                }
+            }
+            mirrorDiag += "｜token获取: 无getDisplayToken方法";
+        } catch (Throwable t) {
+            mirrorDiag += "｜token获取: " + t.getClass().getSimpleName();
+        }
+        return null;
+    }
+
     private boolean attachMirrorSurface(Class<?> sc, Object token, Surface surface, android.graphics.Rect rect) {
         // 路径 A：SurfaceControl.Transaction
         try {
@@ -703,6 +761,7 @@ public class ShizukuService extends IShizukuService.Stub {
 
     @Override
     public void releaseMainMirror() {
+        miVisibleToken = null;
         if (mainMirrorToken != null) {
             try {
                 if (!displayControlCreateMethod.isEmpty()) {

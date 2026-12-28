@@ -486,6 +486,16 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    /** HyperOS 可见性保活：重新把镜像屏标记为可见（MIUI 门控解锁）。返回 "OK" 开头=成功。 */
+    public String assertMainMirrorVisible() {
+        IShizukuService svc = shizukuService; if (svc == null) return "Shizuku 服务未连接";
+        try {
+            return svc.assertMainMirrorVisible();
+        } catch (Throwable t) {
+            return "调用失败: " + t.getClass().getSimpleName();
+        }
+    }
+
     public void releaseMainMirror() {
         IShizukuService svc = shizukuService; if (svc == null) return;
         try {

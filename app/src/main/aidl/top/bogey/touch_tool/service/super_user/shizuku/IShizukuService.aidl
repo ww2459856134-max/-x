@@ -43,4 +43,7 @@ interface IShizukuService {
     // 剪贴板反射监听：shell uid 进程内注册系统剪贴板监听器，变动经 IClipCallback 回调 App
     void registerClipListener(in IClipCallback callback) = 29;
     void unregisterClipListener() = 30;
+
+    /** HyperOS 可见性保活（2251）：重新把镜像屏标记为可见（MIUI 门控解锁）。返回结果诊断。 */
+    String assertMainMirrorVisible() = 31;
 }
