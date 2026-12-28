@@ -707,20 +707,39 @@ public class ShizukuService extends IShizukuService.Stub {
         }
     }
 
-    /** 从 VirtualDisplay 反射取显示 token（隐藏 API）。 */
+    /** 从 VirtualDisplay 反射取显示 token（隐藏 API，多级途径）。 */
     private IBinder tokenOfDisplay(android.hardware.display.VirtualDisplay vd) {
         try {
             if (vd == null || vd.getDisplay() == null) return null;
+            android.view.Display d = vd.getDisplay();
+            // 途径1：0 参、返回 IBinder 的隐藏方法（getDisplayToken / getToken 等）
             for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
                     .getDeclaredMethods(android.view.Display.class)) {
                 if (!(e instanceof java.lang.reflect.Method)) continue;
                 java.lang.reflect.Method m = (java.lang.reflect.Method) e;
-                if (m.getName().equals("getDisplayToken") && m.getParameterTypes().length == 0) {
+                if (m.getParameterTypes().length == 0 && m.getReturnType() == IBinder.class
+                        && (m.getName().contains("oken") || m.getName().contains("oken".replace("oken", "isplay")))) {
                     m.setAccessible(true);
-                    return (IBinder) m.invoke(vd.getDisplay());
+                    Object r = m.invoke(d);
+                    if (r instanceof IBinder) {
+                        mirrorDiag += "｜token来源: 方法" + m.getName();
+                        return (IBinder) r;
+                    }
                 }
             }
-            mirrorDiag += "｜token获取: 无getDisplayToken方法";
+            // 途径2：Display 实例字段里的 IBinder（mToken 等，部分 ROM 方法被删但字段还在）
+            for (java.lang.reflect.Field f : org.lsposed.hiddenapibypass.HiddenApiBypass
+                    .getDeclaredFields(android.view.Display.class)) {
+                if (f.getType() == IBinder.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    f.setAccessible(true);
+                    Object r = f.get(d);
+                    if (r instanceof IBinder) {
+                        mirrorDiag += "｜token来源: 字段" + f.getName();
+                        return (IBinder) r;
+                    }
+                }
+            }
+            mirrorDiag += "｜token获取: Display 无方法无字段可用";
         } catch (Throwable t) {
             mirrorDiag += "｜token获取: " + t.getClass().getSimpleName();
         }
