@@ -459,7 +459,7 @@ public class ToolView extends Fragment {
     /** 主屏截图模式：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。
      *  存储值与旧版兼容：7 保持原义；8=隐藏 captureDisplay 按需直采（失败回退 shell raw）；
      *  旧存量 5/6（已取消的 shell 模式/旧隐藏 API 直取）归位智能档。 */
-    private static final int[] SHOT_MODE_VALUES = {0, 1, 2, 3, 4, 7, 8};
+    private static final int[] SHOT_MODE_VALUES = {0, 8, 3, 4, 7, 2, 1};
 
     private static void showMainShotModeDialog(android.content.Context context) {
         int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
@@ -471,14 +471,15 @@ public class ToolView extends Fragment {
                 break;
             }
         }
-        String[] modes = {"智能（按优先级自动回退：主屏镜像→隐藏直采→H.264帧流→无障碍→shell→录屏，推荐）",
-                "仅录屏（MediaProjection，需授权，失败回退无障碍）",
-                "仅无障碍截屏（受系统 1 秒频控）",
-                "仅主屏镜像（Shizuku 常驻建屏 + 事件驱动最新帧信箱）",
-                "仅 H.264 帧流（screenrecord 常驻解码）",
-                "仅无障碍1（后台每秒预截，取图命中缓存 ~0ms）",
-                "仅隐藏直采（Shizuku shell 直接 captureDisplay，按需当前帧；失败回退 shell raw）"};
-        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "无障碍1", "隐藏直采"};
+        // 文案面向使用场景而非实现细节：先说「适合什么」，实现收进括号
+        String[] modes = {"智能 · 自动选最快通道（推荐）\n失败逐级回退：镜像→直采→H.264→无障碍→录屏，日常无需改动",
+                "隐藏直采 · 现截现取，最抗滞后\n每次截当前画面、无缓存；适合按需识图（失败自动退系统截屏）",
+                "主屏镜像 · 连续盯屏最快\n常驻虚拟屏逐帧收图，帧延迟毫秒级；适合等动画、追变化（Shizuku 建屏）",
+                "H.264 帧流 · 视频流低延迟\n常驻编码解码取帧；适合长时间高频取图，CPU 占用略高",
+                "无障碍1 · 后台预截省电\n后台每秒预截一张，取图命中缓存≈0ms；适合画面变化慢的场景",
+                "无障碍截屏 · 系统原生兜底\n兼容性最好，但受系统 1 秒频率限制，速度快不起来",
+                "录屏 · MediaProjection 逐帧\n需系统授权一次；失败自动退无障碍截屏"};
+        String[] labels = {"智能", "隐藏直采", "主屏镜像", "H.264帧流", "无障碍1", "无障碍截屏", "录屏"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                 .setTitle("主屏截图模式（当前：" + labels[currentPos] + "）")
                 .setSingleChoiceItems(modes, currentPos, (d, which) -> {
@@ -490,8 +491,8 @@ public class ToolView extends Fragment {
                         MainAccessibilityService service = MainApplication.getInstance().getService();
                         if (service != null && service.isEnabled()) service.startShotPatrol();
                     }
-                    // 切到录屏模式时主动弹 MediaProjection 授权
-                    if (which == 1) {
+                    // 切到录屏模式（value=1）时主动弹 MediaProjection 授权
+                    if (value == 1) {
                         MainAccessibilityService service = MainApplication.getInstance().getService();
                         if (service != null && service.isEnabled() && !service.isCaptureEnabled()) {
                             service.startCapture(result -> android.widget.Toast.makeText(context,
