@@ -451,7 +451,7 @@ public class ShellFrameStream {
                 } else {
                     // Surface 直渲：输出瞬间回算墙钟差即端到端链路延迟（含解码排队）
                     lastChainLatencyMs = Math.max(0,
-                            SystemClock.elapsedRealtimeNanos() / 1000 - info.ptsUs) / 1000;
+                            SystemClock.elapsedRealtimeNanos() / 1000 - info.presentationTimeUs) / 1000;
                     decoder.releaseOutputBuffer(o, true);
                 }
                 statOut++;
