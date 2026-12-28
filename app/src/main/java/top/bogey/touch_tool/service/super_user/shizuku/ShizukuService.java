@@ -528,12 +528,31 @@ public class ShizukuService extends IShizukuService.Stub {
                 }
             }
             mirrorDiag = "Display相关方法: " + (avail.length() == 0 ? "（无匹配）" : avail.toString());
+            // MIUI 门控检测（2255）：Transaction 有 setMiVisibleStateForDisplay 说明该 ROM
+            // 对虚拟屏做可见性门控（用户 HyperOS 实锤：隐藏 DM 路径下 Display 的 token
+            // 方法/字段都被删，标记不了可见性）。此时优先走 DisplayControl 自建 token 路径——
+            // token 是我们 createDisplay 出来的，天然可标记 setMiVisibleStateForDisplay。
+            boolean miuiGated = false;
+            try {
+                Class<?> miTxnClass = null;
+                for (Class<?> c : sc.getDeclaredClasses()) {
+                    if (c.getSimpleName().equals("Transaction")) miTxnClass = c;
+                }
+                if (miTxnClass != null) {
+                    for (java.lang.reflect.Method m : miTxnClass.getDeclaredMethods()) {
+                        if (m.getName().equals("setMiVisibleStateForDisplay")) { miuiGated = true; break; }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            mirrorDiag += "｜MIUI门控检测: " + (miuiGated ? "是→优先DisplayControl自建token路径" : "否");
             // scrcpy 首选路径（wrappers/DisplayManager.java 同款）：隐藏重载
             // DisplayManager.createVirtualDisplay(name, w, h, displayIdToMirror, surface)
             // ——DisplayManagerService 在服务端直接镜像指定 displayId，无需手动建屏挂 Surface，
             // 链路最短且不依赖 SurfaceControl/DisplayControl 的建屏 API（Android 15 常被删）。
             // 隐藏重载带 displayIdToMirror 语义，与公开 API 的 AUTO_MIRROR（需 CAPTURE 权限语义）不同
-            try {
+            // （MIUI 门控 ROM 跳过此路径：拿不到 token 无法解除门控，见上）
+            if (!miuiGated) try {
                 Context ctx = serviceContext;
                 if (ctx != null) {
                     android.hardware.display.DisplayManager dm =
