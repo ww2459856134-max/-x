@@ -1749,6 +1749,15 @@ public class MainAccessibilityService extends AccessibilityService {
 
     /** 最近一次成功取图的实际来源（诊断用）：主屏镜像/无障碍截屏/shell 截屏/录屏。 */
     public static String lastShotSource = "";
+    /** 帧龄（ms，2248 埋点）：本次任务取到的画面从合成/解码到取出的真实延迟，-1=未知。    识别数值滞后时看运行日志里这一行即可分清是取图旧帧还是任务循环慢。 */
+    public static volatile long lastShotFrameAgeMs = -1L;
+
+    /** 任务取图统一出口：耗时进 ShotPerf 诊断卡，帧龄写运行日志——识别滞后时直接看日志定位旧帧来源。 */
+    private void logShotOk(String channel, long ms) {
+        top.bogey.touch_tool.utils.ShotPerf.ok(channel, ms);
+        top.bogey.touch_tool.utils.AppLog.add("取图", channel,
+                "帧龄 " + lastShotFrameAgeMs + "ms｜耗时 " + ms + "ms｜来源 " + lastShotSource);
+    }
 
     /** 帧流未命中时的原因快照（诊断用），成功命中则清空。 */
     public static volatile String lastShotFallback = "";
@@ -1766,8 +1775,9 @@ public class MainAccessibilityService extends AccessibilityService {
                     if (err == null) {
                         Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                         if (mirrored != null && !mirrored.isRecycled()) {
-                            top.bogey.touch_tool.utils.ShotPerf.ok("主屏镜像", SystemClock.elapsedRealtime() - t0);
+                            logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
                             lastShotSource = "主屏镜像";
+                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
                             lastShotFallback = "";
                             return mirrored;
                         }
@@ -1784,8 +1794,9 @@ public class MainAccessibilityService extends AccessibilityService {
                     if (h264Err == null) {
                         Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
                         if (streamed != null && !streamed.isRecycled()) {
-                            top.bogey.touch_tool.utils.ShotPerf.ok("H.264帧流", SystemClock.elapsedRealtime() - t0);
+                            logShotOk("H.264帧流", SystemClock.elapsedRealtime() - t0);
                             lastShotSource = "H.264帧流";
+                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.ShellFrameStream.lastChainLatencyMs;
                             lastShotFallback = "";
                             return streamed;
                         }
@@ -1801,8 +1812,9 @@ public class MainAccessibilityService extends AccessibilityService {
                     long t0 = SystemClock.elapsedRealtime();
                     Bitmap shot = getScreenShotByAccessibilityV1();
                     if (shot != null && !shot.isRecycled()) {
-                        top.bogey.touch_tool.utils.ShotPerf.ok("无障碍1", SystemClock.elapsedRealtime() - t0);
+                        logShotOk("无障碍1", SystemClock.elapsedRealtime() - t0);
                         lastShotSource = "无障碍1";
+                        lastShotFrameAgeMs = SystemClock.elapsedRealtime() - screenShotAt;
                         lastShotFallback = "";
                     } else {
                         top.bogey.touch_tool.utils.ShotPerf.fail("无障碍1");
@@ -1824,8 +1836,9 @@ public class MainAccessibilityService extends AccessibilityService {
             if (err == null) {
                 Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                 if (mirrored != null && !mirrored.isRecycled()) {
-                    top.bogey.touch_tool.utils.ShotPerf.ok("主屏镜像", SystemClock.elapsedRealtime() - t0);
+                    logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
                     lastShotSource = "主屏镜像";
+                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
                     return mirrored;
                 }
             } else {
@@ -1838,8 +1851,9 @@ public class MainAccessibilityService extends AccessibilityService {
             if (h264Err == null) {
                 Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
                 if (streamed != null && !streamed.isRecycled()) {
-                    top.bogey.touch_tool.utils.ShotPerf.ok("H.264帧流", SystemClock.elapsedRealtime() - t0);
+                    logShotOk("H.264帧流", SystemClock.elapsedRealtime() - t0);
                     lastShotSource = "H.264帧流";
+                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.ShellFrameStream.lastChainLatencyMs;
                     lastShotFallback = "";
                     return streamed;
                 }
@@ -1855,15 +1869,17 @@ public class MainAccessibilityService extends AccessibilityService {
             // screenShotAt >= t1-100ms 说明是本次新截（或 100ms 内缓存），可直接用；
             // 更旧的图说明无障碍被 1 秒频控挡了（返回旧缓存），换 screencap 兜底
             if (shot != null && !shot.isRecycled() && screenShotAt >= t1 - SCREEN_SHOT_CACHE_MS) {
-                top.bogey.touch_tool.utils.ShotPerf.ok("无障碍截屏", SystemClock.elapsedRealtime() - t1);
+                logShotOk("无障碍截屏", SystemClock.elapsedRealtime() - t1);
                 lastShotSource = "无障碍截屏";
+                lastShotFrameAgeMs = 0L;
                 return shot;
             }
             top.bogey.touch_tool.utils.ShotPerf.fail("无障碍截屏");
             shot = getScreenShotByShellCap();
             if (shot != null) {
-                top.bogey.touch_tool.utils.ShotPerf.ok("shell 截屏", SystemClock.elapsedRealtime() - t1);
+                logShotOk("shell 截屏", SystemClock.elapsedRealtime() - t1);
                 lastShotSource = "shell 截屏";
+                lastShotFrameAgeMs = 0L;
                 return shot;
             }
             top.bogey.touch_tool.utils.ShotPerf.fail("shell 截屏");
@@ -1873,8 +1889,9 @@ public class MainAccessibilityService extends AccessibilityService {
             if (isCaptureEnabled()) {
                 long t0 = SystemClock.elapsedRealtime();
                 Bitmap cap = getScreenShotByCapture();
-                top.bogey.touch_tool.utils.ShotPerf.ok("录屏", SystemClock.elapsedRealtime() - t0);
+                logShotOk("录屏", SystemClock.elapsedRealtime() - t0);
                 lastShotSource = "录屏";
+                lastShotFrameAgeMs = top.bogey.touch_tool.service.capture.CaptureService.lastFrameLatencyMs;
                 return cap;
             }
             // 录屏模式未授权：补弹一次授权（下次取图生效），本次先回退无障碍截屏
@@ -1887,6 +1904,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             lastShotSource = "无障碍截屏";
+                lastShotFrameAgeMs = 0L;
             return getScreenShotByAccessibility();
         }
 

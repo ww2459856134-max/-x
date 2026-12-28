@@ -862,6 +862,7 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                         .append("｜镜像取图耗时 ").append(top.bogey.touch_tool.service.display.MainScreenMirror.lastFetchCost).append("ms")
                         .append("｜镜像帧龄 ").append(top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs).append("ms")
                         .append("｜帧流链路 ").append(top.bogey.touch_tool.service.display.ShellFrameStream.lastChainLatencyMs).append("ms")
+                        .append("｜本次帧龄 ").append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotFrameAgeMs).append("ms")
                         .append(top.bogey.touch_tool.service.MainAccessibilityService.lastShotFallback.isEmpty()
                                 ? "" : "｜" + top.bogey.touch_tool.service.MainAccessibilityService.lastShotFallback)
                         .append("\n");
