@@ -54,6 +54,25 @@ public class CaptureService extends Service {
     // 等 onImageAvailable 通知新帧渲染进来再取，保证拿到当前画面。
     private final Object frameLock = new Object();
     private android.os.Handler frameHandler;
+    private static volatile CaptureService activeService;
+    /** 输入动作后等待新帧的栅栏；普通取图不等，只有 armed 后才等（最多 180ms）。 */
+    private static final long INPUT_BARRIER_TIMEOUT_MS = 180L;
+    private static final long INPUT_BARRIER_STALE_MS = 1500L;
+    private Image pendingImage;
+    private Snapshot snapshot;
+    private long frameSeq = 0;
+    private long snapshotSeq = 0;
+    private long barrierToken = -1;
+    private long barrierAtMs = 0;
+
+    private static final class Snapshot {
+        final Bitmap bitmap;
+        final long tsNs;
+        Snapshot(Bitmap bitmap, long tsNs) {
+            this.bitmap = bitmap;
+            this.tsNs = tsNs;
+        }
+    }
 
     private void ensureFrameHandler() {
         if (frameHandler == null) {
@@ -66,7 +85,22 @@ public class CaptureService extends Service {
     private void watchReader(ImageReader reader) {
         ensureFrameHandler();
         reader.setOnImageAvailableListener(r -> {
+            Image image = null;
+            try {
+                image = r.acquireLatestImage();
+            } catch (Throwable ignored) {
+            }
+            if (image == null) return;
             synchronized (frameLock) {
+                if (imageReader != r) {
+                    image.close();
+                    return;
+                }
+                if (pendingImage != null) {
+                    try { pendingImage.close(); } catch (Throwable ignored) { }
+                }
+                pendingImage = image;
+                frameSeq++;
                 frameLock.notifyAll();
             }
         }, frameHandler);
@@ -102,12 +136,24 @@ public class CaptureService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        activeService = this;
         createNotification();
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (activeService == this) activeService = null;
+        synchronized (frameLock) {
+            if (pendingImage != null) {
+                try { pendingImage.close(); } catch (Throwable ignored) { }
+                pendingImage = null;
+            }
+            snapshot = null;
+            barrierToken = -1;
+            barrierAtMs = 0;
+            frameLock.notifyAll();
+        }
         if (virtualDisplay != null) virtualDisplay.release();
         if (imageReader != null) imageReader.close();
         if (frameHandler != null) {
@@ -188,9 +234,25 @@ public class CaptureService extends Service {
 
     private void setVirtualDisplay() {
         DisplayMetrics metrics = getResources().getDisplayMetrics();
-        imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2);
+        resetMailbox();
+        imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 4);
         watchReader(imageReader);
         virtualDisplay = projection.createVirtualDisplay("CaptureService", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.getSurface(), null, null);
+    }
+
+    private void resetMailbox() {
+        synchronized (frameLock) {
+            if (pendingImage != null) {
+                try { pendingImage.close(); } catch (Throwable ignored) { }
+                pendingImage = null;
+            }
+            snapshot = null;
+            frameSeq = 0;
+            snapshotSeq = 0;
+            barrierToken = -1;
+            barrierAtMs = 0;
+            frameLock.notifyAll();
+        }
     }
 
     private void adjustCaptureSize(int width, int height) {
@@ -201,41 +263,107 @@ public class CaptureService extends Service {
         this.height = height;
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         int densityDpi = metrics.densityDpi;
+        resetMailbox();
         imageReader.close();
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
         watchReader(imageReader);
         virtualDisplay.resize(width, height, densityDpi);
         virtualDisplay.setSurface(imageReader.getSurface());
     }
 
+    /** 主屏输入前由 MainScreenMirror.armInputBarrier 一并调用：下一次录屏取图等动作后的新帧。 */
+    public static void armInputBarrier() {
+        CaptureService service = activeService;
+        if (service == null) return;
+        synchronized (service.frameLock) {
+            // 丢弃动作前的 pending；frameSeq 当前值作为 token，动作后新帧到达才放行。
+            if (service.pendingImage != null) {
+                try { service.pendingImage.close(); } catch (Throwable ignored) { }
+                service.pendingImage = null;
+            }
+            service.barrierToken = service.frameSeq;
+            service.barrierAtMs = android.os.SystemClock.elapsedRealtime();
+            service.frameLock.notifyAll();
+        }
+    }
+
     public class CaptureBinder extends Binder {
 
         public synchronized Bitmap getScreenShot() {
-            Bitmap bitmap = null;
+            long t0 = android.os.SystemClock.elapsedRealtime();
+            Image chosen = null;
             try {
-                // ① 排掉停摆期的旧帧，释放缓冲让合成器能渲染当前画面
-                try (Image stale = imageReader.acquireLatestImage()) {
-                }
-                // ② 等新帧回调（最长 80ms）；画面完全静止时可能无新帧，超时后直接取现有帧
+                // 2262：监听的 pendingImage 始终保留最新一帧、回调立即释放队列缓冲——
+                // 不再每次先 drain 再固定 wait(80ms)（静止画面无新帧必等满 80ms 的元凶）。
                 synchronized (frameLock) {
-                    frameLock.wait(80);
-                }
-                try (Image image = imageReader.acquireLatestImage()) {
-                    if (image == null) return null;
-                    // 帧龄埋点（2249 差值补偿法）
-                    try {
-                        long diff = android.os.SystemClock.elapsedRealtimeNanos() - image.getTimestamp();
-                        if (diff >= 0 && diff < minDiffNs) minDiffNs = diff;
-                        if (minDiffNs != Long.MAX_VALUE)
-                            lastFrameLatencyMs = Math.max(0, (diff - minDiffNs) / 1_000_000L);
-                    } catch (Throwable ignored) {
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (barrierToken >= 0 && now - barrierAtMs > INPUT_BARRIER_STALE_MS) {
+                        barrierToken = -1;
+                        barrierAtMs = 0;
                     }
-                    bitmap = rgba8888ImageToBitmap(image);
+                    if (barrierToken >= 0) {
+                        long deadline = barrierAtMs + INPUT_BARRIER_TIMEOUT_MS;
+                        while (frameSeq <= barrierToken) {
+                            long remain = deadline - android.os.SystemClock.elapsedRealtime();
+                            if (remain <= 0) break;
+                            frameLock.wait(remain);
+                        }
+                        barrierToken = -1;
+                        barrierAtMs = 0;
+                    }
+                    if (pendingImage == null && snapshot == null) {
+                        // 刚启动的冷启动：短暂等第一帧，正常取图绝不再等固定时间。
+                        long deadline = android.os.SystemClock.elapsedRealtime() + 300L;
+                        while (pendingImage == null && snapshot == null) {
+                            long remain = deadline - android.os.SystemClock.elapsedRealtime();
+                            if (remain <= 0) break;
+                            frameLock.wait(remain);
+                        }
+                    }
+                    if (pendingImage != null) {
+                        chosen = pendingImage;
+                        pendingImage = null;
+                    } else if (snapshot != null) {
+                        // 没有新帧：snapshot 就是当前内容，立即返回（共享只读，调用方不得 recycle/改写）。
+                        updateLatency(snapshot.tsNs);
+                        return snapshot.bitmap;
+                    }
                 }
+                if (chosen == null) return null;
+                long tsNs = 0;
+                try { tsNs = chosen.getTimestamp(); } catch (Throwable ignored) { }
+                Bitmap bitmap;
+                try {
+                    bitmap = rgba8888ImageToBitmap(chosen);
+                } finally {
+                    try { chosen.close(); } catch (Throwable ignored) { }
+                }
+                if (bitmap == null) return null;
+                synchronized (frameLock) {
+                    snapshot = new Snapshot(bitmap, tsNs);
+                    snapshotSeq++;
+                    frameLock.notifyAll();
+                }
+                updateLatency(tsNs);
+                lastFrameLatencyMs = Math.max(lastFrameLatencyMs, 0);
+                return bitmap;
             } catch (Exception | Error e) {
+                if (chosen != null) {
+                    try { chosen.close(); } catch (Throwable ignored) { }
+                }
                 e.printStackTrace();
+                return null;
             }
-            return bitmap;
+        }
+    }
+
+    private static void updateLatency(long tsNs) {
+        try {
+            long diff = android.os.SystemClock.elapsedRealtimeNanos() - tsNs;
+            if (diff >= 0 && diff < minDiffNs) minDiffNs = diff;
+            if (minDiffNs != Long.MAX_VALUE)
+                lastFrameLatencyMs = Math.max(0, (diff - minDiffNs) / 1_000_000L);
+        } catch (Throwable ignored) {
         }
     }
 

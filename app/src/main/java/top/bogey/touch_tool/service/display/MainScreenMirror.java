@@ -116,6 +116,11 @@ public class MainScreenMirror {
             inputBarrierAtMs = SystemClock.elapsedRealtime();
             fetchActiveUntil = inputBarrierAtMs + 1000L;
         }
+        // 录屏通道也同步 arm 输入栅栏：模式 1 或智能降级到录屏时，动作后的下一次取图同样等新帧。
+        try {
+            top.bogey.touch_tool.service.capture.CaptureService.armInputBarrier();
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 建屏失败/无帧后调用：本会话不再尝试镜像（2257：ban 生效时打日志，失败原因显形）。 */
