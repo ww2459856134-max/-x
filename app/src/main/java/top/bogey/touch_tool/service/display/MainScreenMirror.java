@@ -162,6 +162,13 @@ public class MainScreenMirror {
             cacheTs = 0;
             lastCopyTs = 0;
             batchLeadTs = 0;
+            startedAtMs = SystemClock.elapsedRealtime();
+            lastImageTsNs = 0;
+            newFrameCount = 0;
+            lastNewFrameAtMs = startedAtMs;
+            minDiffNs = Long.MAX_VALUE;
+            lastFrameLatencyMs = -1;
+            frozenSkipped = false;
             batchFrame = null;
             batchFrameTs = 0;
             lastBatchShared = 0;
@@ -289,11 +296,7 @@ public class MainScreenMirror {
         try {
             Image image = r.acquireLatestImage();
             if (image == null) return;
-            try {
-                lastFrameLatencyMs = Math.max(0,
-                        (SystemClock.elapsedRealtimeNanos() - image.getTimestamp()) / 1_000_000L);
-            } catch (Throwable ignored) {
-            }
+            noteImageTs(image);
             long now = SystemClock.elapsedRealtime();
             // #3 自适应节拍（2247 收紧）：有人取图 → 100ms 拷贝节拍。原 500ms 节拍下，
             // 领队 acquireLatestImage 与本监听器赛跑——动画期间帧一到就被监听器拿走，
@@ -469,6 +472,37 @@ public class MainScreenMirror {
     /** 帧龄（ms，诊断用 2247）：最近一次真实 acquire 的 Image 时间戳与当前墙钟差，
      *  反映镜像合成链路的真实端到端延迟。-1=从未取到带时间戳的帧。 */
     public static volatile long lastFrameLatencyMs = -1;
+    // ===== 冻结检测（2249）：实测部分 ROM 对 shell 镜像虚拟屏只合成一帧就停——
+    // 之后取回的全是启动瞬间的旧画面（时间戳恒定不变），越晚取滞后越大。
+    // 以「是否收到过内容变化的新帧」判定：启动 5 秒后新帧计数仍 <=1 即冻结，
+    // 智能取图链路跳过镜像落到下一通道。
+    private static long startedAtMs = 0;
+    private static long lastImageTsNs = 0;
+    private static int newFrameCount = 0;
+    /** 镜像是否被冻结保护跳过（诊断可见）。 */
+    public static volatile boolean frozenSkipped = false;
+    // 时钟偏移补偿（2249）：部分 ROM 的 Image 时间戳时钟基准与 elapsedRealtimeNanos
+    // 差一个固定偏移。帧龄 = diff - min(diff)（diff 的历史最小值即纯时钟偏移）。
+    private static long minDiffNs = Long.MAX_VALUE;
+
+    /** 记录 Image 时间戳并更新帧龄（差值补偿法）；新内容帧计数供冻结检测。 */
+    private static void noteImageTs(Image image) {
+        try {
+            long ts = image.getTimestamp();
+            if (ts == 0) return;
+            if (ts != lastImageTsNs) {
+                lastImageTsNs = ts;
+                newFrameCount++;
+                lastNewFrameAtMs = SystemClock.elapsedRealtime();
+            }
+            long diff = SystemClock.elapsedRealtimeNanos() - ts;
+            if (diff >= 0 && diff < minDiffNs) minDiffNs = diff;
+            lastFrameLatencyMs = minDiffNs == Long.MAX_VALUE ? -1
+                    : Math.max(0, (diff - minDiffNs) / 1_000_000L);
+        } catch (Throwable ignored) {
+        }
+    }
+    private static long lastNewFrameAtMs = 0;
 
     /**
      * 任务取图入口（261221 并发优化版）：
@@ -482,6 +516,17 @@ public class MainScreenMirror {
     public static Bitmap getLatestMainFrame() {
         long t0 = SystemClock.elapsedRealtime();
         lastFetchTs = t0; // #3：有人取图，心跳恢复全速
+
+        // 冻结保护（2249）：启动 5 秒后仍未收到过第 2 个内容变化帧 → 该 ROM 不给镜像
+        // 合成新画面，取回的必然是启动瞬间的旧帧。返回 null 让智能链路落到下一通道
+        if (startedAtMs > 0 && t0 - startedAtMs > 5000L && newFrameCount <= 1) {
+            if (!frozenSkipped) {
+                frozenSkipped = true;
+                top.bogey.touch_tool.utils.AppLog.add("主屏镜像", "冻结保护",
+                        "启动 5s+ 仅收到 " + newFrameCount + " 个内容帧，跳过镜像回退下一通道");
+            }
+            return null;
+        }
 
         // 共享批次帧（#⓪，默认开）：领队新帧只读共享，joiner 零拷贝。
         // 2246：joiner 只复用帧龄 <120ms 的共享帧；批次内但帧已超龄时不再跟随
@@ -505,11 +550,7 @@ public class MainScreenMirror {
         try {
             Image image = reader.acquireLatestImage();
             if (image != null) {
-                try {
-                    lastFrameLatencyMs = Math.max(0,
-                            (SystemClock.elapsedRealtimeNanos() - image.getTimestamp()) / 1_000_000L);
-                } catch (Throwable ignored) {
-                }
+                noteImageTs(image);
                 long now = SystemClock.elapsedRealtime();
                 lastCopyTs = now;
                 Bitmap fresh = toSoftwareBitmap(image);

@@ -58,8 +58,18 @@ public class ShellFrameStream {
     private static volatile String probeSps = "";   // SPS 解析出的真实编码分辨率
     private static volatile boolean bannedForSession = false;
     private static long ptsUs = 0;
-    /** 端到端链路延迟（ms，诊断用）：墙钟 pts 经解码输出端回算，含解码器流水线深度。 */
+    /** 端到端链路延迟（ms，诊断用）：墙钟 pts 经解码输出端回算，含解码器流水线深度。
+     *  2249 差值补偿：部分设备 pts 时钟有固定偏移，以历史最小差值为纯偏移。 */
     public static volatile long lastChainLatencyMs = -1;
+    private static long minDiffUs = Long.MAX_VALUE;
+
+    private static void noteLatencyUs(long ptsUs) {
+        if (ptsUs <= 0) return;
+        long diff = SystemClock.elapsedRealtimeNanos() / 1000 - ptsUs;
+        if (diff >= 0 && diff < minDiffUs) minDiffUs = diff;
+        if (minDiffUs != Long.MAX_VALUE)
+            lastChainLatencyMs = Math.max(0, (diff - minDiffUs) / 1000);
+    }
     private static byte[] lastSps, lastPps;
     private static volatile boolean surfacelessMode = false; // 当前解码器是否无 Surface
     private static volatile boolean surfaceBroken = false;   // Surface 直渲已判死：后续启动直接无 Surface
@@ -436,6 +446,7 @@ public class ShellFrameStream {
                         decoder.releaseOutputBuffer(o, false);
                         continue;
                     }
+                    noteLatencyUs(info.presentationTimeUs);
                     if (now - lastCopyTs >= 150L) {
                         lastCopyTs = now;
                         Bitmap fresh = yuvImageToBitmap(img);
@@ -450,8 +461,7 @@ public class ShellFrameStream {
                     decoder.releaseOutputBuffer(o, false);
                 } else {
                     // Surface 直渲：输出瞬间回算墙钟差即端到端链路延迟（含解码排队）
-                    lastChainLatencyMs = Math.max(0,
-                            SystemClock.elapsedRealtimeNanos() / 1000 - info.presentationTimeUs) / 1000;
+                    noteLatencyUs(info.presentationTimeUs);
                     decoder.releaseOutputBuffer(o, true);
                 }
                 statOut++;

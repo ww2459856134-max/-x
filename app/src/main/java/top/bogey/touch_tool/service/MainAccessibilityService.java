@@ -1756,7 +1756,7 @@ public class MainAccessibilityService extends AccessibilityService {
     private void logShotOk(String channel, long ms) {
         top.bogey.touch_tool.utils.ShotPerf.ok(channel, ms);
         top.bogey.touch_tool.utils.AppLog.add("取图", channel,
-                "帧龄 " + lastShotFrameAgeMs + "ms｜耗时 " + ms + "ms｜来源 " + lastShotSource);
+                "帧龄 " + lastShotFrameAgeMs + "ms｜耗时 " + ms + "ms");
     }
 
     /** 帧流未命中时的原因快照（诊断用），成功命中则清空。 */
