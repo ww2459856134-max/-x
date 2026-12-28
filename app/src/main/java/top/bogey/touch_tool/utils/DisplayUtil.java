@@ -1062,6 +1062,9 @@ public class DisplayUtil {
     }
 
     public static native List<MatchResult> nativeMatchColor(Bitmap bitmap, int[] color, int similarity);
+    public static native List<MatchResult> nativeMatchColorRaw(java.nio.ByteBuffer buffer,
+            int width, int height, int pixelStride, int rowStride,
+            int left, int top, int right, int bottom, int[] color, int similarity);
 
     public static List<Rect> matchColor(Bitmap bitmap, int color, Rect area, int similarity) {
         if (bitmap == null) return null;
@@ -1087,6 +1090,41 @@ public class DisplayUtil {
         for (int i = matchResults.size() - 1; i >= 0; i--) {
             MatchResult result = matchResults.get(i);
             result.area.offset(area.left, area.top);
+            rectList.add(result.area);
+        }
+        return rectList;
+    }
+
+    /**
+     * 2265：直接对 ImageReader 的 RGBA 原始帧找色（零 Bitmap 拷贝）。
+     * buffer 必须是对应 Image 存活期间取得的 DirectByteBuffer；pixelStride 目前要求 4。
+     * area 为空表示整帧；返回值坐标已偏移回整张图。
+     */
+    public static List<Rect> matchColorRaw(java.nio.ByteBuffer buffer, int width, int height,
+                                           int pixelStride, int rowStride,
+                                           int color, Rect area, int similarity) {
+        if (buffer == null || width <= 0 || height <= 0 || pixelStride != 4 || rowStride <= 0) return null;
+        int l = 0, t = 0, r = width, b = height;
+        if (area != null && !area.isEmpty()) {
+            l = Math.max(0, Math.min(width, area.left));
+            t = Math.max(0, Math.min(height, area.top));
+            r = Math.max(0, Math.min(width, area.right));
+            b = Math.max(0, Math.min(height, area.bottom));
+            if (r <= l || b <= t) return null;
+        }
+        int[] rgb = {Color.red(color), Color.green(color), Color.blue(color)};
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        List<MatchResult> matchResults = nativeMatchColorRaw(
+                buffer, width, height, pixelStride, rowStride, l, t, r, b, rgb, similarity);
+        ShotPerf.ok("识图·找色·原始帧", android.os.SystemClock.elapsedRealtime() - t0);
+        // 原始帧通道约定：null=通道不可用（调用方回退 Bitmap）；空列表=通道可用但未找到颜色。
+        if (matchResults == null) return null;
+        if (matchResults.isEmpty()) return new ArrayList<>();
+        matchResults.sort(Comparator.comparingDouble(result -> result.value));
+        List<Rect> rectList = new ArrayList<>();
+        for (int i = matchResults.size() - 1; i >= 0; i--) {
+            MatchResult result = matchResults.get(i);
+            result.area.offset(l, t);
             rectList.add(result.area);
         }
         return rectList;

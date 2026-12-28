@@ -58,6 +58,14 @@ public class MainScreenMirror {
     private static volatile long generation = 0;
     /** 尚未被取走的最新一帧 Image（frameLock 保护）：空闲时不拷贝也不丢，下一次取图零等待现拷。 */
     private static Image pendingImage;
+    /** 2265：与当前 Bitmap 快照同源的最新 Image（已拷贝发布，仍保活给原生识图直读）。 */
+    private static RawImageRef rawPublished;
+    private static final class RawImageRef {
+        final Image image;
+        int refs = 1;
+        boolean replaced = false;
+        RawImageRef(Image image) { this.image = image; }
+    }
     // ===== 2264：镜像也接上原生 RGBA 直拷 + Bitmap 复用池 + 耗时诊断 =====
     private static final Object bitmapPoolLock = new Object();
     private static final java.util.ArrayList<Bitmap> bitmapPool = new java.util.ArrayList<>();
@@ -328,6 +336,15 @@ public class MainScreenMirror {
         // 快照 Bitmap 不 recycle：可能有消费者还在只读使用，交给 GC 兜底（与旧批次帧同纪律）
         synchronized (frameLock) {
             closePendingLocked();
+            RawImageRef rp = rawPublished;
+            rawPublished = null;
+            if (rp != null) {
+                rp.replaced = true;
+                rp.refs--;
+                if (rp.refs <= 0) {
+                    try { rp.image.close(); } catch (Throwable ignored) { }
+                }
+            }
             snapshot = null;
             inputBarrierToken = -1;
             inputBarrierAtMs = 0;
@@ -374,9 +391,12 @@ public class MainScreenMirror {
                 long copyStart = SystemClock.elapsedRealtime();
                 Bitmap bmp = toSoftwareBitmap(image);
                 lastCopyCostMs = SystemClock.elapsedRealtime() - copyStart;
-                image.close();
-                if (bmp == null) return;
+                if (bmp == null) {
+                    image.close();
+                    return;
+                }
                 publishBitmapLocked(bmp, tsNs, now);
+                replaceRawPublishedLocked(image); // 原始 Image 保活给识图直读；旧帧按租约延迟关闭
             }
         } catch (Throwable ignored) {
         }
@@ -398,6 +418,19 @@ public class MainScreenMirror {
         if (pendingImage != null) {
             try { pendingImage.close(); } catch (Throwable ignored) { }
             pendingImage = null;
+        }
+    }
+
+    /** 必须在 frameLock 内调用：替换保活的原始 Image；旧帧有租约时延迟到最后一个使用者释放再关。 */
+    private static void replaceRawPublishedLocked(Image image) {
+        RawImageRef old = rawPublished;
+        rawPublished = new RawImageRef(image);
+        if (old != null) {
+            old.replaced = true;
+            old.refs--;
+            if (old.refs <= 0) {
+                try { old.image.close(); } catch (Throwable ignored) { }
+            }
         }
     }
 
@@ -644,15 +677,16 @@ public class MainScreenMirror {
                 long copyStart = SystemClock.elapsedRealtime();
                 Bitmap bmp = toSoftwareBitmap(p);
                 lastCopyCostMs = SystemClock.elapsedRealtime() - copyStart;
-                try { p.close(); } catch (Throwable ignored) { }
                 if (bmp != null) {
                     long now = SystemClock.elapsedRealtime();
                     lastCopyTs = now;
                     Snapshot s = publishBitmapLocked(bmp, tsNs, now);
+                    replaceRawPublishedLocked(p);
                     lastFrameLatencyMs = s.latencyMs;
                     lastFetchCost = SystemClock.elapsedRealtime() - t0;
                     return s.bitmap;
                 }
+                try { p.close(); } catch (Throwable ignored) { }
             }
             Snapshot cur = snapshot;
             if (cur != null) {
@@ -670,6 +704,51 @@ public class MainScreenMirror {
         }
         lastFetchCost = SystemClock.elapsedRealtime() - t0;
         return null;
+    }
+
+    /**
+     * 2265：识图直读原始 Image（不经过 Bitmap）。只读租赁当前已发布同源 Image，原生 cv::Mat
+     * 直接包住其 RGBA 指针找色；识别完成立即释放租约。返回 null 表示本通道当前不可用，
+     * 调用方应回退普通 Bitmap 取图（不使用旧帧冒充）。
+     */
+    public static java.util.List<android.graphics.Rect> matchColorRaw(
+            int color, android.graphics.Rect area, int similarity) {
+        boolean hadPending;
+        synchronized (frameLock) {
+            hadPending = pendingImage != null;
+        }
+        if (hadPending) {
+            // 空闲期已有更新帧：先让镜像发布它（保持 snapshot 与 rawPublished 同步）。
+            getLatestMainFrame();
+        }
+        RawImageRef ref = null;
+        long t0 = SystemClock.elapsedRealtime();
+        synchronized (frameLock) {
+            if (pendingImage != null || rawPublished == null) return null;
+            rawPublished.refs++;
+            ref = rawPublished;
+        }
+        try {
+            Image img = ref.image;
+            if (img.getFormat() != PixelFormat.RGBA_8888) return null;
+            Image.Plane plane = img.getPlanes()[0];
+            int pixelStride = plane.getPixelStride();
+            if (pixelStride != 4) return null; // 极少数非紧凑布局回退 Bitmap 路径
+            ByteBuffer buffer = plane.getBuffer();
+            return top.bogey.touch_tool.utils.DisplayUtil.matchColorRaw(
+                    buffer, img.getWidth(), img.getHeight(), pixelStride, plane.getRowStride(),
+                    color, area, similarity);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            synchronized (frameLock) {
+                ref.refs--;
+                if (ref.refs <= 0 && ref.replaced) {
+                    try { ref.image.close(); } catch (Throwable ignored) { }
+                }
+            }
+            lastFetchCost = SystemClock.elapsedRealtime() - t0;
+        }
     }
 
     public static String diagSnapshot() {

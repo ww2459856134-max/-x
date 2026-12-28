@@ -1442,6 +1442,21 @@ public class MainAccessibilityService extends AccessibilityService {
         return bitmap;
     }
 
+    /**
+     * 2265：优先用主屏镜像的原始 Image 直接找色（不转 Bitmap）；镜像不可用才走普通截图。
+     * 返回 null=没取到图；空列表=有图但没找到颜色。
+     */
+    public java.util.List<android.graphics.Rect> matchColorFromScreenRaw(int color, android.graphics.Rect area, int similarity) {
+        java.util.List<android.graphics.Rect> raw =
+                top.bogey.touch_tool.service.display.MainScreenMirror.matchColorRaw(color, area, similarity);
+        if (raw != null) return raw;
+        Bitmap bitmap = tryGetScreenShot();
+        if (bitmap == null || bitmap.isRecycled()) return null;
+        java.util.List<android.graphics.Rect> result =
+                top.bogey.touch_tool.utils.DisplayUtil.matchColor(bitmap, color, area, similarity);
+        return result != null ? result : new java.util.ArrayList<>();
+    }
+
     // 不能递归调用，会锁死
     public Bitmap getScreenShotByAccessibility() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -982,6 +982,95 @@ Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchColor(JNIEnv *env, jclas
     return listObj;
 }
 
+// 2265：主屏镜像原始 RGBA Image 直接找色（零 Image→Bitmap 拷贝）。
+// 返回坐标相对 ROI；Java 侧负责偏移回整屏坐标。无结果返回空 ArrayList。
+extern "C" JNIEXPORT jobject JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeMatchColorRaw(
+        JNIEnv *env, jclass clazz, jobject buffer, jint width, jint height,
+        jint pixelStride, jint rowStride, jint left, jint top, jint right, jint bottom,
+        jintArray rgb, jint similarity) {
+    jclass listCls = env->FindClass("java/util/ArrayList");
+    jmethodID listInit = env->GetMethodID(listCls, "<init>", "()V");
+    jobject listObj = env->NewObject(listCls, listInit);
+    if (buffer == nullptr || width <= 0 || height <= 0 || pixelStride != 4 || rowStride <= 0) return listObj;
+    void *base = env->GetDirectBufferAddress(buffer);
+    if (base == nullptr) return listObj;
+    jlong capacity = env->GetDirectBufferCapacity(buffer);
+    jlong need = (jlong) (height - 1) * rowStride + (jlong) (width - 1) * pixelStride + 4;
+    if (capacity >= 0 && capacity < need) return listObj;
+    left = max(0, min(left, width));
+    top = max(0, min(top, height));
+    right = max(left, min(right, width));
+    bottom = max(top, min(bottom, height));
+    if (right <= left || bottom <= top) return listObj;
+
+    cv::Mat full(height, width, CV_8UC4, base, (size_t) rowStride);
+    cv::Mat rgba = full(cv::Rect(left, top, right - left, bottom - top));
+    Mat src;
+    cvtColor(rgba, src, COLOR_RGBA2BGR);
+    cvtColor(src, src, COLOR_BGR2HSV);
+    GaussianBlur(src, src, Size(5, 5), 0);
+
+    jint *rgbColor = env->GetIntArrayElements(rgb, JNI_FALSE);
+    Mat bgr = Mat(1, 1, CV_8UC3, Vec3b(rgbColor[2], rgbColor[1], rgbColor[0]));
+    Mat hsv;
+    cvtColor(bgr, hsv, COLOR_BGR2HSV);
+    Vec3b hsvColor = hsv.at<Vec3b>(0, 0);
+
+    int similar = clamp(100, 1, similarity);
+    double diff = 1 - (similar / 100.0);
+    double tolH = 180 * diff;
+    double tolSV = 255 * diff;
+    double lowH = hsvColor[0] - tolH;
+    double highH = hsvColor[0] + tolH;
+    double lowS = max(0.0, hsvColor[1] - tolSV);
+    double highS = min(255.0, hsvColor[1] + tolSV);
+    double lowV = max(0.0, hsvColor[2] - tolSV);
+    double highV = min(255.0, hsvColor[2] + tolSV);
+
+    Mat mask;
+    if (lowH >= 0 && highH <= 180) {
+        inRange(src, Scalar(lowH, lowS, lowV), Scalar(highH, highS, highV), mask);
+    } else {
+        mask = Mat::zeros(src.size(), CV_8UC1);
+        double nLowH = max(0.0, lowH);
+        double nHighH = min(180.0, highH);
+        if (nLowH < nHighH) {
+            Mat temp;
+            inRange(src, Scalar(nLowH, lowS, lowV), Scalar(nHighH, highS, highV), temp);
+            mask |= temp;
+        }
+        if (lowH < 0) {
+            Mat temp;
+            inRange(src, Scalar(180 + lowH, lowS, lowV), Scalar(180, highS, highV), temp);
+            mask |= temp;
+        }
+        if (highH > 180) {
+            Mat temp;
+            inRange(src, Scalar(0, lowS, lowV), Scalar(highH - 180, highS, highV), temp);
+            mask |= temp;
+        }
+    }
+
+    Mat kernel = getStructuringElement(MORPH_RECT, Size(3, 3));
+    morphologyEx(mask, mask, MORPH_OPEN, kernel);
+    vector<vector<Point> > contours;
+    findContours(mask, contours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
+    jmethodID listAdd = env->GetMethodID(listCls, "add", "(Ljava/lang/Object;)Z");
+    for (auto &contour: contours) {
+        double area = contourArea(contour);
+        if (area > 100) {
+            Rect r = boundingRect(contour);
+            jobject item = createMatchResult(env, area, r.x, r.y, r.width, r.height);
+            env->CallBooleanMethod(listObj, listAdd, item);
+            env->DeleteLocalRef(item);
+        }
+    }
+    src.release();
+    env->ReleaseIntArrayElements(rgb, rgbColor, 0);
+    return listObj;
+}
+
 extern "C"
 JNIEXPORT jobjectArray JNICALL
 Java_top_bogey_touch_1tool_bean_save_model_OcrModel_detPostProcess(JNIEnv *env, jclass clazz, jobject bitmap, jfloatArray prob_map, jint width, jint height, jintArray widths, jfloatArray letter_box_info) {

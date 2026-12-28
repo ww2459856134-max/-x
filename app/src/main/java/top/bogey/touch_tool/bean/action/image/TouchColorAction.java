@@ -61,13 +61,13 @@ public class TouchColorAction extends ExecuteAction {
     @Override
     public void execute(TaskRunnable runnable, Pin pin) {
         MainAccessibilityService service = MainApplication.getInstance().getService();
-        Bitmap bitmap = service.tryGetScreenShot();
 
         PinColor template = getPinValue(runnable, templatePin);
         PinNumber<?> similarity = getPinValue(runnable, similarityPin);
         PinArea area = getPinValue(runnable, areaPin);
 
-        List<Rect> rectList = DisplayUtil.matchColor(bitmap, template.getValue().getColor(), area.getValue(), similarity.intValue());
+        List<Rect> rectList = service == null ? null : service.matchColorFromScreenRaw(
+                template.getValue().getColor(), area.getValue(), similarity.intValue());
         // 图片目标标记（_65r）
         if (rectList != null) rectList.forEach(rect -> { if (!rect.isEmpty()) MarkTargetFloatView.showTargetArea(rect); });
         if (rectList != null && !rectList.isEmpty()) {

@@ -45,18 +45,20 @@ public class IsColorExistAction extends CalculateAction {
 
     @Override
     public void calculate(TaskRunnable runnable, Pin pin) {
-        Bitmap bitmap;
-        if (sourcePin.isLinked()) {
-            PinImage source = getPinValue(runnable, sourcePin);
-            bitmap = source.getImage();
-        } else {
-            MainAccessibilityService service = MainApplication.getInstance().getService();
-            bitmap = service.tryGetScreenShot();
-        }
         PinColor template = getPinValue(runnable, templatePin);
         PinNumber<?> similarity = getPinValue(runnable, similarityPin);
 
-        List<Rect> rectList = DisplayUtil.matchColor(bitmap, template.getValue().getColor(), null, similarity.intValue());
+        List<Rect> rectList;
+        if (sourcePin.isLinked()) {
+            PinImage source = getPinValue(runnable, sourcePin);
+            Bitmap bitmap = source == null ? null : source.getImage();
+            if (bitmap == null || bitmap.isRecycled()) return;
+            rectList = DisplayUtil.matchColor(bitmap, template.getValue().getColor(), null, similarity.intValue());
+        } else {
+            MainAccessibilityService service = MainApplication.getInstance().getService();
+            rectList = service == null ? null : service.matchColorFromScreenRaw(
+                    template.getValue().getColor(), null, similarity.intValue());
+        }
         // 图片目标标记（_65r）
         if (rectList != null) rectList.forEach(rect -> { if (!rect.isEmpty()) MarkTargetFloatView.showTargetArea(rect); });
         if (rectList != null && !rectList.isEmpty()) {
