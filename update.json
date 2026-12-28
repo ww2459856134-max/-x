@@ -1,21 +1,21 @@
 {
   "manifestVersion": 2,
-  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
   "apkUrls": [
-    "https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk",
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261228_2333/touchtool-b.apk"
+    "https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk"
   ],
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "识图直读原始帧第一阶段（2265）：主屏镜像保活原始 Image，找色类动作（找颜色/颜色存在/点击颜色）经 native 直接读 RGBA 找色，不再先转 Bitmap；原生通道不可用时自动回退原 Bitmap 路径。",
-  "sha256": "689d3abee476e3a351b7e2f9eecd5b55678a9829b2c1bdba4758535fd4fc2d84",
-  "size": 67025018,
-  "versionCode": 202612510,
-  "versionName": "261228_2333",
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjMzMy90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzMzL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzMzL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzMzL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjMzMy90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzMzL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzMzL3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiLor4blm77nm7Tor7vljp/lp4vluKfnrKzkuIDpmLbmrrXvvIgyMjY177yJ77ya5Li75bGP6ZWc5YOP5L+d5rS75Y6f5aeLIEltYWdl77yM5om+6Imy57G75Yqo5L2c77yI5om+6aKc6ImyL+minOiJsuWtmOWcqC/ngrnlh7vpopzoibLvvInnu48gbmF0aXZlIOebtOaOpeivuyBSR0JBIOaJvuiJsu+8jOS4jeWGjeWFiOi9rCBCaXRtYXDvvJvljp/nlJ/pgJrpgZPkuI3lj6/nlKjml7boh6rliqjlm57pgIDljp8gQml0bWFwIOi3r+W+hOOAgiIsInNoYTI1NiI6IjY4OWQzYWJlZTQ3NmUzYTM1MWI3ZTJmOWVlY2Q1YjU1Njc4YTk4MjliMmMxYmRiYTQ3NTg1MzVmZDRmYzJkODQiLCJzaXplIjo2NzAyNTAxOCwidmVyc2lvbkNvZGUiOjIwMjYxMjUxMCwidmVyc2lvbk5hbWUiOiIyNjEyMjhfMjMzMyJ9",
-  "signature": "MEUCIQC3oMZH5AQFcCj3C014nP+kUmnRrIEIwTjv8VKS7TYsGQIgcmytU4USqIaaPyI3bdEekH4jZ7xCsq3KtVUfjI+ZayU="
+  "notes": "Phase0+Phase1 第一阶段（2266）：主屏镜像 raw-first，发布快照不再预拷贝 Bitmap，仅旧 Bitmap API 需要时懒材料化；原始帧找色直读不材料化；原生模板/特征/找色接入 raw override 桥；ShotPerf 增加原始帧直读命中、回退与省拷贝统计并在截图诊断输出。",
+  "sha256": "c8f261ba4337a0d3f9d59e0473eac2d3f280c1819f5e0025e160bbaea0c680c7",
+  "size": 67026878,
+  "versionCode": 202612511,
+  "versionName": "261228_2356",
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjM1Ni90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjM1Ni90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiJQaGFzZTArUGhhc2UxIOesrOS4gOmYtuaute+8iDIyNjbvvInvvJrkuLvlsY/plZzlg48gcmF3LWZpcnN077yM5Y+R5biD5b+r54Wn5LiN5YaN6aKE5ou36LSdIEJpdG1hcO+8jOS7heaXpyBCaXRtYXAgQVBJIOmcgOimgeaXtuaHkuadkOaWmeWMlu+8m+WOn+Wni+W4p+aJvuiJsuebtOivu+S4jeadkOaWmeWMlu+8m+WOn+eUn+aooeadvy/nibnlvoEv5om+6Imy5o6l5YWlIHJhdyBvdmVycmlkZSDmoaXvvJtTaG90UGVyZiDlop7liqDljp/lp4vluKfnm7Tor7vlkb3kuK3jgIHlm57pgIDkuI7nnIHmi7fotJ3nu5/orqHlubblnKjmiKrlm77or4rmlq3ovpPlh7rjgIIiLCJzaGEyNTYiOiJjOGYyNjFiYTQzMzdhMGQzZjlkNTllMDQ3M2VhYzJkM2YyODBjMTgxOWY1ZTAwMjVlMTYwYmJhZWEwYzY4MGM3Iiwic2l6ZSI6NjcwMjY4NzgsInZlcnNpb25Db2RlIjoyMDI2MTI1MTEsInZlcnNpb25OYW1lIjoiMjYxMjI4XzIzNTYifQ==",
+  "signature": "MEYCIQDBxj7ZbDWJLiSokQhY0hNBb9YoR3YRoo1PrG/BFl8haQIhAMwCROV1eTmmVQn8gaGp71o/LAM/S9sOdiEk5MOjIxDv"
 }
