@@ -143,12 +143,13 @@ public class YoloModel extends LiteRTModel {
 
         Log.d("TAG", "execute yolo: " + resultList + " pixelCoords=" + pixelCoords);
 
+        final boolean coordsInPixels = pixelCoords;
         resultList.forEach(result -> {
             RectF area = result.getArea();
-            float left = ((pixelCoords ? area.left : area.left * inputWidth) - letterBox.getOffsetX()) / letterBox.getScale();
-            float top = ((pixelCoords ? area.top : area.top * inputHeight) - letterBox.getOffsetY()) / letterBox.getScale();
-            float right = ((pixelCoords ? area.right : area.right * inputWidth) - letterBox.getOffsetX()) / letterBox.getScale();
-            float bottom = ((pixelCoords ? area.bottom : area.bottom * inputHeight) - letterBox.getOffsetY()) / letterBox.getScale();
+            float left = ((coordsInPixels ? area.left : area.left * inputWidth) - letterBox.getOffsetX()) / letterBox.getScale();
+            float top = ((coordsInPixels ? area.top : area.top * inputHeight) - letterBox.getOffsetY()) / letterBox.getScale();
+            float right = ((coordsInPixels ? area.right : area.right * inputWidth) - letterBox.getOffsetX()) / letterBox.getScale();
+            float bottom = ((coordsInPixels ? area.bottom : area.bottom * inputHeight) - letterBox.getOffsetY()) / letterBox.getScale();
             area.set(left, top, right, bottom);
         });
         return resultList;
