@@ -58,6 +58,16 @@ public class MainScreenMirror {
     private static volatile long generation = 0;
     /** 尚未被取走的最新一帧 Image（frameLock 保护）：空闲时不拷贝也不丢，下一次取图零等待现拷。 */
     private static Image pendingImage;
+    // ===== 2264：镜像也接上原生 RGBA 直拷 + Bitmap 复用池 + 耗时诊断 =====
+    private static final Object bitmapPoolLock = new Object();
+    private static final java.util.ArrayList<Bitmap> bitmapPool = new java.util.ArrayList<>();
+    private static final java.util.WeakHashMap<Bitmap, Boolean> ownedBitmaps = new java.util.WeakHashMap<>();
+    private static final int BITMAP_POOL_MAX = 2;
+    private static int poolHits = 0, poolMisses = 0;
+    public static volatile long lastCopyCostMs = -1;
+    public static volatile boolean lastCopyFromPool = false;
+    public static volatile int lastPoolSize = 0, lastPoolHits = 0, lastPoolMisses = 0;
+    private static volatile int lastPixelStrideDiag = 0, lastRowStrideDiag = 0;
     /** 输入栅栏等待上限；超过后由智能取图链改走隐藏直采/其它通道。 */
     public static final long INPUT_BARRIER_TIMEOUT_MS = 180L;
     private static final long INPUT_BARRIER_STALE_MS = 1500L;
@@ -323,6 +333,14 @@ public class MainScreenMirror {
             inputBarrierAtMs = 0;
             frameLock.notifyAll();
         }
+        synchronized (bitmapPoolLock) {
+            for (Bitmap b : bitmapPool) {
+                try { if (!b.isRecycled()) b.recycle(); } catch (Throwable ignored) { }
+            }
+            bitmapPool.clear();
+            ownedBitmaps.clear();
+            lastPoolSize = 0;
+        }
     }
 
     /**
@@ -353,7 +371,9 @@ public class MainScreenMirror {
                 lastCopyTs = now;
                 closePendingLocked();
                 long tsNs = image.getTimestamp();
+                long copyStart = SystemClock.elapsedRealtime();
                 Bitmap bmp = toSoftwareBitmap(image);
+                lastCopyCostMs = SystemClock.elapsedRealtime() - copyStart;
                 image.close();
                 if (bmp == null) return;
                 publishBitmapLocked(bmp, tsNs, now);
@@ -378,6 +398,57 @@ public class MainScreenMirror {
         if (pendingImage != null) {
             try { pendingImage.close(); } catch (Throwable ignored) { }
             pendingImage = null;
+        }
+    }
+
+    private static Bitmap acquireOwnedBitmap(int w, int h) {
+        synchronized (bitmapPoolLock) {
+            Bitmap chosen = null;
+            for (int i = bitmapPool.size() - 1; i >= 0; i--) {
+                Bitmap b = bitmapPool.remove(i);
+                if (b == null || b.isRecycled()) continue;
+                if (b.getConfig() == Bitmap.Config.ARGB_8888 && b.getWidth() == w && b.getHeight() == h) {
+                    chosen = b;
+                    break;
+                }
+                try { b.recycle(); } catch (Throwable ignored) { }
+            }
+            if (chosen == null) {
+                chosen = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                poolMisses++;
+                lastCopyFromPool = false;
+            } else {
+                poolHits++;
+                lastCopyFromPool = true;
+            }
+            ownedBitmaps.put(chosen, Boolean.TRUE);
+            lastPoolHits = poolHits;
+            lastPoolMisses = poolMisses;
+            lastPoolSize = bitmapPool.size();
+            return chosen;
+        }
+    }
+
+    /** 截图两代缓存淘汰时调用：归还镜像创建的位图到镜像复用池；其它来源返回 false 由调用方 recycle。 */
+    public static boolean recycleOrReuse(Bitmap bitmap) {
+        if (bitmap == null) return true;
+        synchronized (bitmapPoolLock) {
+            if (!running || ownedBitmaps.remove(bitmap) == null) return false;
+            if (bitmap.isRecycled()) return true;
+            if (bitmap.getConfig() == Bitmap.Config.ARGB_8888 && bitmapPool.size() < BITMAP_POOL_MAX) {
+                bitmapPool.add(bitmap);
+            } else {
+                try { bitmap.recycle(); } catch (Throwable ignored) { }
+            }
+            lastPoolSize = bitmapPool.size();
+            return true;
+        }
+    }
+
+    private static void releaseOwnedUnused(Bitmap bitmap) {
+        if (bitmap == null) return;
+        if (!recycleOrReuse(bitmap)) {
+            try { bitmap.recycle(); } catch (Throwable ignored) { }
         }
     }
 
@@ -425,24 +496,40 @@ public class MainScreenMirror {
         return 0;
     }
 
-    /** Image(RGBA_8888) → 软件 ARGB 位图（处理行对齐 padding）。每帧新建独立实例，只读共享。 */
+    /** Image(RGBA_8888) → 软件 ARGB 位图：2264 原生整块拷贝 + 复用池，只读共享。 */
     private static Bitmap toSoftwareBitmap(Image image) {
+        Bitmap bitmap = null;
         try {
             Image.Plane plane = image.getPlanes()[0];
             ByteBuffer buffer = plane.getBuffer().order(ByteOrder.nativeOrder());
             int pixelStride = plane.getPixelStride();
             int rowStride = plane.getRowStride();
-            int rowPadding = rowStride - pixelStride * width;
-            Bitmap bitmap = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888);
-            buffer.rewind();
-            bitmap.copyPixelsFromBuffer(buffer);
-            if (rowPadding > 0) {
-                Bitmap trimmed = Bitmap.createBitmap(bitmap, 0, 0, width, height);
-                bitmap.recycle();
-                return trimmed;
+            int w = image.getWidth(), h = image.getHeight();
+            lastPixelStrideDiag = pixelStride;
+            lastRowStrideDiag = rowStride;
+            int rowPadding = rowStride - pixelStride * w;
+            bitmap = acquireOwnedBitmap(w, h);
+            try {
+                int rc = top.bogey.touch_tool.utils.DisplayUtil.nativeCopyRgbaToBitmap(
+                        bitmap, buffer, w, h, pixelStride, rowStride);
+                if (rc == 0) return bitmap;
+            } catch (Throwable ignored) {
             }
-            return bitmap;
+            // native 兜底（极少走）：保持原 Java 路径
+            buffer.rewind();
+            if (rowPadding == 0) {
+                bitmap.copyPixelsFromBuffer(buffer);
+                return bitmap;
+            }
+            Bitmap wide = Bitmap.createBitmap(w + rowPadding / pixelStride, h, Bitmap.Config.ARGB_8888);
+            wide.copyPixelsFromBuffer(buffer);
+            Bitmap trimmed = Bitmap.createBitmap(wide, 0, 0, w, h);
+            wide.recycle();
+            releaseOwnedUnused(bitmap);
+            bitmap = null;
+            return trimmed;
         } catch (Throwable throwable) {
+            if (bitmap != null) releaseOwnedUnused(bitmap);
             return null;
         }
     }
@@ -554,7 +641,9 @@ public class MainScreenMirror {
                 pendingImage = null;
                 long tsNs = 0;
                 try { tsNs = p.getTimestamp(); } catch (Throwable ignored) { }
+                long copyStart = SystemClock.elapsedRealtime();
                 Bitmap bmp = toSoftwareBitmap(p);
+                lastCopyCostMs = SystemClock.elapsedRealtime() - copyStart;
                 try { p.close(); } catch (Throwable ignored) { }
                 if (bmp != null) {
                     long now = SystemClock.elapsedRealtime();
@@ -589,6 +678,8 @@ public class MainScreenMirror {
         if (s == null) return "主屏镜像：运行中 " + width + "x" + height + "，从未收到帧";
         long age = SystemClock.elapsedRealtime() - s.publishedAtMs;
         return "主屏镜像：运行中 " + width + "x" + height + "，快照龄 " + age + "ms（generation "
-                + s.generation + "），镜像帧龄 " + lastFrameLatencyMs + "ms";
+                + s.generation + "），镜像帧龄 " + lastFrameLatencyMs + "ms｜拷贝 " + lastCopyCostMs
+                + "ms｜stride=" + lastRowStrideDiag + "/" + lastPixelStrideDiag
+                + "｜池 " + lastPoolSize + " 张，命中 " + lastPoolHits + "，新建 " + lastPoolMisses;
     }
 }

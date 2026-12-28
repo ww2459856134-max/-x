@@ -1408,7 +1408,10 @@ public class MainAccessibilityService extends AccessibilityService {
         // 回收两代前的位图，且在锁外执行。录屏通道的 Bitmap 交给 CaptureService 复用池；
         // 其它通道（无障碍/镜像/直采）仍按原逻辑 recycle。
         if (recycle != null && !recycle.isRecycled()) {
-            if (!CaptureService.recycleOrReuse(recycle)) recycle.recycle();
+            if (!CaptureService.recycleOrReuse(recycle)
+                    && !top.bogey.touch_tool.service.display.MainScreenMirror.recycleOrReuse(recycle)) {
+                recycle.recycle();
+            }
         }
     }
 

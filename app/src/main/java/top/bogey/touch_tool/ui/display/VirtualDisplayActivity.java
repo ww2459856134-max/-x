@@ -743,7 +743,9 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 }
                 if (mB != null && !mB.isRecycled()) {
                     sb.append("⓪ 主屏镜像（DisplayManager）：✅ 正常，已出帧 ")
-                            .append(mB.getWidth()).append("x").append(mB.getHeight()).append("\n");
+                            .append(mB.getWidth()).append("x").append(mB.getHeight())
+                            .append("｜").append(top.bogey.touch_tool.service.display.MainScreenMirror.diagSnapshot())
+                            .append("\n");
                 } else {
                     sb.append("⓪ 主屏镜像（DisplayManager）：⚠️ 建屏成功但暂无帧，")
                             .append(top.bogey.touch_tool.service.display.MainScreenMirror.diagSnapshot())
