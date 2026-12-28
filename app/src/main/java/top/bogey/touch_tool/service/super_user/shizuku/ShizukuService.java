@@ -699,8 +699,10 @@ public class ShizukuService extends IShizukuService.Stub {
     private IBinder tokenOfDisplay(android.hardware.display.VirtualDisplay vd) {
         try {
             if (vd == null || vd.getDisplay() == null) return null;
-            for (java.lang.reflect.Method m : org.lsposed.hiddenapibypass.HiddenApiBypass
+            for (java.lang.reflect.Executable e : org.lsposed.hiddenapibypass.HiddenApiBypass
                     .getDeclaredMethods(android.view.Display.class)) {
+                if (!(e instanceof java.lang.reflect.Method)) continue;
+                java.lang.reflect.Method m = (java.lang.reflect.Method) e;
                 if (m.getName().equals("getDisplayToken") && m.getParameterTypes().length == 0) {
                     m.setAccessible(true);
                     return (IBinder) m.invoke(vd.getDisplay());
