@@ -700,7 +700,7 @@ public class ShizukuService extends IShizukuService.Stub {
         try {
             if (vd == null || vd.getDisplay() == null) return null;
             for (java.lang.reflect.Method m : org.lsposed.hiddenapibypass.HiddenApiBypass
-                    .getDeclaredMethods(android.hardware.display.Display.class)) {
+                    .getDeclaredMethods(android.view.Display.class)) {
                 if (m.getName().equals("getDisplayToken") && m.getParameterTypes().length == 0) {
                     m.setAccessible(true);
                     return (IBinder) m.invoke(vd.getDisplay());
