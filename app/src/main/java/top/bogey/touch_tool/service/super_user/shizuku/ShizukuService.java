@@ -533,7 +533,14 @@ public class ShizukuService extends IShizukuService.Stub {
         Bitmap bitmap = null;
         try {
             ensureHiddenApiExemptions();
-            HiddenDisplayCaptureEngine.Result result = HiddenDisplayCaptureEngine.capture(width, height);
+            // DisplayControl 必须复用主屏镜像链路已经加载好的那个 Class；进程内 android_servers.so
+            // 只能被一个 ClassLoader open，重复新建 ClassLoader 会 UnsatisfiedLinkError。
+            Class<?> existingDisplayControl = null;
+            try {
+                existingDisplayControl = loadDisplayControl();
+            } catch (Throwable ignored) {
+            }
+            HiddenDisplayCaptureEngine.Result result = HiddenDisplayCaptureEngine.capture(width, height, existingDisplayControl);
             if (result == null || result.bitmap == null) {
                 directCaptureDiag = "直采失败（未取得可用路径）｜"
                         + "w=" + width + " h=" + height

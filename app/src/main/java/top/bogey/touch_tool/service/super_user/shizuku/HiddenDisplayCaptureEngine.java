@@ -43,8 +43,17 @@ final class HiddenDisplayCaptureEngine {
     private static volatile Class<?> displayControlClass;
     private static volatile String displayControlError = "";
 
-    /** 串行化：直采一次只允许一个在飞，避免并发分配多个全帧位图把 shell 服务打爆。 */
-    static synchronized Result capture(int width, int height) {
+    /**
+     * 串行化：直采一次只允许一个在飞，避免并发分配多个全帧位图把 shell 服务打爆。
+     *
+     * @param existingDisplayControl 已由 ShizukuService 的 ClassLoader 加载的 DisplayControl 类。
+     *        必须复用：android_servers.so 在进程内只能被一个 ClassLoader open，另一个 ClassLoader 会
+     *        UnsatisfiedLinkError("already opened by ClassLoader ...")（Android 16 / HyperOS 实测）。
+     */
+    static synchronized Result capture(int width, int height, Class<?> existingDisplayControl) {
+        if (existingDisplayControl != null && displayControlClass == null) {
+            displayControlClass = existingDisplayControl;
+        }
         int sdk = Build.VERSION.SDK_INT;
         StringBuilder diag = new StringBuilder("SDK=").append(sdk);
         try {
@@ -383,7 +392,7 @@ final class HiddenDisplayCaptureEngine {
                             if (errors.length() > 0) errors.append(", ");
                             errors.append(name).append(ci == 0 && classpaths.length > 1 ? "@env" : "@jar")
                                     .append(":").append(root.getClass().getSimpleName());
-                            String m = root.getMessage();
+                            String m = shortMessage(root);
                             if (m != null && !m.isEmpty()) errors.append("(").append(m).append(")");
                         }
                     }
@@ -404,17 +413,27 @@ final class HiddenDisplayCaptureEngine {
     }
 
     private static void append(StringBuilder diag, String label, Throwable t) {
-        if (diag.length() >= 1500) return;
+        if (diag.length() >= 2000) return;
         if (diag.length() > 0) diag.append("｜");
         diag.append(label);
         if (t != null) {
             diag.append(": ").append(t.getClass().getSimpleName());
             Throwable root = rootCause(t);
             if (root != t) diag.append("<-").append(root.getClass().getSimpleName());
-            String msg = root.getMessage();
+            String msg = shortMessage(root);
             if (msg != null && !msg.isEmpty()) diag.append("(").append(msg).append(")");
         }
-        if (diag.length() > 1500) diag.setLength(1500);
+        if (diag.length() > 2000) diag.setLength(2000);
+    }
+
+    /** 异常信息截断：有些 ClassLoader 的 UnsatisfiedLinkError 会把整条 classpath 全打出来，必须压缩。 */
+    private static String shortMessage(Throwable t) {
+        String msg = t.getMessage();
+        if (msg == null) return null;
+        int nl = msg.indexOf('\n');
+        if (nl >= 0) msg = msg.substring(0, nl);
+        if (msg.length() > 120) msg = msg.substring(0, 120);
+        return msg;
     }
 
     private static Throwable rootCause(Throwable t) {
