@@ -675,23 +675,35 @@ public class ShizukuService extends IShizukuService.Stub {
         return r;
     }
 
-    /** HyperOS 可见性保活（2251）：MIUI/HyperOS 对虚拟屏做可见性门控，未标记 visible 的
-     *  镜像屏只合成一帧就停（用户设备实锤）。反射调 nativeSetMiVisibleStateForDisplay。 */
+    /** HyperOS 可见性保活（2252）：MIUI/HyperOS 对虚拟屏做可见性门控，未标记 visible 的
+     *  镜像屏只合成一帧就停（用户设备实锤）。
+     *  走 Transaction.setMiVisibleStateForDisplay 封装（Java 层，签名不匹配只会抛可捕获异常），
+     *  不直接调 native——native 直调签名错会 SIGSEGV 崩掉 shell 服务进程（用户日志 18:01:43 断连的候选机制）。 */
     private String tryMiVisibleState(IBinder token, boolean on) {
         if (token == null) return "无token";
         try {
             Class<?> sc = Class.forName("android.view.SurfaceControl");
-            try {
-                invokeHidden(sc, null, "nativeSetMiVisibleStateForDisplay",
-                        new Class<?>[]{IBinder.class, int.class}, token, on ? 1 : 0);
-                return "OK(int=" + (on ? 1 : 0) + ")";
-            } catch (Throwable t1) {
-                invokeHidden(sc, null, "nativeSetMiVisibleStateForDisplay",
-                        new Class<?>[]{IBinder.class, boolean.class}, token, on);
-                return "OK(boolean=" + on + ")";
+            Class<?> txnClass = null;
+            for (Class<?> c : sc.getDeclaredClasses()) {
+                if (c.getSimpleName().equals("Transaction")) txnClass = c;
             }
+            if (txnClass == null) return "失败: 无Transaction类";
+            Object txn = org.lsposed.hiddenapibypass.HiddenApiBypass.newInstance(txnClass);
+            String used = null;
+            try {
+                invokeHidden(txnClass, txn, "setMiVisibleStateForDisplay",
+                        new Class<?>[]{IBinder.class, int.class}, token, on ? 1 : 0);
+                used = "int=" + (on ? 1 : 0);
+            } catch (Throwable t1) {
+                invokeHidden(txnClass, txn, "setMiVisibleStateForDisplay",
+                        new Class<?>[]{IBinder.class, boolean.class}, token, on);
+                used = "boolean=" + on;
+            }
+            invokeHidden(txnClass, txn, "apply", new Class<?>[]{});
+            return "OK(" + used + ")";
         } catch (Throwable t) {
-            return "失败: " + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            String msg = t.getMessage();
+            return "失败: " + t.getClass().getSimpleName() + (msg == null ? "" : ":" + msg);
         }
     }
 
