@@ -61,6 +61,7 @@ public class EditTextInputAction extends ExecuteAction {
         String contentValue = content.toString();
         boolean result = false;
         if (nodeInfo != null && nodeInfo.usable && nodeInfo.node != null && nodeInfo.node.isFocusable()) {
+            top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
             nodeInfo.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
 
             if (append.getValue() && nodeInfo.text != null) {

@@ -46,4 +46,8 @@ interface IShizukuService {
 
     /** HyperOS 可见性保活（2251）：重新把镜像屏标记为可见（MIUI 门控解锁）。返回结果诊断。 */
     String assertMainMirrorVisible() = 31;
+    // 隐藏 captureDisplay 直采（shell uid，on-demand）：返回一帧 raw RGBA 管道；失败回 null
+    android.os.ParcelFileDescriptor captureDisplayRaw(int width, int height) = 32;
+    // 最近一次直采走过哪些路径/为什么失败的诊断串
+    String getDirectCaptureDiag() = 33;
 }

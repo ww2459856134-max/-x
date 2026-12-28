@@ -2,7 +2,9 @@ package top.bogey.touch_tool.service.super_user.shizuku;
 
 import android.content.Context;
 import android.content.ClipboardManager;
+import android.graphics.Bitmap;
 import android.os.Binder;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.InputEvent;
 import android.view.KeyEvent;
@@ -15,6 +17,8 @@ import android.view.Surface;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -506,6 +510,107 @@ public class ShizukuService extends IShizukuService.Stub {
     @Override
     public String getMainMirrorDiag() {
         return mirrorDiag;
+    }
+
+    // ===== 隐藏 captureDisplay 直采（261228）：shell uid on-demand 当前合成帧，不维护镜像 =====
+    private volatile String directCaptureDiag = "";
+    private final java.util.concurrent.atomic.AtomicInteger directCapSeq = new java.util.concurrent.atomic.AtomicInteger();
+
+    @Override
+    public String getDirectCaptureDiag() {
+        return directCaptureDiag == null ? "" : directCaptureDiag;
+    }
+
+    /**
+     * 直接调用系统隐藏 display capture（按 Android 版本多路径反射），拿到当前帧后写进管道返回给 App。
+     * 协议（小端）：magic=0x54544350, version=1, width, height, rowBytes, format(1=ARGB_8888 像素字节)，随后 raw 像素。
+     * 返回的是管道读端；写端由后台线程泵出，避免大帧在 AIDL binder 线程里阻塞。
+     */
+    @Override
+    public ParcelFileDescriptor captureDisplayRaw(int width, int height) {
+        directCaptureDiag = "";
+        long t0 = SystemClock.elapsedRealtime();
+        Bitmap bitmap = null;
+        try {
+            ensureHiddenApiExemptions();
+            HiddenDisplayCaptureEngine.Result result = HiddenDisplayCaptureEngine.capture(width, height);
+            if (result == null || result.bitmap == null) {
+                directCaptureDiag = "直采失败（未取得可用路径）｜"
+                        + "w=" + width + " h=" + height
+                        + (result == null ? "" : "｜" + result.diag)
+                        + "｜" + (SystemClock.elapsedRealtime() - t0) + "ms";
+                return null;
+            }
+            bitmap = result.bitmap;
+            if (bitmap.isRecycled()) {
+                directCaptureDiag = "直采失败：Bitmap 已回收";
+                return null;
+            }
+            int w = bitmap.getWidth(), h = bitmap.getHeight();
+            int rowBytes = bitmap.getRowBytes();
+            if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || rowBytes != w * 4) {
+                directCaptureDiag = "直采失败：尺寸/行跨度不支持 " + w + "x" + h + " rowBytes=" + rowBytes;
+                return null;
+            }
+            long sizeL = (long) rowBytes * h;
+            if (sizeL <= 0 || sizeL > 96L * 1024 * 1024) {
+                directCaptureDiag = "直采失败：帧字节数越界 " + sizeL;
+                return null;
+            }
+            int size = (int) sizeL;
+            byte[] pixels = new byte[size];
+            bitmap.copyPixelsToBuffer(ByteBuffer.wrap(pixels));
+
+            ByteBuffer header = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
+            header.putInt(0x54544350); // "PTCT" 直采 raw 协议标识
+            header.putInt(1);          // version
+            header.putInt(w);
+            header.putInt(h);
+            header.putInt(rowBytes);
+            header.putInt(1);          // 1 = ARGB_8888 像素字节
+
+            final byte[] headerBytes = header.array();
+            final ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+            final int seq = directCapSeq.incrementAndGet();
+            Thread writer;
+            try {
+                writer = new Thread(() -> {
+                    try (ParcelFileDescriptor.AutoCloseOutputStream out =
+                                 new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                        out.write(headerBytes);
+                        int off = 0;
+                        while (off < pixels.length) {
+                            int n = Math.min(64 * 1024, pixels.length - off);
+                            out.write(pixels, off, n);
+                            off += n;
+                        }
+                        out.flush();
+                    } catch (Throwable ignored) {
+                        try { pipe[1].close(); } catch (Throwable ignored2) { }
+                    }
+                }, "direct-cap-pipe-" + seq);
+                writer.setDaemon(true);
+                writer.start();
+            } catch (Throwable t) {
+                try { pipe[0].close(); } catch (Throwable ignored) { }
+                try { pipe[1].close(); } catch (Throwable ignored) { }
+                directCaptureDiag = "直采失败：泵线程启动异常 " + t;
+                return null;
+            }
+            directCaptureDiag = result.path + "✅ " + w + "x" + h + " raw=" + size
+                    + "｜capture=" + (SystemClock.elapsedRealtime() - t0) + "ms"
+                    + (result.diag == null || result.diag.isEmpty() ? "" : "｜" + result.diag);
+            return pipe[0];
+        } catch (Throwable t) {
+            directCaptureDiag = "直采异常: " + t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : " " + t.getMessage());
+            Log.w(TAG, "captureDisplayRaw 失败", t);
+            return null;
+        } finally {
+            if (bitmap != null) {
+                try { bitmap.recycle(); } catch (Throwable ignored) { }
+            }
+        }
     }
 
     public int createMainMirror(int width, int height, Surface surface) {

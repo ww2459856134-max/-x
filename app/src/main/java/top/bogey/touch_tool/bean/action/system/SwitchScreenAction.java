@@ -35,6 +35,7 @@ public class SwitchScreenAction extends ExecuteAction {
         } else {
             MainAccessibilityService service = MainApplication.getInstance().getService();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
                 service.performGlobalAction(MainAccessibilityService.GLOBAL_ACTION_LOCK_SCREEN);
             }
         }

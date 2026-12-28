@@ -269,6 +269,15 @@ public class HidClient {
         data[0] = cmd;
         System.arraycopy(body, 0, data, 1, body.length);
 
+        // HID 输入同样属于“输入动作”：在报文发出前给主屏镜像信箱设新帧栅栏。
+        // RESET 是任务启动时的残留按下清理，不代表用户操作，不设栅栏。
+        if (cmd != CMD_RESET) {
+            try {
+                top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
+            } catch (Throwable ignored) {
+            }
+        }
+
         // 优先走蓝牙直连（不依赖 WiFi）。未连接时尝试触发连接，失败再降级 UDP。
         if (bleUsable()) {
             if (BleHidClient.sendFrame(data)) {

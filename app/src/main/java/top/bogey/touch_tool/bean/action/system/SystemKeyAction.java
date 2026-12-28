@@ -37,6 +37,7 @@ public class SystemKeyAction extends ExecuteAction {
             executeNext(runnable, outPin);
             return;
         }
+        top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
         switch (key.getIndex()) {
             case 0 -> service.performGlobalAction(MainAccessibilityService.GLOBAL_ACTION_BACK);
             case 1 -> service.performGlobalAction(MainAccessibilityService.GLOBAL_ACTION_HOME);

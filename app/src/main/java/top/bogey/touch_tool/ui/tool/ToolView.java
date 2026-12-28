@@ -163,8 +163,6 @@ public class ToolView extends Fragment {
                 SettingSaver.IMAGE_TPL_CACHE));
         root.addView(switchRow(context, "特征点兜底", "智能链最后一级，对旋转/缩放/形变鲁棒但最贵",
                 SettingSaver.IMAGE_ORB_FALLBACK));
-        root.addView(switchRow(context, "共享批次帧", "并行识图时领队截屏只读共享给同批分支（零拷贝），各分支截图约1毫秒",
-                SettingSaver.IMAGE_MIRROR_SHARED_FRAME));
         root.addView(switchRow(context, "多尺度扫描", "模板按多个缩放档逐档扫描，仅模板与屏幕 DPI 不一致排查时临时打开",
                 SettingSaver.IMAGE_MULTI_SCALE));
 
@@ -206,7 +204,7 @@ public class ToolView extends Fragment {
         tip.setAlpha(0.65f);
         tip.setText((top.bogey.touch_tool.bean.save.setting.SettingSaver.DIAG_ENABLED.get() ? ""
                 : "⚠️ 诊断采集已关闭：以下为打开瞬间的快照（不自动刷新，数值静止）；打开底部开关后恢复每秒刷新。\n\n")
-                + "\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。CPU% 为两次刷新差分（含全部线程，可超 100%）；取图/识图耗时为各通道最近 50 个样本的 P50/P95/最大值。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽、副本池 8。");
+                + "\n判读：任务跑着时线程多、CPU 高属正常满载；任务停了驻留还持续上涨（对比 1 分钟前），才是缓存/泄漏问题。CPU% 为两次刷新差分（含全部线程，可超 100%）；取图/识图耗时为各通道最近 50 个样本的 P50/P95/最大值。帧内存与 Native 明细为字节级估算（宽×高×像素字节数），不含系统侧 GraphicBuffer。条目数上限：模板 64、帧缩图 8 槽。");
         tip.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(tip);
@@ -247,7 +245,6 @@ public class ToolView extends Fragment {
                 long[] fsmall = top.bogey.touch_tool.utils.DisplayUtil.frameSmallStats();
                 long mirrorBytes = top.bogey.touch_tool.service.display.MainScreenMirror.frameBytes();
                 long streamBytes = top.bogey.touch_tool.service.display.ShellFrameStream.frameBytes();
-                int mirrorSpares = top.bogey.touch_tool.service.display.MainScreenMirror.sparesCount();
                 top.bogey.touch_tool.service.MainAccessibilityService svc = top.bogey.touch_tool.MainApplication.getInstance().getService();
                 long[] shotCache = svc != null ? svc.screenshotCacheStats() : new long[]{0, 0, 0};
                 int vdSessions = top.bogey.touch_tool.service.display.ShizukuVirtualDisplayManager.sessionCount();
@@ -283,7 +280,7 @@ public class ToolView extends Fragment {
                 }
                 sb.append("线程数：").append(Thread.getAllStackTraces().size()).append("\n");
                 sb.append("\n── 帧内存（估算） ──\n");
-                sb.append("主屏镜像帧：").append(df.format(mirrorBytes / 1048576.0)).append(" MB（最新帧+副本池 ").append(mirrorSpares).append(" 张+心跳复用）\n");
+                sb.append("主屏镜像帧：").append(df.format(mirrorBytes / 1048576.0)).append(" MB（最新只读快照 + 待取 Image，事件驱动信箱）\n");
                 sb.append("H.264 帧流帧：").append(df.format(streamBytes / 1048576.0)).append(" MB（解码缓存+备用帧）\n");
                 sb.append("\n── 截图缓存（估算） ──\n");
                 sb.append("无障碍现役 2 代：").append(df.format(shotCache[0] / 1048576.0)).append(" MB\n");
@@ -301,7 +298,7 @@ public class ToolView extends Fragment {
                 sb.append("虚拟副屏会话：").append(vdSessions).append(" 个\n");
                 sb.append("日志缓冲：").append(logStat[0]).append(" / 200 条，").append(df.format(logStat[1] / 1024.0)).append(" KB\n");
                 String mirror = top.bogey.touch_tool.service.display.MainScreenMirror.diagState();
-                sb.append("帧副本池：").append(mirrorSpares).append(" / 8 张全帧（").append(mirror).append("）\n");
+                sb.append("主屏镜像信箱：").append(mirror).append("\n");
                 sb.append("\n── 任务引擎 ──\n");
                 sb.append("运行中任务：").append(svc != null ? svc.getRunningTask().size() : 0).append(" 个\n");
                 sb.append("线程池（活跃/待办/峰值）：").append(top.bogey.touch_tool.utils.ThreadUtil.poolStats()).append("\n");
@@ -459,9 +456,10 @@ public class ToolView extends Fragment {
         return row;
     }
 
-    /** 主屏截图模式六选一（_50 移除「隐藏 API 直取」后为六项）：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。
-     *  存储值与旧版兼容：7 保持原义，旧存量 5/6（已取消的 shell 模式/隐藏 API 直取）归位智能档。 */
-    private static final int[] SHOT_MODE_VALUES = {0, 1, 2, 3, 4, 7};
+    /** 主屏截图模式：智能 + 每条通道均可单独选（失败不回退，便于对比测试）。
+     *  存储值与旧版兼容：7 保持原义；8=隐藏 captureDisplay 按需直采（失败回退 shell raw）；
+     *  旧存量 5/6（已取消的 shell 模式/旧隐藏 API 直取）归位智能档。 */
+    private static final int[] SHOT_MODE_VALUES = {0, 1, 2, 3, 4, 7, 8};
 
     private static void showMainShotModeDialog(android.content.Context context) {
         int current = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
@@ -473,13 +471,14 @@ public class ToolView extends Fragment {
                 break;
             }
         }
-        String[] modes = {"智能（按优先级自动回退：主屏镜像→H.264帧流→无障碍→shell→录屏，推荐）",
+        String[] modes = {"智能（按优先级自动回退：主屏镜像→隐藏直采→H.264帧流→无障碍→shell→录屏，推荐）",
                 "仅录屏（MediaProjection，需授权，失败回退无障碍）",
                 "仅无障碍截屏（受系统 1 秒频控）",
-                "仅主屏镜像（Shizuku 常驻建屏，毫秒级出帧）",
+                "仅主屏镜像（Shizuku 常驻建屏 + 事件驱动最新帧信箱）",
                 "仅 H.264 帧流（screenrecord 常驻解码）",
-                "仅无障碍1（后台每秒预截，取图命中缓存 ~0ms）"};
-        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "无障碍1"};
+                "仅无障碍1（后台每秒预截，取图命中缓存 ~0ms）",
+                "仅隐藏直采（Shizuku shell 直接 captureDisplay，按需当前帧；失败回退 shell raw）"};
+        String[] labels = {"智能", "录屏", "无障碍截屏", "主屏镜像", "H.264帧流", "无障碍1", "隐藏直采"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                 .setTitle("主屏截图模式（当前：" + labels[currentPos] + "）")
                 .setSingleChoiceItems(modes, currentPos, (d, which) -> {

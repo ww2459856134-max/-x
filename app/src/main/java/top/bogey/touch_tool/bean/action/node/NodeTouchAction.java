@@ -95,11 +95,13 @@ public class NodeTouchAction extends ExecuteAction {
                     }
                     if (targetNode != null) {
                         if (longTouch.getValue()) {
+                            top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
                             if (targetNode.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
                                 executeNext(runnable, outPin);
                                 return;
                             }
                         } else {
+                            top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
                             if (targetNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                                 executeNext(runnable, outPin);
                                 return;

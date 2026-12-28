@@ -1747,7 +1747,9 @@ public class MainAccessibilityService extends AccessibilityService {
         return tryGetMainScreenShot();
     }
 
-    /** 最近一次成功取图的实际来源（诊断用）：主屏镜像/无障碍截屏/shell 截屏/录屏。 */
+    /** 主屏截图模式 8：隐藏 captureDisplay 按需直采（失败回退现有 shell raw 截屏）。 */
+    public static final int SHOT_MODE_HIDDEN_CAPTURE = 8;
+    /** 最近一次成功取图的实际来源（诊断用）：主屏镜像/隐藏直采/无障碍截屏/shell 截屏/录屏。 */
     public static String lastShotSource = "";
     /** 帧龄（ms，2248 埋点）：本次任务取到的画面从合成/解码到取出的真实延迟，-1=未知。    识别数值滞后时看运行日志里这一行即可分清是取图旧帧还是任务循环慢。 */
     public static volatile long lastShotFrameAgeMs = -1L;
@@ -1762,11 +1764,11 @@ public class MainAccessibilityService extends AccessibilityService {
     /** 帧流未命中时的原因快照（诊断用），成功命中则清空。 */
     public static volatile String lastShotFallback = "";
 
-    /** 主屏截图：按 VD_MAIN_SHOT_MODE 取图（_50 起单选通道不含隐藏 API 直取，旧存量 5/6 归位智能）。 */
+    /** 主屏截图：按 VD_MAIN_SHOT_MODE 取图（旧存量 5/6 归位智能；8=隐藏 captureDisplay 直采）。 */
     public Bitmap tryGetMainScreenShot() {
         int mode = top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.get();
         if (mode == 5 || mode == 6) mode = 0;
-        // 模式 3~7 单选通道：只用指定来源，失败不回退（与模式 2 一致，便于对比测试各通道）
+        // 模式 3~8 单选通道：只用指定来源，失败不回退（模式 8 直采失败按需求回退 shell raw）
         if (mode >= 3) {
             switch (mode) {
                 case 3: { // 仅主屏镜像
@@ -1775,10 +1777,11 @@ public class MainAccessibilityService extends AccessibilityService {
                     if (err == null) {
                         Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                         if (mirrored != null && !mirrored.isRecycled()) {
+                            boolean timedOut = top.bogey.touch_tool.service.display.MainScreenMirror.lastFetchWaitTimedOut;
                             logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
-                            lastShotSource = "主屏镜像";
+                            lastShotSource = timedOut ? "主屏镜像(等新帧超时)" : "主屏镜像";
                             lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
-                            lastShotFallback = "";
+                            lastShotFallback = timedOut ? "输入后等新帧超时，返回镜像当前最新帧" : "";
                             return mirrored;
                         }
                     } else {
@@ -1808,6 +1811,32 @@ public class MainAccessibilityService extends AccessibilityService {
                     }
                     return null;
                 }
+                case SHOT_MODE_HIDDEN_CAPTURE: { // 仅隐藏 captureDisplay 直采；失败按需求回退现有 shell raw
+                    long td = SystemClock.elapsedRealtime();
+                    Bitmap direct = top.bogey.touch_tool.service.display.HiddenDisplayCapture.capture();
+                    if (direct != null && !direct.isRecycled()) {
+                        logShotOk("隐藏直采", SystemClock.elapsedRealtime() - td);
+                        lastShotSource = "隐藏直采";
+                        lastShotFrameAgeMs = top.bogey.touch_tool.service.display.HiddenDisplayCapture.lastCostMs;
+                        lastShotFallback = "";
+                        return direct;
+                    }
+                    String directErr = top.bogey.touch_tool.service.display.HiddenDisplayCapture.lastError;
+                    top.bogey.touch_tool.utils.ShotPerf.fail("隐藏直采");
+                    long ts = SystemClock.elapsedRealtime();
+                    Bitmap raw = getScreenShotByShellCap();
+                    if (raw != null && !raw.isRecycled()) {
+                        logShotOk("隐藏直采→shell raw", SystemClock.elapsedRealtime() - ts);
+                        lastShotSource = "shell 截屏(直采回退)";
+                        lastShotFrameAgeMs = 0L;
+                        lastShotFallback = "隐藏直采失败：" + directErr;
+                        return raw;
+                    }
+                    top.bogey.touch_tool.utils.ShotPerf.fail("shell 截屏(直采回退)");
+                    lastShotSource = "";
+                    lastShotFallback = "隐藏直采失败：" + directErr + "；shell raw 回退也失败";
+                    return null;
+                }
                 case 7: { // 仅无障碍1（预截巡逻版）：后台每秒预截，取图命中新鲜缓存 ~0ms
                     long t0 = SystemClock.elapsedRealtime();
                     Bitmap shot = getScreenShotByAccessibilityV1();
@@ -1832,18 +1861,54 @@ public class MainAccessibilityService extends AccessibilityService {
             // 镜像帧流最优先（DisplayManager 通道，毫秒级）；建屏失败/无帧看门狗会
             // 自动停机回退，不影响后续来源
             long t0 = SystemClock.elapsedRealtime();
+            Bitmap mirrorStaleFallback = null;
             String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
             if (err == null) {
                 Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
                 if (mirrored != null && !mirrored.isRecycled()) {
-                    logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
-                    lastShotSource = "主屏镜像";
-                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
-                    return mirrored;
+                    if (!top.bogey.touch_tool.service.display.MainScreenMirror.lastFetchWaitTimedOut) {
+                        logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
+                        lastShotSource = "主屏镜像";
+                        lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
+                        lastShotFallback = "";
+                        return mirrored;
+                    }
+                    // 输入动作后的新帧栅栏超时：镜像可能被 ROM 停帧或是旧画面。先尝试隐藏直采拿当前帧；
+                    // 直采也失败时仍把镜像 latest 作为旧行为兜底，不降低原有可用性。
+                    mirrorStaleFallback = mirrored;
+                    lastShotFallback = "主屏镜像输入后等新帧超时";
+                    top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像(等新帧超时)");
+                } else {
+                    lastShotFallback = "主屏镜像暂无帧";
+                    top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像");
                 }
             } else {
                 // 建屏失败（ROM 拒绝 shell 虚拟屏）：本会话不再反复尝试
                 top.bogey.touch_tool.service.display.MainScreenMirror.banForSession();
+                lastShotFallback = "主屏镜像不可用：" + err;
+                top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像");
+            }
+            // 隐藏 captureDisplay 直采（按需当前帧）：镜像失败/新帧超时后的紧邻兜底。
+            // 连续失败 >=3 次则智能模式本会话不再白试；显式模式 8 仍可单独重测。
+            if (!top.bogey.touch_tool.service.display.HiddenDisplayCapture.isSmartDisabled()) {
+                long tDirect = SystemClock.elapsedRealtime();
+                Bitmap direct = top.bogey.touch_tool.service.display.HiddenDisplayCapture.capture();
+                if (direct != null && !direct.isRecycled()) {
+                    logShotOk("隐藏直采", SystemClock.elapsedRealtime() - tDirect);
+                    lastShotSource = "隐藏直采";
+                    lastShotFrameAgeMs = top.bogey.touch_tool.service.display.HiddenDisplayCapture.lastCostMs;
+                    lastShotFallback = "";
+                    return direct;
+                }
+                top.bogey.touch_tool.utils.ShotPerf.fail("隐藏直采");
+                String dErr = top.bogey.touch_tool.service.display.HiddenDisplayCapture.lastError;
+                lastShotFallback = dErr == null || dErr.isEmpty() ? lastShotFallback : dErr;
+            }
+            if (mirrorStaleFallback != null) {
+                logShotOk("主屏镜像(等新帧超时回退)", SystemClock.elapsedRealtime() - t0);
+                lastShotSource = "主屏镜像(等新帧超时)";
+                lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
+                return mirrorStaleFallback;
             }
             // H.264 帧流（screenrecord 通道，MIUI 未封）：常驻流硬件解码，取最新帧
             t0 = SystemClock.elapsedRealtime();
@@ -1994,7 +2059,7 @@ public class MainAccessibilityService extends AccessibilityService {
         }
         Bitmap shot = tryGetMainScreenShot();
         if (shot != null && !shot.isRecycled()) return shot;
-        // 编辑器兜底：主屏截图按设置的单选模式可能失败不回退（模式 3~7），
+        // 编辑器兜底：主屏截图按设置的单选模式可能失败不回退（模式 3~8），
         // 但选图浮窗没画面用户就完全选不了图（全屏透明空窗）——编辑场景
         // 不受"单选便于对比测试"约束，继续把可用通道试完
         Bitmap cache = getScreenShotByAccessibility();
@@ -2078,6 +2143,9 @@ public class MainAccessibilityService extends AccessibilityService {
         if (targetDisplay > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setDisplayId(targetDisplay);
         }
+        // 输入动作前设“等新帧”栅栏：下一次识别取图必须拿到这张手势之后发布的新快照，
+        // 不再沿用动作前留下的 pending/latest。目标副屏时 armInputBarrier 内部会跳过。
+        top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
         dispatchGesture(builder.build(), new GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription gestureDescription) {

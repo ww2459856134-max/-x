@@ -517,6 +517,29 @@ public class ShizukuSuperUser implements ISuperUser {
         }
     }
 
+    /** 隐藏 captureDisplay 直采：返回 raw RGBA 管道读端；失败返回 null，详细原因见 getDirectCaptureDiag。 */
+    public android.os.ParcelFileDescriptor captureDisplayRaw(int width, int height) {
+        IShizukuService svc = shizukuService;
+        if (svc == null) return null;
+        try {
+            return svc.captureDisplayRaw(width, height);
+        } catch (Throwable throwable) {
+            top.bogey.touch_tool.utils.AppLog.e(throwable);
+            return null;
+        }
+    }
+
+    public String getDirectCaptureDiag() {
+        IShizukuService svc = shizukuService;
+        if (svc == null) return "Shizuku 服务未连接";
+        try {
+            String d = svc.getDirectCaptureDiag();
+            return d == null ? "" : d;
+        } catch (Throwable throwable) {
+            return "读取直采诊断失败: " + throwable.getClass().getSimpleName();
+        }
+    }
+
     public String lastProcError = "";
 
     /** 在 shell uid 服务进程内拉起命令，返回 stdout 管道（key 隔离：screenrecord/screencap 互不顶杀）。 */

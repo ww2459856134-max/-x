@@ -134,6 +134,7 @@ public class NodeActionHelper {
                     if (node == null || !node.isVisibleToUser()) continue;
                     // 菜单项通常是可点击的叶子节点
                     if (node.isClickable() || node.getText() != null && text.contentEquals(node.getText())) {
+                        top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
                         if (node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
                             return true;
                         }

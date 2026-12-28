@@ -256,12 +256,19 @@ public class PageScrollAction extends ExecuteAction {
             case DIR_RIGHT -> ACT_SCROLL_RIGHT;
             default -> ACT_SCROLL_LEFT;
         };
-        if ((actions & primary) != 0 && node.performAction(primary)) return true;
+        if ((actions & primary) != 0) {
+            top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
+            if (node.performAction(primary)) return true;
+        }
         // 老接口兜底：纵向用 Forward/Backward，横向列表同样响应 Forward(=右)/Backward(=左)
         int legacy = (dir == DIR_UP || dir == DIR_LEFT)
                 ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                 : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD;
-        return (actions & legacy) != 0 && node.performAction(legacy);
+        if ((actions & legacy) != 0) {
+            top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
+            return node.performAction(legacy);
+        }
+        return false;
     }
 
     /** 控件方向滚动：中心点命中控件 → 系统方向 Action → 祖先链冒泡 */

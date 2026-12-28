@@ -56,6 +56,12 @@ public class MainScreenMirror {
     }
     private static volatile Snapshot snapshot;
     private static volatile long generation = 0;
+    /** 输入栅栏等待上限；超过后由智能取图链改走隐藏直采/其它通道。 */
+    public static final long INPUT_BARRIER_TIMEOUT_MS = 180L;
+    private static final long INPUT_BARRIER_STALE_MS = 1500L;
+    /** 输入动作前 armed 的栅栏 token（-1=没有）；下一次取图等 generation 跨过它。 */
+    private static volatile long inputBarrierToken = -1;
+    private static volatile long inputBarrierAtMs = 0;
 
     /** 取图活跃窗口：窗口内监听器每帧都发布快照（供 latest 等新帧），超时回归纯排水模式。 */
     private static volatile long fetchActiveUntil = 0;
@@ -87,6 +93,24 @@ public class MainScreenMirror {
     public static Bitmap awaitNewFrameAfter(long token, long timeoutMs) {
         Snapshot s = awaitSnapshotAfter(token, timeoutMs);
         return s == null ? null : s.bitmap;
+    }
+
+    /**
+     * 输入动作前调用：下一次取图必须等到动作前快照之后发布的新帧（generation 增长）。
+     * 网关等待 INPUT_BARRIER_TIMEOUT_MS；超时置 lastFetchWaitTimedOut 并返回当前最新
+     * （调用方可据此转隐藏直采/其它通道）。目标为副屏的任务不 arm，避免误伤主屏取图。
+     */
+    public static void armInputBarrier() {
+        try {
+            if (top.bogey.touch_tool.bean.save.setting.SettingSaver.TARGET_DISPLAY_ID.get() > 0) return;
+        } catch (Throwable ignored) {
+        }
+        synchronized (frameLock) {
+            Snapshot s = snapshot;
+            inputBarrierToken = s != null ? s.generation : generation;
+            inputBarrierAtMs = SystemClock.elapsedRealtime();
+            fetchActiveUntil = inputBarrierAtMs + 1000L;
+        }
     }
 
     /** 建屏失败/无帧后调用：本会话不再尝试镜像（2257：ban 生效时打日志，失败原因显形）。 */
@@ -165,6 +189,9 @@ public class MainScreenMirror {
             lastCopyTs = 0;
             fetchActiveUntil = 0;
             waiterCount = 0;
+            inputBarrierToken = -1;
+            inputBarrierAtMs = 0;
+            lastFetchWaitTimedOut = false;
             startedAtMs = SystemClock.elapsedRealtime();
             lastImageTsNs = 0;
             newFrameCount = 0;
@@ -277,6 +304,8 @@ public class MainScreenMirror {
         }
         // 快照 Bitmap 不 recycle：可能有消费者还在只读使用，交给 GC 兜底（与旧批次帧同纪律）
         snapshot = null;
+        inputBarrierToken = -1;
+        inputBarrierAtMs = 0;
     }
 
     /** 监听路径：ImageReader 回调线程。按需拷贝发布快照，其余排水防缓冲堵死。 */
@@ -381,6 +410,8 @@ public class MainScreenMirror {
 
     /** 最近一次取图耗时（ms，诊断用）。 */
     public static volatile long lastFetchCost = 0;
+    /** 本次取图在输入新帧栅栏上是否等到超时（智能模式据此尝试隐藏直采）。 */
+    public static volatile boolean lastFetchWaitTimedOut = false;
     /** 帧龄（ms，诊断用）：最近一次**实际返回**的快照的帧龄（2258：不再被丢弃帧刷新误报）。 */
     public static volatile long lastFrameLatencyMs = -1;
     // ===== 冻结检测（2249）：实测部分 ROM 对 shell 镜像虚拟屏只合成一帧就停——
@@ -425,6 +456,7 @@ public class MainScreenMirror {
     public static Bitmap getLatestMainFrame() {
         long t0 = SystemClock.elapsedRealtime();
         lastFetchTs = t0;
+        lastFetchWaitTimedOut = false;
 
         // 冻结观察（2250，方案 C 诊断期）：只记录不干预。ROM 只合成一帧时这里会
         // 打一行观察日志，配合「启动诊断」的建屏路径一起发回来，用于精准修对应路径
@@ -451,6 +483,29 @@ public class MainScreenMirror {
         }
 
         fetchActiveUntil = t0 + 1000L; // 激活监听器发布窗口
+
+        // 输入后栅栏：必须等到动作前快照之后发布的新帧；等不到不回退旧帧，只标记超时。
+        long barrier = inputBarrierToken;
+        if (barrier >= 0 && t0 - inputBarrierAtMs > INPUT_BARRIER_STALE_MS) {
+            inputBarrierToken = -1;
+            inputBarrierAtMs = 0;
+            barrier = -1;
+        }
+        if (barrier >= 0) {
+            Snapshot fresh = snapshot;
+            if (fresh == null || fresh.generation <= barrier) {
+                long waitMs = inputBarrierAtMs + INPUT_BARRIER_TIMEOUT_MS - SystemClock.elapsedRealtime();
+                fresh = waitMs > 0 ? awaitSnapshotAfter(barrier, waitMs) : null;
+            }
+            inputBarrierToken = -1;
+            inputBarrierAtMs = 0;
+            Snapshot out = fresh != null ? fresh : snapshot;
+            if (fresh == null) lastFetchWaitTimedOut = true;
+            lastFrameLatencyMs = out != null ? out.latencyMs : -1;
+            lastFetchCost = SystemClock.elapsedRealtime() - t0;
+            return out != null ? out.bitmap : null;
+        }
+
         Snapshot s0 = snapshot;
         long gen0 = s0 == null ? generation : s0.generation;
         Snapshot fresh = awaitSnapshotAfter(gen0, 80L);

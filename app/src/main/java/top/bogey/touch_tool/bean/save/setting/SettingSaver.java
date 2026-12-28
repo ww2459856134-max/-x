@@ -120,9 +120,6 @@ public class SettingSaver {
     /// 261221 用户实测所有命中都在档1(1.0x)，梯子只拖慢未命中路径 → 默认关闭只扫原尺寸；
     /// DPI/分辨率差异明显的模板识别失败时可手动改 prefs 开回（IMAGE_MULTI_SCALE=true）
     public final static SettingSave<Boolean> IMAGE_MULTI_SCALE = new SettingSave<>("IMAGE_MULTI_SCALE", false);
-    /// 主屏镜像共享批次帧（261222）：同批并行识图共享领队帧对象（零拷贝，对齐录屏通道纪律）。
-    /// 前提是调用方只读不 recycle；若未来出现会回收截图位图的调用方，改 prefs 关回独占副本模式
-    public final static SettingSave<Boolean> IMAGE_MIRROR_SHARED_FRAME = new SettingSave<>("IMAGE_MIRROR_SHARED_FRAME", true);
     /// 识别学习器总开关（默认开）：关闭后热度 ROI / 负样本抑制 / 失败学习 / 阈值建议全部旁路，
     /// 识图退回「不学习」的裸路径（动态 ROI 仅存于内存）。用于 A/B 对比验证学习器贡献：
     /// 改 prefs IMAGE_LEARNER_ENABLE=false 跑同任务对比耗时与命中率
@@ -178,10 +175,12 @@ public class SettingSaver {
     /// 关闭副屏时是否同时关闭（force-stop）该屏上的应用：关屏销毁 display 时任务
     /// 默认会被系统迁回主屏（表现为"一关屏应用跑到主屏上了"），开启后改为直接结束应用
     public final static SettingSave<Boolean> VD_CLOSE_STOP_APPS = new SettingSave<>("VD_CLOSE_STOP_APPS", false);
-    /// 主屏截图模式：0=智能（优先级：Shizuku 主屏镜像 → H.264 帧流 → 无障碍截屏（1 秒频控）→
-    /// shell screencap → 录屏；前级不可用自动落到下一级，默认）；1=录屏（MediaProjection，需授权，回退无障碍）；
-    /// 2=无障碍截屏（仅此来源，原始实现）；3/4/7=单选通道（仅主屏镜像/仅H.264帧流/仅无障碍1，
-    /// 失败不回退）；旧存量 5/6（已取消的 shell 截屏/隐藏API直取）归位智能档。
+    /// 主屏截图模式：0=智能（优先级：Shizuku 主屏镜像 → 隐藏 captureDisplay 直采 → H.264 帧流 →
+    /// 无障碍截屏（1 秒频控）→ shell screencap → 录屏；前级不可用自动落到下一级，默认）；
+    /// 1=录屏（MediaProjection，需授权，回退无障碍）；2=无障碍截屏（仅此来源，原始实现）；
+    /// 3/4/7=单选通道（仅主屏镜像/仅H.264帧流/仅无障碍1，失败不回退）；
+    /// 8=仅隐藏 captureDisplay 直采（失败回退现有 shell raw 截屏）；
+    /// 旧存量 5/6（已取消的 shell 截屏/旧隐藏API直取）归位智能档。
     public final static SettingSave<Integer> VD_MAIN_SHOT_MODE = new SettingSave<>("VD_MAIN_SHOT_MODE", 0);
     /// 悬浮预览小窗记住的宽度比例（占主屏宽）与位置；Point(0,0) 表示未保存过
     public final static SettingSave<Float> VD_FLOAT_RATIO = new SettingSave<>("VD_FLOAT_RATIO", 0.52f);
