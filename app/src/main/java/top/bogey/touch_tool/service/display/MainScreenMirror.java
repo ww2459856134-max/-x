@@ -56,6 +56,8 @@ public class MainScreenMirror {
     }
     private static volatile Snapshot snapshot;
     private static volatile long generation = 0;
+    /** 尚未被取走的最新一帧 Image（frameLock 保护）：空闲时不拷贝也不丢，下一次取图零等待现拷。 */
+    private static Image pendingImage;
     /** 输入栅栏等待上限；超过后由智能取图链改走隐藏直采/其它通道。 */
     public static final long INPUT_BARRIER_TIMEOUT_MS = 180L;
     private static final long INPUT_BARRIER_STALE_MS = 1500L;
@@ -106,6 +108,9 @@ public class MainScreenMirror {
         } catch (Throwable ignored) {
         }
         synchronized (frameLock) {
+            // 丢弃输入前留下的 pending，避免旧帧被当成动作后的新帧。
+            closePendingLocked();
+            lastCopyTs = 0;
             Snapshot s = snapshot;
             inputBarrierToken = s != null ? s.generation : generation;
             inputBarrierAtMs = SystemClock.elapsedRealtime();
@@ -192,6 +197,9 @@ public class MainScreenMirror {
             inputBarrierToken = -1;
             inputBarrierAtMs = 0;
             lastFetchWaitTimedOut = false;
+            synchronized (frameLock) {
+                closePendingLocked();
+            }
             startedAtMs = SystemClock.elapsedRealtime();
             lastImageTsNs = 0;
             newFrameCount = 0;
@@ -303,42 +311,68 @@ public class MainScreenMirror {
             rotListener = null;
         }
         // 快照 Bitmap 不 recycle：可能有消费者还在只读使用，交给 GC 兜底（与旧批次帧同纪律）
-        snapshot = null;
-        inputBarrierToken = -1;
-        inputBarrierAtMs = 0;
+        synchronized (frameLock) {
+            closePendingLocked();
+            snapshot = null;
+            inputBarrierToken = -1;
+            inputBarrierAtMs = 0;
+            frameLock.notifyAll();
+        }
     }
 
-    /** 监听路径：ImageReader 回调线程。按需拷贝发布快照，其余排水防缓冲堵死。 */
+    /**
+     * 监听路径：ImageReader 回调线程。
+     * 有等待者/取图活跃：限 30fps 发布快照；空闲：只把最新 Image 留在 pendingImage，
+     * 不再丢弃（之前丢弃导致空闲后画面变化、下一次取图要等 80ms 新帧，静止时干脆拿旧帧）。
+     */
     private static void onImageAvailable(ImageReader r) {
         try {
             Image image = r.acquireLatestImage();
             if (image == null) return;
             noteImageTs(image);
             long now = SystemClock.elapsedRealtime();
-            boolean hasWaiter = waiterCount > 0;
-            boolean active = snapshot == null || now < fetchActiveUntil;
-            if (!hasWaiter && !active) {
-                image.close(); // 按需拷贝：无人关心直接丢，绝不排队等旧帧
-                return;
-            }
-            if (now - lastCopyTs < COPY_MIN_INTERVAL_MS) {
-                image.close(); // 30fps 上限：动画期防全速分配
-                return;
-            }
-            lastCopyTs = now;
-            long tsNs = image.getTimestamp();
-            Bitmap bmp = toSoftwareBitmap(image);
-            image.close();
-            if (bmp == null) return;
-            long diff = SystemClock.elapsedRealtimeNanos() - tsNs;
-            long latency = minDiffNs == Long.MAX_VALUE ? -1
-                    : Math.max(0, (diff - minDiffNs) / 1_000_000L);
             synchronized (frameLock) {
-                generation++;
-                snapshot = new Snapshot(bmp, generation, tsNs, now, latency);
-                frameLock.notifyAll(); // 唤醒等待新帧的消费者
+                boolean hasWaiter = waiterCount > 0;
+                boolean active = snapshot == null || now < fetchActiveUntil;
+                if (!hasWaiter && !active) {
+                    // 空闲：保存最新一帧等待下次取图现拷（替换更旧的 pending），不做定时拷贝。
+                    closePendingLocked();
+                    pendingImage = image;
+                    frameLock.notifyAll();
+                    return;
+                }
+                if (now - lastCopyTs < COPY_MIN_INTERVAL_MS) {
+                    image.close(); // 30fps 上限：动画期防全速分配
+                    return;
+                }
+                lastCopyTs = now;
+                closePendingLocked();
+                long tsNs = image.getTimestamp();
+                Bitmap bmp = toSoftwareBitmap(image);
+                image.close();
+                if (bmp == null) return;
+                publishBitmapLocked(bmp, tsNs, now);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 必须在 frameLock 内调用。发布一张新只读快照并唤醒等待者。 */
+    private static Snapshot publishBitmapLocked(Bitmap bmp, long tsNs, long nowMs) {
+        long diff = SystemClock.elapsedRealtimeNanos() - tsNs;
+        long latency = minDiffNs == Long.MAX_VALUE ? -1
+                : Math.max(0, (diff - minDiffNs) / 1_000_000L);
+        generation++;
+        Snapshot s = new Snapshot(bmp, generation, tsNs, nowMs, latency);
+        snapshot = s;
+        frameLock.notifyAll();
+        return s;
+    }
+
+    private static void closePendingLocked() {
+        if (pendingImage != null) {
+            try { pendingImage.close(); } catch (Throwable ignored) { }
+            pendingImage = null;
         }
     }
 
@@ -506,20 +540,39 @@ public class MainScreenMirror {
             return out != null ? out.bitmap : null;
         }
 
-        Snapshot s0 = snapshot;
-        long gen0 = s0 == null ? generation : s0.generation;
-        Snapshot fresh = awaitSnapshotAfter(gen0, 80L);
-        if (fresh != null) {
-            lastFrameLatencyMs = fresh.latencyMs;
-            lastFetchCost = SystemClock.elapsedRealtime() - t0;
-            return fresh.bitmap;
+        // 普通取图：不等 80ms 新帧。有 pending（画面在空闲期变过）就现拷发布，通常 5~20ms；
+        // 没有 pending 说明当前快照就是最新内容，直接毫秒级返回。此前每次先等新帧导致
+        // 静止画面必等满 80ms（诊断实测取图 83ms），且空闲期变化帧已被丢弃还会拿旧快照。
+        synchronized (frameLock) {
+            if (pendingImage != null) {
+                Image p = pendingImage;
+                pendingImage = null;
+                long tsNs = 0;
+                try { tsNs = p.getTimestamp(); } catch (Throwable ignored) { }
+                Bitmap bmp = toSoftwareBitmap(p);
+                try { p.close(); } catch (Throwable ignored) { }
+                if (bmp != null) {
+                    long now = SystemClock.elapsedRealtime();
+                    lastCopyTs = now;
+                    Snapshot s = publishBitmapLocked(bmp, tsNs, now);
+                    lastFrameLatencyMs = s.latencyMs;
+                    lastFetchCost = SystemClock.elapsedRealtime() - t0;
+                    return s.bitmap;
+                }
+            }
+            Snapshot cur = snapshot;
+            if (cur != null) {
+                lastFrameLatencyMs = cur.latencyMs;
+                lastFetchCost = SystemClock.elapsedRealtime() - t0;
+                return cur.bitmap;
+            }
         }
-        // 静止画面：当前快照内容即当前屏
-        Snapshot cur = snapshot;
-        if (cur != null) {
-            lastFrameLatencyMs = cur.latencyMs;
+        // 极早期冷启动（刚建屏还没收到第一帧）：短暂等首帧，之后绝不再等。
+        Snapshot first = awaitSnapshotAfter(0, 300L);
+        if (first != null) {
+            lastFrameLatencyMs = first.latencyMs;
             lastFetchCost = SystemClock.elapsedRealtime() - t0;
-            return cur.bitmap;
+            return first.bitmap;
         }
         lastFetchCost = SystemClock.elapsedRealtime() - t0;
         return null;
