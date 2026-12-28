@@ -4,6 +4,7 @@
 #include <jni.h>
 #include <string>
 #include <algorithm>
+#include <cstring>
 
 #include "native-lib.h"
 #include "logging.h"
@@ -1185,6 +1186,43 @@ Java_top_bogey_touch_1tool_bean_save_model_OcrModel_recPostProcess(JNIEnv *env, 
     jobject result = env->NewObject(outputCls, ctor, indicesArray, confidence);
     env->DeleteLocalRef(indicesArray);
     return result;
+}
+
+// 2263：ImageReader RGBA_8888 原始像素 → 可复用 ARGB_8888 Bitmap 的原生整块拷贝。
+// 不再在 Java 层分配 rowBuf/packed 大数组并逐行搬运；可处理 pixelStride/rowStride 任意对齐。
+extern "C" JNIEXPORT jint JNICALL
+Java_top_bogey_touch_1tool_utils_DisplayUtil_nativeCopyRgbaToBitmap(
+        JNIEnv *env, jclass clazz, jobject dstBitmap, jobject srcBuffer,
+        jint width, jint height, jint pixelStride, jint rowStride) {
+    if (!dstBitmap || !srcBuffer || width <= 0 || height <= 0 || pixelStride <= 0 || rowStride <= 0) return -1;
+    void *src = env->GetDirectBufferAddress(srcBuffer);
+    if (!src) return -2;
+    jlong capacity = env->GetDirectBufferCapacity(srcBuffer);
+    jlong need = (jlong) (height - 1) * rowStride + (jlong) (width - 1) * pixelStride + 4;
+    if (capacity >= 0 && capacity < need) return -3;
+    AndroidBitmapInfo info;
+    if (AndroidBitmap_getInfo(env, dstBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return -4;
+    if (info.width < width || info.height < height || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return -5;
+    void *pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, dstBitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) return -6;
+    const uint8_t *s = static_cast<const uint8_t *>(src);
+    uint8_t *d = static_cast<uint8_t *>(pixels);
+    if (pixelStride == 4) {
+        size_t copyBytes = (size_t) width * 4;
+        for (int y = 0; y < height; ++y) {
+            memcpy(d + (size_t) y * info.stride, s + (size_t) y * rowStride, copyBytes);
+        }
+    } else {
+        for (int y = 0; y < height; ++y) {
+            const uint8_t *sr = s + (size_t) y * rowStride;
+            uint8_t *dr = d + (size_t) y * info.stride;
+            for (int x = 0; x < width; ++x) {
+                memcpy(dr + (size_t) x * 4, sr + (size_t) x * pixelStride, 4);
+            }
+        }
+    }
+    AndroidBitmap_unlockPixels(env, dstBitmap);
+    return 0;
 }
 
 #endif

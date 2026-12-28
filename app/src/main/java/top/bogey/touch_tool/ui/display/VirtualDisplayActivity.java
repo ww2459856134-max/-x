@@ -818,9 +818,11 @@ public class VirtualDisplayActivity extends AppCompatActivity {
                 if (b != null) {
                     sb.append("② 录屏：✅ 正常，取图 ").append(cost).append("ms，")
                             .append(b.getWidth()).append("x").append(b.getHeight())
-                            .append("，帧龄 ").append(top.bogey.touch_tool.service.capture.CaptureService.lastFrameLatencyMs).append("ms\n");
+                            .append("，帧龄 ").append(top.bogey.touch_tool.service.capture.CaptureService.lastFrameLatencyMs)
+                            .append("ms｜").append(top.bogey.touch_tool.service.capture.CaptureService.diagSnapshot()).append("\n");
                 } else {
-                    sb.append("② 录屏：⚠️ 已授权但取图失败（").append(cost).append("ms）\n");
+                    sb.append("② 录屏：⚠️ 已授权但取图失败（").append(cost).append("ms）｜")
+                            .append(top.bogey.touch_tool.service.capture.CaptureService.diagSnapshot()).append("\n");
                 }
             } else {
                 sb.append("② 录屏：⏭️ 未授权，跳过（可在工具页开启录屏或跑一次任务补授权）\n");

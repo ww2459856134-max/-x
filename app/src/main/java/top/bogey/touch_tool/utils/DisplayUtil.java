@@ -382,6 +382,10 @@ public class DisplayUtil {
 
     public static native MatchResult nativeMatchFeature(Bitmap bitmap, Bitmap template, long cache);
 
+    /** 2263：ImageReader RGBA_8888 原始像素 → 可复用 Bitmap 的原生整块拷贝，返回 0 成功。 */
+    public static native int nativeCopyRgbaToBitmap(Bitmap dst, java.nio.ByteBuffer src,
+                                                    int width, int height, int pixelStride, int rowStride);
+
     // 模板缓存（性能优化 #1）：native 侧预生成灰度/自动蒙版/ORB特征，按模板对象跨帧复用；
     // 模板 bitmap 由 Action 持有，此处强引用同一对象不额外占内存；超限全清重建
     // LRU 逐出（性能修复 #4）：满员时只移出最旧一个，替代原先"全清"造成的缓存雪崩；

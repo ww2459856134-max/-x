@@ -1405,8 +1405,11 @@ public class MainAccessibilityService extends AccessibilityService {
             screenShotBitmap = bitmap;
         }
         screenShotAt = SystemClock.elapsedRealtime();
-        // 回收两代前的位图，且在锁外执行
-        if (recycle != null && !recycle.isRecycled()) recycle.recycle();
+        // 回收两代前的位图，且在锁外执行。录屏通道的 Bitmap 交给 CaptureService 复用池；
+        // 其它通道（无障碍/镜像/直采）仍按原逻辑 recycle。
+        if (recycle != null && !recycle.isRecycled()) {
+            if (!CaptureService.recycleOrReuse(recycle)) recycle.recycle();
+        }
     }
 
     private Bitmap getCachedScreenShot() {
@@ -1415,31 +1418,25 @@ public class MainAccessibilityService extends AccessibilityService {
         }
     }
 
-    public synchronized Bitmap getScreenShotByCapture() {
-        Bitmap cachedBitmap = getCachedScreenShot();
-        // 录屏断连/停止投放会在其他线程把 captureBinder 置 null，判空与调用间有竞态窗口，整体兜住
+    public Bitmap getScreenShotByCapture() {
+        // 2263：不再用 cachedBitmap 冒充本次录屏结果。断连、无帧、输入后等不到新帧一律返回 null，
+        // 让智能模式/录屏模式自动落到隐藏直采/无障碍/其它通道，避免「拿旧图报成功」。
+        // 同时去掉方法级 synchronized：大拷贝已移到 CaptureService.frameLock 之外，并发分支不排队。
         CaptureService.CaptureBinder binderSnapshot;
         synchronized (this) {
             binderSnapshot = captureBinder;
         }
-        if (binderSnapshot == null) return cachedBitmap;
-
-        // 2246：移除 100ms 帧缓存窗（原性能优化 #3）。窗内复用旧帧导致截图滞后于实时画面，
-        // 回归原项目语义：每次调用都真实抓取当前帧。
-
+        if (binderSnapshot == null) return null;
         Bitmap bitmap;
         try {
             bitmap = binderSnapshot.getScreenShot();
         } catch (Throwable t) {
             top.bogey.touch_tool.utils.AppLog.e("录屏", "取帧失败（可能已断连）", t);
-            return cachedBitmap;
+            return null;
         }
-        if (bitmap == null) {
-            return cachedBitmap;
-        } else {
-            replaceScreenShot(bitmap);
-            return bitmap;
-        }
+        if (bitmap == null || bitmap.isRecycled()) return null;
+        replaceScreenShot(bitmap);
+        return bitmap;
     }
 
     // 不能递归调用，会锁死
@@ -1951,16 +1948,23 @@ public class MainAccessibilityService extends AccessibilityService {
         }
         // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
         if (mode != 2) {
-            if (isCaptureEnabled()) {
+            boolean captureEnabled = isCaptureEnabled();
+            if (captureEnabled) {
                 long t0 = SystemClock.elapsedRealtime();
                 Bitmap cap = getScreenShotByCapture();
-                logShotOk("录屏", SystemClock.elapsedRealtime() - t0);
-                lastShotSource = "录屏";
-                lastShotFrameAgeMs = top.bogey.touch_tool.service.capture.CaptureService.lastFrameLatencyMs;
-                return cap;
+                if (cap != null && !cap.isRecycled()) {
+                    logShotOk("录屏", SystemClock.elapsedRealtime() - t0);
+                    lastShotSource = "录屏";
+                    lastShotFrameAgeMs = top.bogey.touch_tool.service.capture.CaptureService.lastFrameLatencyMs;
+                    lastShotFallback = "";
+                    return cap;
+                }
+                top.bogey.touch_tool.utils.ShotPerf.fail("录屏");
+                lastShotFallback = "录屏取图失败/输入后无新帧（" + top.bogey.touch_tool.service.capture.CaptureService.diagSnapshot() + "）";
+                // 已授权但本次没有可用的新录屏帧：不重复弹授权，直接走下面的无障碍兜底。
             }
             // 录屏模式未授权：补弹一次授权（下次取图生效），本次先回退无障碍截屏
-            if (mode == 1) {
+            if (!captureEnabled && mode == 1) {
                 startCapture(result -> {
                     if (!result) top.bogey.touch_tool.utils.AppLog.add("截图", "录屏授权", "用户拒绝，已回退无障碍截屏");
                 });

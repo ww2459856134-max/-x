@@ -61,16 +61,42 @@ public class CaptureService extends Service {
     private Image pendingImage;
     private Snapshot snapshot;
     private long frameSeq = 0;
-    private long snapshotSeq = 0;
     private long barrierToken = -1;
     private long barrierAtMs = 0;
+    private int convertingCount = 0;
+
+    // ===== 2263 提速诊断 + Bitmap 复用池 =====
+    public static volatile long lastTotalMs = -1;
+    public static volatile long lastWaitMs = -1;
+    public static volatile long lastConvertMs = -1;
+    public static volatile boolean lastFresh = false;
+    public static volatile boolean lastBarrierTimedOut = false;
+    public static volatile boolean lastFromPool = false;
+    public static volatile int lastPixelStride = 0;
+    public static volatile int lastRowStride = 0;
+    public static volatile int lastPoolSize = 0;
+    public static volatile int lastPoolHits = 0;
+    public static volatile int lastPoolMisses = 0;
+    private static final ThreadLocal<Boolean> T_LAST_FRESH = new ThreadLocal<>();
+    private static final Object bitmapPoolLock = new Object();
+    private static final java.util.ArrayList<Bitmap> bitmapPool = new java.util.ArrayList<>();
+    private static final java.util.WeakHashMap<Bitmap, Boolean> ownedBitmaps = new java.util.WeakHashMap<>();
+    private static final int BITMAP_POOL_MAX = 2;
+    private static int poolHits = 0, poolMisses = 0;
+
+    /** 供录屏调用线程判断本次 getScreenShot 是否拿到了新帧（ThreadLocal 避免并发互相覆盖）。 */
+    public static boolean wasLastCallFresh() {
+        return Boolean.TRUE.equals(T_LAST_FRESH.get());
+    }
 
     private static final class Snapshot {
         final Bitmap bitmap;
         final long tsNs;
-        Snapshot(Bitmap bitmap, long tsNs) {
+        final long seq;
+        Snapshot(Bitmap bitmap, long tsNs, long seq) {
             this.bitmap = bitmap;
             this.tsNs = tsNs;
+            this.seq = seq;
         }
     }
 
@@ -161,6 +187,14 @@ public class CaptureService extends Service {
             frameHandler = null;
         }
         if (projection != null) projection.stop();
+        synchronized (bitmapPoolLock) {
+            for (Bitmap b : bitmapPool) {
+                try { if (!b.isRecycled()) b.recycle(); } catch (Throwable ignored) { }
+            }
+            bitmapPool.clear();
+            ownedBitmaps.clear();
+            lastPoolSize = 0;
+        }
 
         NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         notificationManager.cancel(NOTIFICATION_ID);
@@ -248,7 +282,8 @@ public class CaptureService extends Service {
             }
             snapshot = null;
             frameSeq = 0;
-            snapshotSeq = 0;
+            minDiffNs = Long.MAX_VALUE;
+            lastFrameLatencyMs = -1;
             barrierToken = -1;
             barrierAtMs = 0;
             frameLock.notifyAll();
@@ -287,73 +322,213 @@ public class CaptureService extends Service {
         }
     }
 
+    /** 从复用池拿一块与尺寸匹配的 ARGB_8888 Bitmap；没有才新建。 */
+    private static Bitmap acquireOwnedBitmap(int w, int h) {
+        synchronized (bitmapPoolLock) {
+            Bitmap chosen = null;
+            for (int i = bitmapPool.size() - 1; i >= 0; i--) {
+                Bitmap b = bitmapPool.remove(i);
+                if (b == null || b.isRecycled()) continue;
+                if (b.getConfig() == Bitmap.Config.ARGB_8888 && b.getWidth() == w && b.getHeight() == h) {
+                    chosen = b;
+                    break;
+                }
+                try { b.recycle(); } catch (Throwable ignored) { }
+            }
+            if (chosen == null) {
+                chosen = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                poolMisses++;
+                lastFromPool = false;
+            } else {
+                poolHits++;
+                lastFromPool = true;
+            }
+            ownedBitmaps.put(chosen, Boolean.TRUE);
+            lastPoolHits = poolHits;
+            lastPoolMisses = poolMisses;
+            lastPoolSize = bitmapPool.size();
+            return chosen;
+        }
+    }
+
+    /**
+     * 录屏截图两代缓存淘汰旧 Bitmap 时调用：只回收「本录屏通道创建过」的 Bitmap 进复用池，
+     * 其它通道的 Bitmap 返回 false 由调用方按原逻辑 recycle。服务停止后不接受回收。
+     */
+    public static boolean recycleOrReuse(Bitmap bitmap) {
+        if (bitmap == null) return true;
+        synchronized (bitmapPoolLock) {
+            if (activeService == null || ownedBitmaps.remove(bitmap) == null) return false;
+            if (bitmap.isRecycled()) return true;
+            if (bitmap.getConfig() == Bitmap.Config.ARGB_8888 && bitmapPool.size() < BITMAP_POOL_MAX) {
+                bitmapPool.add(bitmap);
+            } else {
+                try { bitmap.recycle(); } catch (Throwable ignored) { }
+            }
+            lastPoolSize = bitmapPool.size();
+            return true;
+        }
+    }
+
+    public static String diagSnapshot() {
+        return "等待 " + lastWaitMs + "ms｜转换 " + lastConvertMs + "ms｜总计 " + lastTotalMs + "ms"
+                + "｜" + (lastFresh ? "新帧" : "复用快照")
+                + (lastBarrierTimedOut ? "（输入栅栏超时）" : "")
+                + "｜stride=" + lastRowStride + "/" + lastPixelStride
+                + "｜池 " + lastPoolSize + " 张，命中 " + lastPoolHits + "，新建 " + lastPoolMisses;
+    }
+
     public class CaptureBinder extends Binder {
 
-        public synchronized Bitmap getScreenShot() {
+        public Bitmap getScreenShot() {
             long t0 = android.os.SystemClock.elapsedRealtime();
             Image chosen = null;
+            long chosenSeq = 0;
+            long coldDeadline = 0;
+            boolean countHeld = false;
+            lastBarrierTimedOut = false;
             try {
-                // 2262：监听的 pendingImage 始终保留最新一帧、回调立即释放队列缓冲——
-                // 不再每次先 drain 再固定 wait(80ms)（静止画面无新帧必等满 80ms 的元凶）。
-                synchronized (frameLock) {
-                    long now = android.os.SystemClock.elapsedRealtime();
-                    if (barrierToken >= 0 && now - barrierAtMs > INPUT_BARRIER_STALE_MS) {
-                        barrierToken = -1;
-                        barrierAtMs = 0;
-                    }
-                    if (barrierToken >= 0) {
-                        long deadline = barrierAtMs + INPUT_BARRIER_TIMEOUT_MS;
-                        while (frameSeq <= barrierToken) {
-                            long remain = deadline - android.os.SystemClock.elapsedRealtime();
-                            if (remain <= 0) break;
-                            frameLock.wait(remain);
+                // 2263：所有等待/交换只在 frameLock 内完成；RGBA→Bitmap 大拷贝移到锁外，
+                // 其它线程取图/监听器收新帧不再被 12.8MB 的转换堵住。普通取图不等固定时间。
+                while (true) {
+                    synchronized (frameLock) {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (barrierToken >= 0 && now - barrierAtMs > INPUT_BARRIER_STALE_MS) {
+                            barrierToken = -1;
+                            barrierAtMs = 0;
                         }
-                        barrierToken = -1;
-                        barrierAtMs = 0;
-                    }
-                    if (pendingImage == null && snapshot == null) {
-                        // 刚启动的冷启动：短暂等第一帧，正常取图绝不再等固定时间。
-                        long deadline = android.os.SystemClock.elapsedRealtime() + 300L;
-                        while (pendingImage == null && snapshot == null) {
-                            long remain = deadline - android.os.SystemClock.elapsedRealtime();
-                            if (remain <= 0) break;
-                            frameLock.wait(remain);
+                        if (barrierToken >= 0) {
+                            long deadline = barrierAtMs + INPUT_BARRIER_TIMEOUT_MS;
+                            while (frameSeq <= barrierToken) {
+                                long remain = deadline - android.os.SystemClock.elapsedRealtime();
+                                if (remain <= 0) {
+                                    // 2263：输入后没等到新帧就不拿旧快照充数，返回 null 让上层换通道。
+                                    barrierToken = -1;
+                                    barrierAtMs = 0;
+                                    lastBarrierTimedOut = true;
+                                    lastWaitMs = android.os.SystemClock.elapsedRealtime() - t0;
+                                    lastConvertMs = 0;
+                                    lastTotalMs = android.os.SystemClock.elapsedRealtime() - t0;
+                                    lastFresh = false;
+                                    T_LAST_FRESH.set(false);
+                                    return null;
+                                }
+                                frameLock.wait(remain);
+                            }
+                            barrierToken = -1;
+                            barrierAtMs = 0;
                         }
-                    }
-                    if (pendingImage != null) {
-                        chosen = pendingImage;
-                        pendingImage = null;
-                    } else if (snapshot != null) {
-                        // 没有新帧：snapshot 就是当前内容，立即返回（共享只读，调用方不得 recycle/改写）。
-                        updateLatency(snapshot.tsNs);
-                        return snapshot.bitmap;
+                        if (pendingImage != null) {
+                            chosen = pendingImage;
+                            pendingImage = null;
+                            chosenSeq = frameSeq;
+                            convertingCount++;
+                            countHeld = true;
+                            break;
+                        }
+                        // 别的线程正在转换：若期间无新帧，等它发布后复用；有新帧则直接拿新 pending。
+                        if (convertingCount > 0) {
+                            frameLock.wait(20);
+                            continue;
+                        }
+                        if (snapshot != null) {
+                            lastWaitMs = android.os.SystemClock.elapsedRealtime() - t0;
+                            lastConvertMs = 0;
+                            lastTotalMs = android.os.SystemClock.elapsedRealtime() - t0;
+                            lastFresh = false;
+                            T_LAST_FRESH.set(false);
+                            updateLatency(snapshot.tsNs);
+                            return snapshot.bitmap;
+                        }
+                        if (coldDeadline == 0) coldDeadline = now + 300L;
+                        long remain = coldDeadline - now;
+                        if (remain <= 0) {
+                            lastWaitMs = android.os.SystemClock.elapsedRealtime() - t0;
+                            lastConvertMs = 0;
+                            lastTotalMs = android.os.SystemClock.elapsedRealtime() - t0;
+                            lastFresh = false;
+                            T_LAST_FRESH.set(false);
+                            return null;
+                        }
+                        frameLock.wait(remain);
                     }
                 }
-                if (chosen == null) return null;
+                long waitMs = android.os.SystemClock.elapsedRealtime() - t0;
+                long convertStart = android.os.SystemClock.elapsedRealtime();
                 long tsNs = 0;
                 try { tsNs = chosen.getTimestamp(); } catch (Throwable ignored) { }
+                int iw = chosen.getWidth(), ih = chosen.getHeight();
+                Bitmap dst = acquireOwnedBitmap(iw, ih);
                 Bitmap bitmap;
                 try {
-                    bitmap = rgba8888ImageToBitmap(chosen);
+                    bitmap = rgba8888ImageToBitmap(chosen, dst);
                 } finally {
                     try { chosen.close(); } catch (Throwable ignored) { }
                 }
-                if (bitmap == null) return null;
+                long convertMs = android.os.SystemClock.elapsedRealtime() - convertStart;
+                if (bitmap == null) {
+                    releaseOwnedUnused(dst);
+                    if (countHeld) {
+                        synchronized (frameLock) {
+                            convertingCount--;
+                            countHeld = false;
+                            frameLock.notifyAll();
+                        }
+                    }
+                    lastWaitMs = waitMs;
+                    lastConvertMs = convertMs;
+                    lastTotalMs = android.os.SystemClock.elapsedRealtime() - t0;
+                    lastFresh = false;
+                    T_LAST_FRESH.set(false);
+                    return null;
+                }
+                Bitmap result = bitmap;
+                long resultTs = tsNs;
+                boolean superseded = false;
                 synchronized (frameLock) {
-                    snapshot = new Snapshot(bitmap, tsNs);
-                    snapshotSeq++;
+                    convertingCount--;
+                    countHeld = false;
+                    if (snapshot != null && snapshot.seq > chosenSeq) {
+                        // 转换期间另一线程已发布更新快照：不覆盖它，返回更新那张。
+                        superseded = true;
+                        result = snapshot.bitmap;
+                        resultTs = snapshot.tsNs;
+                    } else {
+                        snapshot = new Snapshot(bitmap, tsNs, chosenSeq);
+                    }
                     frameLock.notifyAll();
                 }
-                updateLatency(tsNs);
-                lastFrameLatencyMs = Math.max(lastFrameLatencyMs, 0);
-                return bitmap;
+                if (superseded) recycleOrReuse(bitmap);
+                updateLatency(resultTs);
+                lastWaitMs = waitMs;
+                lastConvertMs = convertMs;
+                lastTotalMs = android.os.SystemClock.elapsedRealtime() - t0;
+                lastFresh = true;
+                T_LAST_FRESH.set(true);
+                return result;
             } catch (Exception | Error e) {
                 if (chosen != null) {
                     try { chosen.close(); } catch (Throwable ignored) { }
                 }
+                if (countHeld) {
+                    synchronized (frameLock) {
+                        convertingCount--;
+                        frameLock.notifyAll();
+                    }
+                }
                 e.printStackTrace();
+                lastFresh = false;
+                T_LAST_FRESH.set(false);
                 return null;
             }
+        }
+    }
+
+    /** 转换失败或未采用的已拥有 Bitmap：交回复用池（服务已停时直接 recycle）。 */
+    private static void releaseOwnedUnused(Bitmap bitmap) {
+        if (bitmap == null) return;
+        if (!recycleOrReuse(bitmap)) {
+            try { bitmap.recycle(); } catch (Throwable ignored) { }
         }
     }
 
@@ -367,42 +542,45 @@ public class CaptureService extends Service {
         }
     }
 
-    private static Bitmap rgba8888ImageToBitmap(Image image) {
+    /**
+     * RGBA_8888 Image → 已拥有的可复用 Bitmap。2263：优先 native 整块拷贝（可处理任意
+     * rowStride/pixelStride，无 Java 大数组）；native 失败才走 Java 兜底。
+     */
+    private static Bitmap rgba8888ImageToBitmap(Image image, Bitmap dst) {
         if (image.getFormat() != PixelFormat.RGBA_8888) {
             throw new IllegalArgumentException("Image format must be RGBA_8888");
         }
-
-        Image.Plane plane = image.getPlanes()[0]; // RGBA 只有 1 个 Plane
-        ByteBuffer buffer = plane.getBuffer();
         int width = image.getWidth();
         int height = image.getHeight();
+        if (dst == null || dst.isRecycled() || dst.getWidth() != width || dst.getHeight() != height) {
+            return null;
+        }
+        Image.Plane plane = image.getPlanes()[0]; // RGBA 只有 1 个 Plane
+        ByteBuffer buffer = plane.getBuffer();
         int pixelStride = plane.getPixelStride(); // 通常为 4（RGBA=4字节）
-        int rowStride = plane.getRowStride();     // 每行的字节数（可能包含 padding）
-
-        // 创建 Bitmap（ARGB_8888 格式）
-        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-
-        // 检查是否有行填充（rowStride != width * pixelStride）
+        int rowStride = plane.getRowStride();     // 每行字节数（可能含 padding）
+        lastPixelStride = pixelStride;
+        lastRowStride = rowStride;
+        try {
+            int rc = top.bogey.touch_tool.utils.DisplayUtil.nativeCopyRgbaToBitmap(
+                    dst, buffer, width, height, pixelStride, rowStride);
+            if (rc == 0) return dst;
+        } catch (Throwable ignored) {
+        }
+        // native 兜底（极少走）：旧 Java 路径，填充时仍会分配中间数组。
+        buffer.rewind();
         if (rowStride == width * pixelStride) {
-            // 无填充：直接复制整个缓冲区
-            bitmap.copyPixelsFromBuffer(buffer);
+            dst.copyPixelsFromBuffer(buffer);
         } else {
-            // 有填充：按行整块搬运（性能优化 #2）。
-            // 原实现逐像素解包 RGBA 再 setPixels，1080p 约 260 万次 Java 循环 ≈ 100ms，
-            // 且发生在 synchronized 截屏路径上，并发截屏全部串行排队。
-            // 现改为：每行只做一次 arraycopy 去掉尾部 padding，最后一次性 copyPixelsFromBuffer，
-            // 热点机上实测 ~10ms，锁持有时间同步缩短一个数量级。
             int rowBytes = width * pixelStride;
             byte[] packed = new byte[rowBytes * height];
             byte[] rowBuf = new byte[rowStride];
-            buffer.rewind();
             for (int y = 0; y < height; y++) {
-                buffer.get(rowBuf); // 一次取整行（含 padding）
+                buffer.get(rowBuf);
                 System.arraycopy(rowBuf, 0, packed, y * rowBytes, rowBytes);
             }
-            bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(packed));
+            dst.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(packed));
         }
-
-        return bitmap;
+        return dst;
     }
 }
