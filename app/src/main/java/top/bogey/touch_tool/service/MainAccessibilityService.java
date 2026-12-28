@@ -1877,35 +1877,41 @@ public class MainAccessibilityService extends AccessibilityService {
             // 自动停机回退，不影响后续来源
             long t0 = SystemClock.elapsedRealtime();
             Bitmap mirrorStaleFallback = null;
-            String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
-            if (err == null) {
-                Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
-                if (mirrored != null && !mirrored.isRecycled()) {
-                    if (!top.bogey.touch_tool.service.display.MainScreenMirror.lastFetchWaitTimedOut) {
-                        logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
-                        lastShotSource = "主屏镜像";
-                        lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
-                        lastShotFallback = "";
-                        return mirrored;
+            if (!top.bogey.touch_tool.utils.ShotPerf.circuitOpen("主屏镜像", 2, 30000L)
+                    && !top.bogey.touch_tool.utils.ShotPerf.circuitOpen("主屏镜像(等新帧超时)", 2, 30000L)) {
+                String err = top.bogey.touch_tool.service.display.MainScreenMirror.start();
+                if (err == null) {
+                    Bitmap mirrored = top.bogey.touch_tool.service.display.MainScreenMirror.getLatestMainFrame();
+                    if (mirrored != null && !mirrored.isRecycled()) {
+                        if (!top.bogey.touch_tool.service.display.MainScreenMirror.lastFetchWaitTimedOut) {
+                            logShotOk("主屏镜像", SystemClock.elapsedRealtime() - t0);
+                            lastShotSource = "主屏镜像";
+                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.MainScreenMirror.lastFrameLatencyMs;
+                            lastShotFallback = "";
+                            return mirrored;
+                        }
+                        // 输入动作后的新帧栅栏超时：镜像可能被 ROM 停帧或是旧画面。先尝试隐藏直采拿当前帧；
+                        // 直采也失败时仍把镜像 latest 作为旧行为兜底，不降低原有可用性。
+                        mirrorStaleFallback = mirrored;
+                        lastShotFallback = "主屏镜像输入后等新帧超时";
+                        top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像(等新帧超时)");
+                    } else {
+                        lastShotFallback = "主屏镜像暂无帧";
+                        top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像");
                     }
-                    // 输入动作后的新帧栅栏超时：镜像可能被 ROM 停帧或是旧画面。先尝试隐藏直采拿当前帧；
-                    // 直采也失败时仍把镜像 latest 作为旧行为兜底，不降低原有可用性。
-                    mirrorStaleFallback = mirrored;
-                    lastShotFallback = "主屏镜像输入后等新帧超时";
-                    top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像(等新帧超时)");
                 } else {
-                    lastShotFallback = "主屏镜像暂无帧";
+                    // 建屏失败（ROM 拒绝 shell 虚拟屏）：本会话不再反复尝试
+                    top.bogey.touch_tool.service.display.MainScreenMirror.banForSession();
+                    lastShotFallback = "主屏镜像不可用：" + err;
                     top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像");
                 }
             } else {
-                // 建屏失败（ROM 拒绝 shell 虚拟屏）：本会话不再反复尝试
-                top.bogey.touch_tool.service.display.MainScreenMirror.banForSession();
-                lastShotFallback = "主屏镜像不可用：" + err;
-                top.bogey.touch_tool.utils.ShotPerf.fail("主屏镜像");
+                lastShotFallback = "主屏镜像熔断中（连续失败/等新帧超时）";
             }
             // 隐藏 captureDisplay 直采（按需当前帧）：镜像失败/新帧超时后的紧邻兜底。
             // 连续失败 >=3 次则智能模式本会话不再白试；显式模式 8 仍可单独重测。
-            if (!top.bogey.touch_tool.service.display.HiddenDisplayCapture.isSmartDisabled()) {
+            if (!top.bogey.touch_tool.service.display.HiddenDisplayCapture.isSmartDisabled()
+                    && !top.bogey.touch_tool.utils.ShotPerf.circuitOpen("隐藏直采", 2, 20000L)) {
                 long tDirect = SystemClock.elapsedRealtime();
                 Bitmap direct = top.bogey.touch_tool.service.display.HiddenDisplayCapture.capture();
                 if (direct != null && !direct.isRecycled()) {
@@ -1927,34 +1933,43 @@ public class MainAccessibilityService extends AccessibilityService {
             }
             // H.264 帧流（screenrecord 通道，MIUI 未封）：常驻流硬件解码，取最新帧
             t0 = SystemClock.elapsedRealtime();
-            String h264Err = top.bogey.touch_tool.service.display.ShellFrameStream.start();
-            if (h264Err == null) {
-                Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
-                if (streamed != null && !streamed.isRecycled()) {
-                    logShotOk("H.264帧流", SystemClock.elapsedRealtime() - t0);
-                    lastShotSource = "H.264帧流";
-                            lastShotFrameAgeMs = top.bogey.touch_tool.service.display.ShellFrameStream.lastChainLatencyMs;
-                    lastShotFallback = "";
-                    return streamed;
+            if (!top.bogey.touch_tool.utils.ShotPerf.circuitOpen("H.264帧流", 2, 30000L)) {
+                String h264Err = top.bogey.touch_tool.service.display.ShellFrameStream.start();
+                if (h264Err == null) {
+                    Bitmap streamed = top.bogey.touch_tool.service.display.ShellFrameStream.getLatestMainFrame();
+                    if (streamed != null && !streamed.isRecycled()) {
+                        logShotOk("H.264帧流", SystemClock.elapsedRealtime() - t0);
+                        lastShotSource = "H.264帧流";
+                        lastShotFrameAgeMs = top.bogey.touch_tool.service.display.ShellFrameStream.lastChainLatencyMs;
+                        lastShotFallback = "";
+                        return streamed;
+                    }
+                    top.bogey.touch_tool.utils.ShotPerf.fail("H.264帧流");
+                    // 没取到：把帧流的实时状态留给诊断（分清是刚启动/重启中/真无帧）
+                    lastShotFallback = "帧流未命中（" + top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot() + "）";
+                } else {
+                    top.bogey.touch_tool.utils.ShotPerf.fail("H.264帧流");
+                    lastShotFallback = "帧流启动失败（" + h264Err + "）";
                 }
-                top.bogey.touch_tool.utils.ShotPerf.fail("H.264帧流");
-                // 没取到：把帧流的实时状态留给诊断（分清是刚启动/重启中/真无帧）
-                lastShotFallback = "帧流未命中（" + top.bogey.touch_tool.service.display.ShellFrameStream.diagSnapshot() + "）";
             } else {
-                top.bogey.touch_tool.utils.ShotPerf.fail("H.264帧流");
-                lastShotFallback = "帧流启动失败（" + h264Err + "）";
+                lastShotFallback = "H.264帧流熔断中（连续失败）";
             }
             long t1 = SystemClock.elapsedRealtime();
-            Bitmap shot = getScreenShotByAccessibility();
+            Bitmap shot = null;
             // screenShotAt >= t1-100ms 说明是本次新截（或 100ms 内缓存），可直接用；
             // 更旧的图说明无障碍被 1 秒频控挡了（返回旧缓存），换 screencap 兜底
-            if (shot != null && !shot.isRecycled() && screenShotAt >= t1 - SCREEN_SHOT_CACHE_MS) {
-                logShotOk("无障碍截屏", SystemClock.elapsedRealtime() - t1);
-                lastShotSource = "无障碍截屏";
-                lastShotFrameAgeMs = 0L;
-                return shot;
+            if (!top.bogey.touch_tool.utils.ShotPerf.circuitOpen("无障碍截屏", 2, 15000L)) {
+                shot = getScreenShotByAccessibility();
+                if (shot != null && !shot.isRecycled() && screenShotAt >= t1 - SCREEN_SHOT_CACHE_MS) {
+                    logShotOk("无障碍截屏", SystemClock.elapsedRealtime() - t1);
+                    lastShotSource = "无障碍截屏";
+                    lastShotFrameAgeMs = 0L;
+                    return shot;
+                }
+                top.bogey.touch_tool.utils.ShotPerf.fail("无障碍截屏");
+            } else {
+                lastShotFallback = "无障碍截屏熔断中（连续失败）";
             }
-            top.bogey.touch_tool.utils.ShotPerf.fail("无障碍截屏");
             shot = getScreenShotByShellCap();
             if (shot != null) {
                 logShotOk("shell 截屏", SystemClock.elapsedRealtime() - t1);
@@ -1967,7 +1982,7 @@ public class MainAccessibilityService extends AccessibilityService {
         // 模式 0/1 均可走录屏；模式 2 只用无障碍截屏
         if (mode != 2) {
             boolean captureEnabled = isCaptureEnabled();
-            if (captureEnabled) {
+            if (captureEnabled && !top.bogey.touch_tool.utils.ShotPerf.circuitOpen("录屏", 2, 15000L)) {
                 long t0 = SystemClock.elapsedRealtime();
                 Bitmap cap = getScreenShotByCapture();
                 if (cap != null && !cap.isRecycled()) {
@@ -1980,6 +1995,8 @@ public class MainAccessibilityService extends AccessibilityService {
                 top.bogey.touch_tool.utils.ShotPerf.fail("录屏");
                 lastShotFallback = "录屏取图失败/输入后无新帧（" + top.bogey.touch_tool.service.capture.CaptureService.diagSnapshot() + "）";
                 // 已授权但本次没有可用的新录屏帧：不重复弹授权，直接走下面的无障碍兜底。
+            } else if (captureEnabled) {
+                lastShotFallback = "录屏熔断中（连续失败）";
             }
             // 录屏模式未授权：补弹一次授权（下次取图生效），本次先回退无障碍截屏
             if (!captureEnabled && mode == 1) {

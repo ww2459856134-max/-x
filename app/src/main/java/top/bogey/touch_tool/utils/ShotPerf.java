@@ -18,6 +18,8 @@ public class ShotPerf {
     private static class Ring {
         final ArrayDeque<Long> samples = new ArrayDeque<>();
         long fail = 0;
+        int streak = 0;
+        long lastFailAt = 0;
     }
 
     private static final LinkedHashMap<String, Ring> rings = new LinkedHashMap<>();
@@ -37,13 +39,33 @@ public class ShotPerf {
             Ring r = rings.computeIfAbsent(channel, k -> new Ring());
             r.samples.addLast(ms);
             while (r.samples.size() > CAP) r.samples.pollFirst();
+            r.streak = 0;
         }
     }
 
     public static void fail(String channel) {
         if (!enabled()) return;
         synchronized (rings) {
-            rings.computeIfAbsent(channel, k -> new Ring()).fail++;
+            Ring r = rings.computeIfAbsent(channel, k -> new Ring());
+            r.fail++;
+            r.streak++;
+            r.lastFailAt = SystemClock.elapsedRealtime();
+        }
+    }
+
+    /** Phase3 熔断：某通道连续失败达到阈值后，冷却期内跳过高优先级尝试；成功后自动恢复。 */
+    public static boolean circuitOpen(String channel, int streakThreshold, long cooldownMs) {
+        synchronized (rings) {
+            Ring r = rings.get(channel);
+            if (r == null || r.streak < streakThreshold) return false;
+            return SystemClock.elapsedRealtime() - r.lastFailAt < cooldownMs;
+        }
+    }
+
+    public static int failStreak(String channel) {
+        synchronized (rings) {
+            Ring r = rings.get(channel);
+            return r == null ? 0 : r.streak;
         }
     }
 
@@ -89,6 +111,7 @@ public class ShotPerf {
                         .append("ms，max=").append(n > 0 ? sorted[n - 1] : 0)
                         .append("ms");
                 if (e.getValue().fail > 0) sb.append("，失败 ").append(e.getValue().fail);
+                if (e.getValue().streak > 0) sb.append("，连败 ").append(e.getValue().streak);
             }
             return sb.toString() + "\n" + rawStatsLine();
         }
