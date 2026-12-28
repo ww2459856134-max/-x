@@ -104,7 +104,6 @@ final class HiddenDisplayCaptureEngine {
     // ---------------- Android 12+ DisplayCaptureArgs 路径 ----------------
 
     private static Bitmap tryCaptureArgs(String className, int w, int h, StringBuilder diag, String label) {
-        Object args = null;
         try {
             Class<?> captureClass = Class.forName(className);
             Class<?> argsClass = Class.forName(className + "$DisplayCaptureArgs");
@@ -114,6 +113,29 @@ final class HiddenDisplayCaptureEngine {
                 append(diag, label + " 无主屏 token", null);
                 return null;
             }
+            // 2268：Android 16 QPR2 / 17 的 DPU 生产化回读。先请求 CAPTURE_MODE_REQUIRE_OPTIMIZED=1；
+            // 系统若无法走优化路径会抛异常/返回空，必须以普通模式重试，不能直接丢掉直采。
+            boolean[] optimizedApplied = new boolean[1];
+            Bitmap b = captureArgsOnce(captureClass, argsClass, builderClass, token, w, h,
+                    true, optimizedApplied, diag, label);
+            if (b != null) return b;
+            if (optimizedApplied[0]) {
+                append(diag, label + " optimized失败→普通重试", null);
+                return captureArgsOnce(captureClass, argsClass, builderClass, token, w, h,
+                        false, new boolean[1], diag, label);
+            }
+            return null;
+        } catch (Throwable t) {
+            append(diag, label, t);
+            return null;
+        }
+    }
+
+    private static Bitmap captureArgsOnce(Class<?> captureClass, Class<?> argsClass, Class<?> builderClass,
+                                         IBinder token, int w, int h, boolean requestOptimized,
+                                         boolean[] optimizedApplied, StringBuilder diag, String label) {
+        Object args = null;
+        try {
             // 隐藏框架的 Builder 构造器/方法在部分 ROM 上不是 public，必须走 getDeclared* + setAccessible。
             java.lang.reflect.Constructor<?> builderCtor = builderClass.getDeclaredConstructor(IBinder.class);
             builderCtor.setAccessible(true);
@@ -123,6 +145,16 @@ final class HiddenDisplayCaptureEngine {
                 setSize.setAccessible(true);
                 setSize.invoke(builder, w, h);
             } catch (Throwable ignored) {
+            }
+            if (requestOptimized) {
+                try {
+                    Method setMode = builderClass.getDeclaredMethod("setCaptureMode", int.class);
+                    setMode.setAccessible(true);
+                    setMode.invoke(builder, 1); // CAPTURE_MODE_REQUIRE_OPTIMIZED
+                    optimizedApplied[0] = true;
+                } catch (Throwable ignored) {
+                    // 旧系统/该 Builder 版本没有 optimized flag：不伪造成功，直接走普通 capture。
+                }
             }
             Method build = builderClass.getDeclaredMethod("build");
             build.setAccessible(true);
@@ -135,10 +167,10 @@ final class HiddenDisplayCaptureEngine {
                 append(diag, label + " 返回空 buffer", null);
                 return null;
             }
-            append(diag, label + "✅", null);
+            append(diag, label + (requestOptimized && optimizedApplied[0] ? "✅optimized" : "✅"), null);
             return bitmap;
         } catch (Throwable t) {
-            append(diag, label, t);
+            append(diag, label + (requestOptimized && optimizedApplied[0] ? " optimized" : ""), t);
             return null;
         } finally {
             if (args != null) {
@@ -158,6 +190,18 @@ final class HiddenDisplayCaptureEngine {
      * 用动态 Proxy 实现 OutcomeReceiver，反射调用以免在旧系统上引用不存在的类型。
      */
     private static Bitmap tryAsyncScreenCapture(StringBuilder diag, String label) {
+        boolean[] optimizedApplied = new boolean[1];
+        Bitmap b = tryAsyncScreenCaptureOnce(diag, label, true, optimizedApplied);
+        if (b != null) return b;
+        if (optimizedApplied[0]) {
+            append(diag, label + " optimized失败→普通重试", null);
+            return tryAsyncScreenCaptureOnce(diag, label, false, new boolean[1]);
+        }
+        return null;
+    }
+
+    private static Bitmap tryAsyncScreenCaptureOnce(StringBuilder diag, String label,
+                                                    boolean requestOptimized, boolean[] optimizedApplied) {
         try {
             Class<?> screenCaptureClass = Class.forName("android.window.ScreenCapture");
             Class<?> paramsClass = Class.forName("android.window.ScreenCapture$ScreenCaptureParams");
@@ -165,6 +209,15 @@ final class HiddenDisplayCaptureEngine {
             java.lang.reflect.Constructor<?> builderCtor = builderClass.getDeclaredConstructor(int.class);
             builderCtor.setAccessible(true);
             Object builder = builderCtor.newInstance(0);
+            if (requestOptimized) {
+                try {
+                    Method setMode = builderClass.getDeclaredMethod("setCaptureMode", int.class);
+                    setMode.setAccessible(true);
+                    setMode.invoke(builder, 1); // CAPTURE_MODE_REQUIRE_OPTIMIZED
+                    optimizedApplied[0] = true;
+                } catch (Throwable ignored) {
+                }
+            }
             Method build = builderClass.getDeclaredMethod("build");
             build.setAccessible(true);
             Object params = build.invoke(builder);
@@ -204,7 +257,7 @@ final class HiddenDisplayCaptureEngine {
                 try {
                     Bitmap b = hardwareResultToSoftware(directResult);
                     if (b != null) {
-                        append(diag, label + "✅", null);
+                        append(diag, label + (requestOptimized && optimizedApplied[0] ? "✅optimized" : "✅"), null);
                         return b;
                     }
                 } catch (Throwable ignored) {
@@ -224,10 +277,10 @@ final class HiddenDisplayCaptureEngine {
                 append(diag, label + " 返回空 buffer", null);
                 return null;
             }
-            append(diag, label + "✅", null);
+            append(diag, label + (requestOptimized && optimizedApplied[0] ? "✅optimized" : "✅"), null);
             return bitmap;
         } catch (Throwable t) {
-            append(diag, label, t);
+            append(diag, label + (requestOptimized && optimizedApplied[0] ? " optimized" : ""), t);
             return null;
         }
     }
