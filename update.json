@@ -1,21 +1,21 @@
 {
   "manifestVersion": 2,
-  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk",
   "apkUrls": [
-    "https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261228_2356/touchtool-b.apk"
+    "https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk",
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_0014/touchtool-b.apk"
   ],
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "Phase0+Phase1 第一阶段（2266）：主屏镜像 raw-first，发布快照不再预拷贝 Bitmap，仅旧 Bitmap API 需要时懒材料化；原始帧找色直读不材料化；原生模板/特征/找色接入 raw override 桥；ShotPerf 增加原始帧直读命中、回退与省拷贝统计并在截图诊断输出。",
-  "sha256": "c8f261ba4337a0d3f9d59e0473eac2d3f280c1819f5e0025e160bbaea0c680c7",
-  "size": 67026878,
-  "versionCode": 202612511,
-  "versionName": "261228_2356",
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjM1Ni90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjhfMjM1Ni90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOF8yMzU2L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiJQaGFzZTArUGhhc2UxIOesrOS4gOmYtuaute+8iDIyNjbvvInvvJrkuLvlsY/plZzlg48gcmF3LWZpcnN077yM5Y+R5biD5b+r54Wn5LiN5YaN6aKE5ou36LSdIEJpdG1hcO+8jOS7heaXpyBCaXRtYXAgQVBJIOmcgOimgeaXtuaHkuadkOaWmeWMlu+8m+WOn+Wni+W4p+aJvuiJsuebtOivu+S4jeadkOaWmeWMlu+8m+WOn+eUn+aooeadvy/nibnlvoEv5om+6Imy5o6l5YWlIHJhdyBvdmVycmlkZSDmoaXvvJtTaG90UGVyZiDlop7liqDljp/lp4vluKfnm7Tor7vlkb3kuK3jgIHlm57pgIDkuI7nnIHmi7fotJ3nu5/orqHlubblnKjmiKrlm77or4rmlq3ovpPlh7rjgIIiLCJzaGEyNTYiOiJjOGYyNjFiYTQzMzdhMGQzZjlkNTllMDQ3M2VhYzJkM2YyODBjMTgxOWY1ZTAwMjVlMTYwYmJhZWEwYzY4MGM3Iiwic2l6ZSI6NjcwMjY4NzgsInZlcnNpb25Db2RlIjoyMDI2MTI1MTEsInZlcnNpb25OYW1lIjoiMjYxMjI4XzIzNTYifQ==",
-  "signature": "MEYCIQDBxj7ZbDWJLiSokQhY0hNBb9YoR3YRoo1PrG/BFl8haQIhAMwCROV1eTmmVQn8gaGp71o/LAM/S9sOdiEk5MOjIxDv"
+  "notes": "Phase3 动态熔断选路（2267）：ShotPerf 报告连续失败 streak；智能模式主屏镜像、隐藏直采、H264、无障碍、录屏在连续失败冷却期内自动跳过，成功后自动恢复；保留各通道原有优先顺序。",
+  "sha256": "0b8b613ee72f44f27890da107883d7001a5a83ad16f19b28fa7b660d4a790b5d",
+  "size": 67027678,
+  "versionCode": 202612522,
+  "versionName": "261229_0014",
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMDAxNC90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMDE0L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMDE0L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMDE0L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMDAxNC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMDE0L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8wMDE0L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiJQaGFzZTMg5Yqo5oCB54aU5pat6YCJ6Lev77yIMjI2N++8ie+8mlNob3RQZXJmIOaKpeWRiui/nue7reWksei0pSBzdHJlYWvvvJvmmbrog73mqKHlvI/kuLvlsY/plZzlg4/jgIHpmpDol4/nm7Tph4fjgIFIMjY044CB5peg6Zqc56KN44CB5b2V5bGP5Zyo6L+e57ut5aSx6LSl5Ya35Y205pyf5YaF6Ieq5Yqo6Lez6L+H77yM5oiQ5Yqf5ZCO6Ieq5Yqo5oGi5aSN77yb5L+d55WZ5ZCE6YCa6YGT5Y6f5pyJ5LyY5YWI6aG65bqP44CCIiwic2hhMjU2IjoiMGI4YjYxM2VlNzJmNDRmMjc4OTBkYTEwNzg4M2Q3MDAxYTVhODNhZDE2ZjE5YjI4ZmE3YjY2MGQ0YTc5MGI1ZCIsInNpemUiOjY3MDI3Njc4LCJ2ZXJzaW9uQ29kZSI6MjAyNjEyNTIyLCJ2ZXJzaW9uTmFtZSI6IjI2MTIyOV8wMDE0In0=",
+  "signature": "MEQCIAMeiQH3MWqUWrlffIK/vjbgLH7zk5BJ0+ctM4zAOKAHAiBTMS71162jXQkGvBcDQCH/bVn8qriGF+sljsaiv6aJww=="
 }
