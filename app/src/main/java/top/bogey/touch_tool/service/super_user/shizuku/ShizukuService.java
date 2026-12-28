@@ -729,8 +729,8 @@ public class ShizukuService extends IShizukuService.Stub {
             }
             // 途径2：Display 实例字段里的 IBinder（mToken 等，部分 ROM 方法被删但字段还在）
             for (java.lang.reflect.Field f : org.lsposed.hiddenapibypass.HiddenApiBypass
-                    .getDeclaredFields(android.view.Display.class)) {
-                if (f.getType() == IBinder.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    .getInstanceFields(android.view.Display.class)) {
+                if (f.getType() == IBinder.class) {
                     f.setAccessible(true);
                     Object r = f.get(d);
                     if (r instanceof IBinder) {
