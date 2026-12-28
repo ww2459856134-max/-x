@@ -471,17 +471,17 @@ public class ToolView extends Fragment {
                 break;
             }
         }
-        // 文案面向使用场景而非实现细节：先说「适合什么」，实现收进括号
-        String[] modes = {"智能 · 自动选最快通道（推荐）\n失败逐级回退：镜像→直采→H.264→无障碍→录屏，日常无需改动",
-                "隐藏直采 · 现截现取，最抗滞后\n每次截当前画面、无缓存；适合按需识图（失败自动退系统截屏）",
-                "主屏镜像 · 连续盯屏最快\n常驻虚拟屏逐帧收图，帧延迟毫秒级；适合等动画、追变化（Shizuku 建屏）",
-                "H.264 帧流 · 视频流低延迟\n常驻编码解码取帧；适合长时间高频取图，CPU 占用略高",
-                "无障碍1 · 后台预截省电\n后台每秒预截一张，取图命中缓存≈0ms；适合画面变化慢的场景",
-                "无障碍截屏 · 系统原生兜底\n兼容性最好，但受系统 1 秒频率限制，速度快不起来",
-                "录屏 · MediaProjection 逐帧\n需系统授权一次；失败自动退无障碍截屏"};
+        // 文案一行一条：场景名 · 核心特点；实现细节不进弹窗，避免折行挤成段落
+        String[] modes = {"智能 · 自动选最快通道，失败自动回退（推荐）",
+                "隐藏直采 · 现截现取无缓存，最抗滞后",
+                "主屏镜像 · 常驻虚拟屏，连续盯屏最快",
+                "H.264 帧流 · 常驻视频流，高频取图",
+                "无障碍1 · 后台每秒预截，命中≈0ms",
+                "无障碍截屏 · 系统原生兜底，1 秒一帧",
+                "录屏 · 需授权一次，失败退无障碍"};
         String[] labels = {"智能", "隐藏直采", "主屏镜像", "H.264帧流", "无障碍1", "无障碍截屏", "录屏"};
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
-                .setTitle("主屏截图模式（当前：" + labels[currentPos] + "）")
+                .setTitle("主屏截图模式")
                 .setSingleChoiceItems(modes, currentPos, (d, which) -> {
                     int value = SHOT_MODE_VALUES[which];
                     top.bogey.touch_tool.bean.save.setting.SettingSaver.VD_MAIN_SHOT_MODE.set(value);
