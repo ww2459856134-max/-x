@@ -102,6 +102,7 @@ public final class AppUpdater {
     private static final String KEY_LAST_CHECK = "last_check";
     private static final String KEY_ANNOUNCED = "announced";
     private static final String KEY_IGNORED = "ignored_version";
+    private static final String KEY_AUTO_INSTALL = "auto_install";
     private static final long AUTO_CHECK_INTERVAL = 6L * 60L * 60L * 1000L;
     private static final long MANIFEST_LIMIT = 128L * 1024L;
     private static final int CONNECT_TIMEOUT_MS = 2000;
@@ -267,6 +268,16 @@ public final class AppUpdater {
         root.addView(row, rowParams);
 
         sheetRef.set(showAsBottomSheet(activity, root, true));
+    }
+
+    /** 下载完成后是否自动静默安装（默认开）。 */
+    public static boolean isAutoInstall(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_INSTALL, true);
+    }
+
+    public static void setAutoInstall(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_AUTO_INSTALL, enabled).apply();
+        diag(context, "auto install " + (enabled ? "enabled" : "disabled"));
     }
 
     public static void scheduleBackgroundCheck(Context context) {
@@ -2080,25 +2091,43 @@ public final class AppUpdater {
         ShizukuState shizukuState = shizuku == null ? null : shizuku.refresh();
         boolean shizukuReady = shizukuState != null && shizukuState.getReady();
 
-        // 2285 下载完成后自动安装：SHA-256 与签名校验已通过，Shizuku/Root 可用时
-        // 跳过确认弹窗直接静默安装；仅系统安装器路径需要用户确认（系统限制）。
-        if (shizukuReady) {
+        // 2285/2286 下载完成后自动安装：SHA-256 与签名校验已通过，开关开启且
+        // Shizuku/Root 可用时跳过确认弹窗直接静默安装；否则走下方确认卡片。
+        if (isAutoInstall(activity) && shizukuReady) {
             Toast.makeText(activity, "下载完成，正在通过 Shizuku 静默安装…", Toast.LENGTH_LONG).show();
             installViaShizuku(activity, release, file, shizuku);
             return;
         }
-        if (silent) {
+        if (isAutoInstall(activity) && silent) {
             Toast.makeText(activity, "下载完成，正在静默安装…", Toast.LENGTH_LONG).show();
             installSilent(activity, release, file);
             return;
         }
 
+        String primaryText;
+        String secondaryText = null;
         String tip;
-        Runnable primaryAction = () -> installSystem(activity, file);
-        if (shizukuState != null && shizukuState.getInstalled())
-            tip = "将打开系统安装界面，请确认安装。\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。";
-        else
+        Runnable primaryAction;
+        Runnable secondaryAction = null;
+        if (shizukuReady) {
+            primaryText = "Shizuku 安装";
+            primaryAction = () -> installViaShizuku(activity, release, file, shizuku);
+            secondaryText = "系统安装";
+            secondaryAction = () -> installSystem(activity, file);
+            tip = "可通过 Shizuku 静默安装（推荐），也可以打开系统安装器。";
+        } else if (silent) {
+            primaryText = "静默安装";
+            primaryAction = () -> installSilent(activity, release, file);
+            secondaryText = "系统安装";
+            secondaryAction = () -> installSystem(activity, file);
+            tip = "可通过超级用户（Shizuku/Root）静默安装，失败时自动回退系统安装器。";
+        } else {
+            primaryText = "系统安装";
+            primaryAction = () -> installSystem(activity, file);
             tip = "将打开系统安装界面，请确认安装。";
+            if (shizukuState != null && shizukuState.getInstalled())
+                tip += "\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。";
+        }
 
         final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
                 new AtomicReference<>();
@@ -2106,7 +2135,7 @@ public final class AppUpdater {
             if (sheetRef.get() != null) sheetRef.get().dismiss();
         };
         View content = buildInstallContent(activity, release, tip,
-                "系统安装", null, primaryAction, null, dismiss);
+                primaryText, secondaryText, primaryAction, secondaryAction, dismiss);
         sheetRef.set(showAsBottomSheet(activity, content, true));
     }
 

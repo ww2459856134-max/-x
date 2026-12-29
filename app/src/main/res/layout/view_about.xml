@@ -85,6 +85,17 @@
                 app:icon="@drawable/icon_download"
                 app:title="@string/app_setting_check_update" />
 
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetSwitch
+                android:id="@+id/autoInstallSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_auto_install_desc"
+                app:icon="@drawable/icon_download"
+                app:title="@string/about_auto_install" />
+
             <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
                 android:id="@+id/releaseNotes"
                 android:layout_width="match_parent"

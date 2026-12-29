@@ -49,6 +49,11 @@ public class AboutView extends Fragment {
         // 应用信息：检查更新（复用既有 AppUpdater）
         binding.checkUpdate.setOnClickListener(v -> AppUpdater.check(activity, true));
 
+        // 应用信息：下载后自动安装开关（默认开）
+        binding.autoInstallSwitch.setChecked(AppUpdater.isAutoInstall(activity));
+        binding.autoInstallSwitch.setOnSwitchClickListener(v ->
+                AppUpdater.setAutoInstall(activity, binding.autoInstallSwitch.isChecked()));
+
         // 应用信息：更新日志 → GitHub Releases
         binding.releaseNotes.setOnClickListener(v -> openUrl(GITHUB_URL + "/releases"));
 
