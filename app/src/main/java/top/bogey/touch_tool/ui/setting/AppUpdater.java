@@ -2080,30 +2080,25 @@ public final class AppUpdater {
         ShizukuState shizukuState = shizuku == null ? null : shizuku.refresh();
         boolean shizukuReady = shizukuState != null && shizukuState.getReady();
 
-        String primaryText;
-        String secondaryText = null;
-        String tip;
-        Runnable primaryAction;
-        Runnable secondaryAction = null;
+        // 2285 下载完成后自动安装：SHA-256 与签名校验已通过，Shizuku/Root 可用时
+        // 跳过确认弹窗直接静默安装；仅系统安装器路径需要用户确认（系统限制）。
         if (shizukuReady) {
-            primaryText = "Shizuku 安装";
-            primaryAction = () -> installViaShizuku(activity, release, file, shizuku);
-            secondaryText = "系统安装";
-            secondaryAction = () -> installSystem(activity, file);
-            tip = "可通过 Shizuku 静默安装（推荐），也可以打开系统安装器。";
-        } else if (silent) {
-            primaryText = "静默安装";
-            primaryAction = () -> installSilent(activity, release, file);
-            secondaryText = "系统安装";
-            secondaryAction = () -> installSystem(activity, file);
-            tip = "可通过超级用户（Shizuku/Root）静默安装，失败时自动回退系统安装器。";
-        } else {
-            primaryText = "系统安装";
-            primaryAction = () -> installSystem(activity, file);
-            tip = "将打开系统安装界面，请确认安装。";
-            if (shizukuState != null && shizukuState.getInstalled())
-                tip += "\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。";
+            Toast.makeText(activity, "下载完成，正在通过 Shizuku 静默安装…", Toast.LENGTH_LONG).show();
+            installViaShizuku(activity, release, file, shizuku);
+            return;
         }
+        if (silent) {
+            Toast.makeText(activity, "下载完成，正在静默安装…", Toast.LENGTH_LONG).show();
+            installSilent(activity, release, file);
+            return;
+        }
+
+        String tip;
+        Runnable primaryAction = () -> installSystem(activity, file);
+        if (shizukuState != null && shizukuState.getInstalled())
+            tip = "将打开系统安装界面，请确认安装。\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。";
+        else
+            tip = "将打开系统安装界面，请确认安装。";
 
         final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
                 new AtomicReference<>();
@@ -2111,7 +2106,7 @@ public final class AppUpdater {
             if (sheetRef.get() != null) sheetRef.get().dismiss();
         };
         View content = buildInstallContent(activity, release, tip,
-                primaryText, secondaryText, primaryAction, secondaryAction, dismiss);
+                "系统安装", null, primaryAction, null, dismiss);
         sheetRef.set(showAsBottomSheet(activity, content, true));
     }
 
