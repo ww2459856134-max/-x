@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
@@ -98,7 +99,7 @@ public class FindNodeAction extends FindExecuteAction {
                 result = new ArrayList<>();
                 if (nodeInfo != null) result.add(nodeInfo);
             }
-            case 1, 2 -> {
+            case 1, 2, 4, 5 -> {
                 PinArea area = getPinValue(runnable, areaPin);
                 NodeInfo nodeInfo = NodeInfo.getActiveWindow();
                 if (nodeInfo == null) return false;
@@ -106,49 +107,41 @@ public class FindNodeAction extends FindExecuteAction {
                 String keyword;
                 int field;
                 Pin modePin;
-                if (type.getIndex() == 1) {
-                    PinObject text = getPinValue(runnable, textPin);
-                    keyword = text.toString();
-                    field = FIELD_TEXT;
-                    modePin = textModePin;
-                } else {
-                    PinObject id = getPinValue(runnable, idPin);
-                    keyword = id.toString();
-                    field = FIELD_ID;
-                    modePin = idModePin;
+                switch (type.getIndex()) {
+                    case 1 -> {
+                        PinObject text = getPinValue(runnable, textPin);
+                        keyword = text.toString();
+                        field = FIELD_TEXT;
+                        modePin = textModePin;
+                    }
+                    case 2 -> {
+                        PinObject id = getPinValue(runnable, idPin);
+                        keyword = id.toString();
+                        field = FIELD_ID;
+                        modePin = idModePin;
+                    }
+                    case 4 -> {
+                        PinObject className = getPinValue(runnable, classPin);
+                        keyword = className.toString();
+                        field = FIELD_CLASS;
+                        modePin = classModePin;
+                    }
+                    default -> {
+                        PinObject desc = getPinValue(runnable, descPin);
+                        keyword = desc.toString();
+                        field = FIELD_DESC;
+                        modePin = descModePin;
+                    }
                 }
                 if (keyword.isEmpty()) return false;
                 int mode = modeIndex(modePin);
-                result = new ArrayList<>();
-                for (NodeInfo root : NodeInfo.getWindows()) {
-                    result.addAll(findByField(root, field, keyword, mode, area.getValue()));
-                }
+                result = searchByField(field, keyword, mode, area.getValue());
             }
             case 3 -> {
                 PinObject pathString = getPinValue(runnable, pathTextPin);
                 PinNodePathTextString path = new PinNodePathTextString(pathString.toString());
                 List<NodeInfo> findNodes = path.findNodes(NodeInfo.getWindows());
                 result = findNodes == null ? new ArrayList<>() : new ArrayList<>(findNodes);
-            }
-            case 4 -> {
-                PinArea area = getPinValue(runnable, areaPin);
-                PinObject className = getPinValue(runnable, classPin);
-                if (className.toString().isEmpty()) return false;
-                int mode = modeIndex(classModePin);
-                result = new ArrayList<>();
-                for (NodeInfo root : NodeInfo.getWindows()) {
-                    result.addAll(findByField(root, FIELD_CLASS, className.toString(), mode, area.getValue()));
-                }
-            }
-            case 5 -> {
-                PinArea area = getPinValue(runnable, areaPin);
-                PinObject desc = getPinValue(runnable, descPin);
-                if (desc.toString().isEmpty()) return false;
-                int mode = modeIndex(descModePin);
-                result = new ArrayList<>();
-                for (NodeInfo root : NodeInfo.getWindows()) {
-                    result.addAll(findByField(root, FIELD_DESC, desc.toString(), mode, area.getValue()));
-                }
             }
             case 6 -> {
                 // 多条件：文本/ID/类名/描述 全部生效，留空忽略
@@ -194,6 +187,62 @@ public class FindNodeAction extends FindExecuteAction {
     }
 
     // ==================== 统一字段匹配 ====================
+    /**
+     * 单字段查找主入口（安卓 13+/HyperOS 高版本兼容）：
+     * ① 激活窗口 + NodeInfo.findChildrenByXxx —— 与「控件是否存在」完全同源，
+     *    文本/ID 走框架快速检索 findAccessibilityNodeInfosByText/ByViewId（系统侧搜索，
+     *    不依赖 getChild() 逐层遍历）；高版本系统对无障碍 getChild() 跨应用遍历有限制，
+     *    纯手写遍历会漏检甚至全空，导致「查找控件」失败而「控件是否存在」正常。
+     * ② 全窗口 DFS 兜底 —— 保留多窗口搜索能力，覆盖框架检索不到的场景
+     *    （ID 简写、正则、精确模式、非激活窗口）。
+     * 结果统一去重 + 按所选匹配模式过滤，语义与历史版本一致。
+     */
+    private List<NodeInfo> searchByField(int field, String keyword, int mode, Rect area) {
+        List<NodeInfo> out = new ArrayList<>();
+        NodeInfo active = NodeInfo.getActiveWindow();
+        if (active != null) {
+            List<NodeInfo> found = switch (field) {
+                case FIELD_TEXT -> active.findChildrenByText(keyword, area);
+                case FIELD_ID -> active.findChildrenById(keyword, area);
+                case FIELD_CLASS -> active.findChildrenByClass(keyword, area);
+                default -> active.findChildrenByDesc(keyword, area);
+            };
+            if (found != null) {
+                for (NodeInfo node : found) {
+                    if (acceptByMode(node, field, keyword, mode)) out.add(node);
+                }
+            }
+        }
+        for (NodeInfo root : NodeInfo.getWindows()) {
+            out.addAll(findByField(root, field, keyword, mode, area));
+        }
+        return dedupe(out);
+    }
+
+    // 按所选匹配模式过滤（findChildrenByXxx 是包含/框架语义，正则/精确模式需收敛回所选语义）
+    private boolean acceptByMode(NodeInfo node, int field, String keyword, int mode) {
+        String value = fieldValue(node, field);
+        if (value == null) return false;
+        Pattern regex = null;
+        if (mode == 1) {
+            try {
+                regex = Pattern.compile(keyword);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return match(value, keyword, keyword.toLowerCase(), mode, regex, field);
+    }
+
+    private static String fieldValue(NodeInfo node, int field) {
+        return switch (field) {
+            case FIELD_TEXT -> node.text;
+            case FIELD_ID -> node.id;
+            case FIELD_CLASS -> node.clazz;
+            default -> node.desc;
+        };
+    }
+
     private List<NodeInfo> findByField(NodeInfo root, int field, String keyword, int mode, Rect area) {
         List<NodeInfo> out = new ArrayList<>();
         Pattern regex = null;
@@ -205,18 +254,48 @@ public class FindNodeAction extends FindExecuteAction {
             }
         }
         String lower = keyword.toLowerCase();
+        // 框架快速检索（仅文本/ID 的包含模式）：系统侧搜索，绕开 getChild() 遍历限制
+        out.addAll(fastSearch(root, field, keyword, mode, area));
+        for (NodeInfo node : dfsCollect(root, area)) {
+            String value = fieldValue(node, field);
+            if (value != null && match(value, keyword, lower, mode, regex, field)) out.add(node);
+        }
+        return out;
+    }
+
+    /**
+     * 框架快速检索：仅在根节点带原生 AccessibilityNodeInfo 且包含模式时可用。
+     * ID 要求全限定名（com.pkg:id/xxx），简写 ID 框架检索不到返回空，由 DFS 兜底。
+     */
+    private static List<NodeInfo> fastSearch(NodeInfo root, int field, String keyword, int mode, Rect area) {
+        List<NodeInfo> out = new ArrayList<>();
+        if (mode != 0 || root == null || root.node == null) return out;
+        if (field != FIELD_TEXT && field != FIELD_ID) return out;
+        List<android.view.accessibility.AccessibilityNodeInfo> list = null;
+        try {
+            list = field == FIELD_ID
+                    ? root.node.findAccessibilityNodeInfosByViewId(keyword)
+                    : root.node.findAccessibilityNodeInfosByText(keyword);
+        } catch (Throwable ignored) {
+        }
+        if (list == null) return out;
+        for (android.view.accessibility.AccessibilityNodeInfo ani : list) {
+            if (ani == null) continue;
+            NodeInfo node = new NodeInfo(ani);
+            if (inArea(node, area)) out.add(node);
+        }
+        return out;
+    }
+
+    // getChild() 深度优先枚举（区域过滤）
+    private static List<NodeInfo> dfsCollect(NodeInfo root, Rect area) {
+        List<NodeInfo> out = new ArrayList<>();
         ArrayDeque<NodeInfo> stack = new ArrayDeque<>();
         if (inArea(root, area)) stack.push(root);
         while (!stack.isEmpty()) {
             NodeInfo node = stack.pop();
             if (node == null) continue;
-            String value = switch (field) {
-                case FIELD_TEXT -> node.text;
-                case FIELD_ID -> node.id;
-                case FIELD_CLASS -> node.clazz;
-                default -> node.desc;
-            };
-            if (value != null && match(value, keyword, lower, mode, regex, field)) out.add(node);
+            out.add(node);
             for (NodeInfo child : node.getChildren()) {
                 if (inArea(child, area)) stack.push(child);
             }
@@ -238,6 +317,20 @@ public class FindNodeAction extends FindExecuteAction {
         if (n == null || n.area == null) return false;
         if (area == null || area.isEmpty()) return true;
         return area.contains(n.area) || Rect.intersects(area, n.area);
+    }
+
+    // 去重：快速检索与 DFS 可能命中同一控件（框架侧与手写遍历各返回一份实例）
+    private static List<NodeInfo> dedupe(List<NodeInfo> nodes) {
+        LinkedHashMap<String, NodeInfo> map = new LinkedHashMap<>();
+        for (NodeInfo node : nodes) {
+            if (node == null) continue;
+            map.putIfAbsent(nodeKey(node), node);
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    private static String nodeKey(NodeInfo node) {
+        return node.clazz + "|" + node.id + "|" + node.text + "|" + node.desc + "|" + (node.area == null ? "null" : node.area.toShortString());
     }
 
     // ==================== 多条件查找 ====================
@@ -276,21 +369,40 @@ public class FindNodeAction extends FindExecuteAction {
     }
 
     private List<NodeInfo> findByConditions(NodeInfo root, List<Condition> conditions, boolean any, Rect area) {
+        // 候选收集：getChild() DFS + 框架快速检索（文本/ID 条件）。
+        // 高版本系统 getChild() 跨应用遍历受限时 DFS 会漏检，快速检索兜底
+        LinkedHashMap<String, NodeInfo> candidates = new LinkedHashMap<>();
+        for (NodeInfo node : dfsCollect(root, area)) {
+            candidates.putIfAbsent(nodeKey(node), node);
+        }
+        if (root != null && root.node != null) {
+            for (Condition condition : conditions) {
+                if (condition.mode != 0) continue;
+                List<android.view.accessibility.AccessibilityNodeInfo> list = null;
+                try {
+                    list = condition.field == FIELD_ID
+                            ? root.node.findAccessibilityNodeInfosByViewId(condition.keyword)
+                            : condition.field == FIELD_TEXT
+                                    ? root.node.findAccessibilityNodeInfosByText(condition.keyword)
+                                    : null;
+                } catch (Throwable ignored) {
+                }
+                if (list == null) continue;
+                for (android.view.accessibility.AccessibilityNodeInfo ani : list) {
+                    if (ani == null) continue;
+                    NodeInfo node = new NodeInfo(ani);
+                    if (inArea(node, area)) candidates.putIfAbsent(nodeKey(node), node);
+                }
+            }
+        }
         List<NodeInfo> out = new ArrayList<>();
-        ArrayDeque<NodeInfo> stack = new ArrayDeque<>();
-        if (inArea(root, area)) stack.push(root);
-        while (!stack.isEmpty()) {
-            NodeInfo node = stack.pop();
-            if (node == null) continue;
+        for (NodeInfo node : candidates.values()) {
             int hit = 0;
             for (Condition condition : conditions) {
                 if (condition.test(node)) hit++;
             }
             boolean accept = any ? hit > 0 : hit == conditions.size();
             if (accept) out.add(node);
-            for (NodeInfo child : node.getChildren()) {
-                if (inArea(child, area)) stack.push(child);
-            }
         }
         return out;
     }
