@@ -1,66 +1,66 @@
 {
   "manifestVersion": 2,
-  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk",
+  "apkUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk",
   "apkUrls": [
-    "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk",
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b.apk"
+    "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk",
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b.apk"
   ],
   "channel": "stable",
   "minVersionCode": 0,
-  "notes": "## 优化\n- 「发现新版本」弹窗按钮收进内容区：忽略此版本与立即更新双按钮并排，GitHub 发布页与更新源改为底部链接\n- 下载进度弹窗重绘：状态行 + 大号百分比 + 圆角粗进度条\n## 修复\n- 安装确认弹窗不再打印「## 变更」「- 」原始标记，更新说明改为分组排版",
-  "sha256": "003599b244cf6975d68e87cfe2cda3669b1aa77b3267d89d4e9062e94797337d",
-  "size": 66664570,
-  "versionCode": 202612534,
-  "versionName": "261229_1527",
+  "notes": "## 优化\n- 检查更新加载弹窗改紧凑样式：圆形转圈 + 说明文字并排，去掉拉满宽的系统进度条",
+  "sha256": "5fb72b83056437b821477db39384bc4088bd96a0735023176da9fd551ccb0511",
+  "size": 66664622,
+  "versionCode": 202612535,
+  "versionName": "261229_1532",
   "patches": [
-    {
-      "baseCode": 202612532,
-      "baseSha256": "7e346ac3c7106eb548d52a4a093a88eca058225751f630694069a4642cfd5b1b",
-      "sha256": "b3fd3956310a385e11e4f47533ca3d16522079bde1618141720429467ea10d0f",
-      "size": 2820052,
-      "url": "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch",
-      "urls": [
-        "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch",
-        "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch",
-        "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch",
-        "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch",
-        "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch",
-        "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612532.patch"
-      ]
-    },
     {
       "baseCode": 202612533,
       "baseSha256": "2566caa6609ce3c3a87b1520a897515b32750fa8545c2c876689a7e904c4cd82",
-      "sha256": "a91eed3014718b1bc6e0386ed92cbd591a689a75c2787a9b4f3203b82e9c36ba",
-      "size": 2824173,
-      "url": "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
+      "sha256": "093849b5d3809bc7951cb486c5e043fd13311049c668131c50c3eb5b193135fe",
+      "size": 2823812,
+      "url": "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch",
       "urls": [
-        "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-        "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-        "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-        "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-        "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-        "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch"
+        "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch",
+        "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch",
+        "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch",
+        "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch",
+        "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch",
+        "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612533.patch"
+      ]
+    },
+    {
+      "baseCode": 202612534,
+      "baseSha256": "003599b244cf6975d68e87cfe2cda3669b1aa77b3267d89d4e9062e94797337d",
+      "sha256": "c042d7e83b96680161cfc3d8bc8ded4a9b6db9cb258949f50b053eb023994b7a",
+      "size": 2744846,
+      "url": "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+      "urls": [
+        "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+        "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+        "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+        "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+        "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+        "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch"
       ]
     }
   ],
-  "patchUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
+  "patchUrl": "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
   "patchUrls": [
-    "https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch",
-    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2279/touchtool-b-202612533.patch"
+    "https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+    "https://gh-proxy.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+    "https://gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+    "https://gh.monlor.com/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+    "https://edgeone.gh-proxy.org/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch",
+    "https://ghproxy.monkeyray.net/https://github.com/ww2459856134-max/-x/releases/download/261229_2280/touchtool-b-202612534.patch"
   ],
-  "patchSha256": "a91eed3014718b1bc6e0386ed92cbd591a689a75c2787a9b4f3203b82e9c36ba",
-  "patchSize": 2824173,
-  "patchBaseCode": 202612533,
-  "patchBaseSha256": "2566caa6609ce3c3a87b1520a897515b32750fa8545c2c876689a7e904c4cd82",
-  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiIjIyDkvJjljJZcbi0g44CM5Y+R546w5paw54mI5pys44CN5by556qX5oyJ6ZKu5pS26L+b5YaF5a655Yy677ya5b+955Wl5q2k54mI5pys5LiO56uL5Y2z5pu05paw5Y+M5oyJ6ZKu5bm25o6S77yMR2l0SHViIOWPkeW4g+mhteS4juabtOaWsOa6kOaUueS4uuW6lemDqOmTvuaOpVxuLSDkuIvovb3ov5vluqblvLnnqpfph43nu5jvvJrnirbmgIHooYwgKyDlpKflj7fnmb7liIbmr5QgKyDlnIbop5Lnspfov5vluqbmnaFcbiMjIOS/ruWkjVxuLSDlronoo4Xnoa7orqTlvLnnqpfkuI3lho3miZPljbDjgIwjIyDlj5jmm7TjgI3jgIwtIOOAjeWOn+Wni+agh+iusO+8jOabtOaWsOivtOaYjuaUueS4uuWIhue7hOaOkueJiCIsInBhdGNoQmFzZUNvZGUiOjIwMjYxMjUzMywicGF0Y2hCYXNlU2hhMjU2IjoiMjU2NmNhYTY2MDljZTNjM2E4N2IxNTIwYTg5NzUxNWIzMjc1MGZhODU0NWMyYzg3NjY4OWE3ZTkwNGM0Y2Q4MiIsInBhdGNoU2hhMjU2IjoiYTkxZWVkMzAxNDcxOGIxYmM2ZTAzODZlZDkyY2JkNTkxYTY4OWE3NWMyNzg3YTliNGYzMjAzYjgyZTljMzZiYSIsInBhdGNoU2l6ZSI6MjgyNDE3MywicGF0Y2hVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJwYXRjaFVybHMiOlsiaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwiaHR0cHM6Ly9naC1wcm94eS5jb20vaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwiaHR0cHM6Ly9naC1wcm94eS5vcmcvaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwiaHR0cHM6Ly9naC5tb25sb3IuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLTIwMjYxMjUzMy5wYXRjaCIsImh0dHBzOi8vZWRnZW9uZS5naC1wcm94eS5vcmcvaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwiaHR0cHM6Ly9naHByb3h5Lm1vbmtleXJheS5uZXQvaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIl0sInBhdGNoZXMiOlt7ImJhc2VDb2RlIjoyMDI2MTI1MzIsImJhc2VTaGEyNTYiOiI3ZTM0NmFjM2M3MTA2ZWI1NDhkNTJhNGEwOTNhODhlY2EwNTgyMjU3NTFmNjMwNjk0MDY5YTQ2NDJjZmQ1YjFiIiwic2hhMjU2IjoiYjNmZDM5NTYzMTBhMzg1ZTExZTRmNDc1MzNjYTNkMTY1MjIwNzliZGUxNjE4MTQxNzIwNDI5NDY3ZWExMGQwZiIsInNpemUiOjI4MjAwNTIsInVybCI6Imh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLTIwMjYxMjUzMi5wYXRjaCIsInVybHMiOlsiaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMyLnBhdGNoIiwiaHR0cHM6Ly9naC1wcm94eS5jb20vaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMyLnBhdGNoIiwiaHR0cHM6Ly9naC1wcm94eS5vcmcvaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMyLnBhdGNoIiwiaHR0cHM6Ly9naC5tb25sb3IuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjc5L3RvdWNodG9vbC1iLTIwMjYxMjUzMi5wYXRjaCIsImh0dHBzOi8vZWRnZW9uZS5naC1wcm94eS5vcmcvaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMyLnBhdGNoIiwiaHR0cHM6Ly9naHByb3h5Lm1vbmtleXJheS5uZXQvaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMyLnBhdGNoIl19LHsiYmFzZUNvZGUiOjIwMjYxMjUzMywiYmFzZVNoYTI1NiI6IjI1NjZjYWE2NjA5Y2UzYzNhODdiMTUyMGE4OTc1MTViMzI3NTBmYTg1NDVjMmM4NzY2ODlhN2U5MDRjNGNkODIiLCJzaGEyNTYiOiJhOTFlZWQzMDE0NzE4YjFiYzZlMDM4NmVkOTJjYmQ1OTFhNjg5YTc1YzI3ODdhOWI0ZjMyMDNiODJlOWMzNmJhIiwic2l6ZSI6MjgyNDE3MywidXJsIjoiaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwidXJscyI6WyJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2doLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2doLm1vbmxvci5jb20vaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyNzkvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwiaHR0cHM6Ly9lZGdlb25lLmdoLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2docHJveHkubW9ua2V5cmF5Lm5ldC9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI3OS90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giXX1dLCJzaGEyNTYiOiIwMDM1OTliMjQ0Y2Y2OTc1ZDY4ZTg3Y2ZlMmNkYTM2NjliMWFhNzdiMzI2N2Q4OWQ0ZTkwNjJlOTQ3OTczMzdkIiwic2l6ZSI6NjY2NjQ1NzAsInZlcnNpb25Db2RlIjoyMDI2MTI1MzQsInZlcnNpb25OYW1lIjoiMjYxMjI5XzE1MjcifQ==",
-  "signature": "MEUCIQCl3r6Y08B+Z+5U2PPWme9ME31WzfcA0MzSenuZ5yXgUQIgcO6UlrwkujAvebqk5JRH2MkRxODQShBFUKsSAEyqW9A="
+  "patchSha256": "c042d7e83b96680161cfc3d8bc8ded4a9b6db9cb258949f50b053eb023994b7a",
+  "patchSize": 2744846,
+  "patchBaseCode": 202612534,
+  "patchBaseSha256": "003599b244cf6975d68e87cfe2cda3669b1aa77b3267d89d4e9062e94797337d",
+  "payload": "eyJhcGtVcmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi5hcGsiLCJhcGtVcmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi5hcGsiLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLmFwayIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLmFwayJdLCJjaGFubmVsIjoic3RhYmxlIiwibWFuaWZlc3RWZXJzaW9uIjoyLCJtaW5WZXJzaW9uQ29kZSI6MCwibm90ZXMiOiIjIyDkvJjljJZcbi0g5qOA5p+l5pu05paw5Yqg6L295by556qX5pS557Sn5YeR5qC35byP77ya5ZyG5b2i6L2s5ZyIICsg6K+05piO5paH5a2X5bm25o6S77yM5Y675o6J5ouJ5ruh5a6955qE57O757uf6L+b5bqm5p2hIiwicGF0Y2hCYXNlQ29kZSI6MjAyNjEyNTM0LCJwYXRjaEJhc2VTaGEyNTYiOiIwMDM1OTliMjQ0Y2Y2OTc1ZDY4ZTg3Y2ZlMmNkYTM2NjliMWFhNzdiMzI2N2Q4OWQ0ZTkwNjJlOTQ3OTczMzdkIiwicGF0Y2hTaGEyNTYiOiJjMDQyZDdlODNiOTY2ODAxNjFjZmMzZDhiYzhkZWQ0YTliNmRiOWNiMjU4OTQ5ZjUwYjA1M2ViMDIzOTk0YjdhIiwicGF0Y2hTaXplIjoyNzQ0ODQ2LCJwYXRjaFVybCI6Imh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLTIwMjYxMjUzNC5wYXRjaCIsInBhdGNoVXJscyI6WyJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giLCJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giLCJodHRwczovL2doLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giLCJodHRwczovL2doLm1vbmxvci5jb20vaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyODAvdG91Y2h0b29sLWItMjAyNjEyNTM0LnBhdGNoIiwiaHR0cHM6Ly9lZGdlb25lLmdoLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giLCJodHRwczovL2docHJveHkubW9ua2V5cmF5Lm5ldC9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giXSwicGF0Y2hlcyI6W3siYmFzZUNvZGUiOjIwMjYxMjUzMywiYmFzZVNoYTI1NiI6IjI1NjZjYWE2NjA5Y2UzYzNhODdiMTUyMGE4OTc1MTViMzI3NTBmYTg1NDVjMmM4NzY2ODlhN2U5MDRjNGNkODIiLCJzaGEyNTYiOiIwOTM4NDliNWQzODA5YmM3OTUxY2I0ODZjNWUwNDNmZDEzMzExMDQ5YzY2ODEzMWM1MGMzZWI1YjE5MzEzNWZlIiwic2l6ZSI6MjgyMzgxMiwidXJsIjoiaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyODAvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwidXJscyI6WyJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2doLXByb3h5LmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2doLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2doLm1vbmxvci5jb20vaHR0cHM6Ly9naXRodWIuY29tL3d3MjQ1OTg1NjEzNC1tYXgvLXgvcmVsZWFzZXMvZG93bmxvYWQvMjYxMjI5XzIyODAvdG91Y2h0b29sLWItMjAyNjEyNTMzLnBhdGNoIiwiaHR0cHM6Ly9lZGdlb25lLmdoLXByb3h5Lm9yZy9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giLCJodHRwczovL2docHJveHkubW9ua2V5cmF5Lm5ldC9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzMucGF0Y2giXX0seyJiYXNlQ29kZSI6MjAyNjEyNTM0LCJiYXNlU2hhMjU2IjoiMDAzNTk5YjI0NGNmNjk3NWQ2OGU4N2NmZTJjZGEzNjY5YjFhYTc3YjMyNjdkODlkNGU5MDYyZTk0Nzk3MzM3ZCIsInNoYTI1NiI6ImMwNDJkN2U4M2I5NjY4MDE2MWNmYzNkOGJjOGRlZDRhOWI2ZGI5Y2IyNTg5NDlmNTBiMDUzZWIwMjM5OTRiN2EiLCJzaXplIjoyNzQ0ODQ2LCJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giLCJ1cmxzIjpbImh0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLTIwMjYxMjUzNC5wYXRjaCIsImh0dHBzOi8vZ2gtcHJveHkuY29tL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLTIwMjYxMjUzNC5wYXRjaCIsImh0dHBzOi8vZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLTIwMjYxMjUzNC5wYXRjaCIsImh0dHBzOi8vZ2gubW9ubG9yLmNvbS9odHRwczovL2dpdGh1Yi5jb20vd3cyNDU5ODU2MTM0LW1heC8teC9yZWxlYXNlcy9kb3dubG9hZC8yNjEyMjlfMjI4MC90b3VjaHRvb2wtYi0yMDI2MTI1MzQucGF0Y2giLCJodHRwczovL2VkZ2VvbmUuZ2gtcHJveHkub3JnL2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLTIwMjYxMjUzNC5wYXRjaCIsImh0dHBzOi8vZ2hwcm94eS5tb25rZXlyYXkubmV0L2h0dHBzOi8vZ2l0aHViLmNvbS93dzI0NTk4NTYxMzQtbWF4Ly14L3JlbGVhc2VzL2Rvd25sb2FkLzI2MTIyOV8yMjgwL3RvdWNodG9vbC1iLTIwMjYxMjUzNC5wYXRjaCJdfV0sInNoYTI1NiI6IjVmYjcyYjgzMDU2NDM3YjgyMTQ3N2RiMzkzODRiYzQwODhiZDk2YTA3MzUwMjMxNzZkYTlmZDU1MWNjYjA1MTEiLCJzaXplIjo2NjY2NDYyMiwidmVyc2lvbkNvZGUiOjIwMjYxMjUzNSwidmVyc2lvbk5hbWUiOiIyNjEyMjlfMTUzMiJ9",
+  "signature": "MEQCIGr6sJWCOIuClhcyN5D79IAZ2IY2MQPVrvRSTvXt0c6VAiAhSzRUS4mtpL4Kv2qBKWUKSZHRYMOk9tYgTONdEfLeJw=="
 }
