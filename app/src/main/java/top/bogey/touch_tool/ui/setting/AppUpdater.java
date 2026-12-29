@@ -793,7 +793,7 @@ public final class AppUpdater {
         int pad = dp(activity, 4);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, pad, 0, 0);
+        root.setPadding(0, dp(activity, 8), 0, dp(activity, 4));
 
         // 版本对比胶囊行：当前版本 → 最新版本
         LinearLayout row = new LinearLayout(activity);
@@ -943,25 +943,26 @@ public final class AppUpdater {
         }
     }
 
-    /** 「已是最新版本」弹窗（2276，XGesture UpToDateContent 风格）：绿色对勾 + 版本胶囊。 */
+    /** 「已是最新版本」弹窗（XGesture UpToDateContent 风格）：居中卡片布局 + 全宽确认按钮。 */
     private static void showUpToDateDialog(Activity activity, String versionName) {
-        int pad = dp(activity, 4);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
-        content.setPadding(0, dp(activity, 8), 0, pad);
+        content.setPadding(dp(activity, 8), dp(activity, 16), dp(activity, 8), dp(activity, 8));
 
         TextView checkMark = new TextView(activity);
         checkMark.setText("✓");
-        checkMark.setTextSize(26f);
-        checkMark.setTextColor(0xFF4CAF50);
+        checkMark.setTextSize(24f);
+        checkMark.setTypeface(null, android.graphics.Typeface.BOLD);
+        checkMark.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF43A047));
         checkMark.setGravity(Gravity.CENTER);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(0x264CAF50);
+        int accent = dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF43A047);
+        circle.setColor((accent & 0x00FFFFFF) | 0x1F000000);   // 主题色 12% 透明底
         checkMark.setBackground(circle);
-        LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(dp(activity, 56), dp(activity, 56));
-        checkParams.bottomMargin = dp(activity, 12);
+        LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 52));
+        checkParams.bottomMargin = dp(activity, 14);
         checkMark.setLayoutParams(checkParams);
         content.addView(checkMark);
 
@@ -972,17 +973,36 @@ public final class AppUpdater {
         title.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleParams.bottomMargin = dp(activity, 8);
+        titleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        titleParams.bottomMargin = dp(activity, 10);
         title.setLayoutParams(titleParams);
         content.addView(title);
 
-        TextView version = pill(activity, versionName, 0x99EEEEEE, 0xFF666666, false);
-        content.addView(version);
+        // 版本胶囊：显式 wrap_content，避免竖向 LinearLayout 默认 MATCH_PARENT 拉成通栏
+        TextView version = pill(activity, versionName,
+                dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFEEEEEE),
+                dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666), false);
+        version.setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6));
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        versionParams.gravity = Gravity.CENTER_HORIZONTAL;
+        versionParams.bottomMargin = dp(activity, 18);
+        content.addView(version, versionParams);
 
-        new MaterialAlertDialogBuilder(activity)
+        com.google.android.material.button.MaterialButton confirm = new com.google.android.material.button.MaterialButton(activity);
+        confirm.setText("确定");
+        confirm.setTextSize(15f);
+        confirm.setTypeface(null, android.graphics.Typeface.BOLD);
+        confirm.setCornerRadius(dp(activity, 12));
+        LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 44));
+        confirmParams.setMargins(0, 0, 0, dp(activity, 4));
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
                 .setView(content)
-                .setPositiveButton("确定", null)
-                .show();
+                .create();
+        confirm.setOnClickListener(v -> dialog.dismiss());
+        content.addView(confirm, confirmParams);
+        dialog.show();
     }
 
     /** 占位视图：用于分组间距（避免引入额外依赖）。 */
