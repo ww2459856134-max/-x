@@ -118,7 +118,7 @@ public final class AppUpdater {
     private static final long SOURCE_FAIL_MS = 10L * 60L * 1000L;
     private static volatile boolean busy;
     private static final AtomicLong CHECK_SEQ = new AtomicLong();
-    private static volatile AlertDialog checkingDialog;
+    private static volatile android.app.Dialog checkingDialog;
     private static final String UPDATE_LOG = "点击助手更新日志.txt";
     // GitHub 发布页（2276，借鉴 XGesture 更新弹窗的「查看发布页」入口）
     private static final String RELEASES_URL = "https://github.com/ww2459856134-max/-x/releases";
@@ -367,34 +367,43 @@ public final class AppUpdater {
         busy = true;
         List<String> sources = resolveSources(activity, manual);
         Handler handler = new Handler(Looper.getMainLooper());
-        AlertDialog progress = null;
+        android.app.Dialog progress = null;
         if (manual) {
             if (checkingDialog != null) {
                 try { checkingDialog.dismiss(); } catch (Throwable ignored) {}
                 checkingDialog = null;
             }
-            // 紧凑加载行（2279）：圆形转圈 + 文字，替代被拉满宽的系统横条
-            LinearLayout loadingView = new LinearLayout(activity);
-            loadingView.setOrientation(LinearLayout.HORIZONTAL);
-            loadingView.setGravity(Gravity.CENTER_VERTICAL);
+            // 底部小卡片加载（2287）：标题 + 转圈行，与其他更新弹窗形态统一
+            LinearLayout loadingCard = new LinearLayout(activity);
+            loadingCard.setOrientation(LinearLayout.VERTICAL);
+            TextView loadingTitle = new TextView(activity);
+            loadingTitle.setText("检查更新");
+            loadingTitle.setTextSize(18f);
+            loadingTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            loadingTitle.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+            LinearLayout.LayoutParams loadingTitleParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            loadingTitleParams.bottomMargin = dp(activity, 14);
+            loadingCard.addView(loadingTitle, loadingTitleParams);
+            LinearLayout loadingRow = new LinearLayout(activity);
+            loadingRow.setOrientation(LinearLayout.HORIZONTAL);
+            loadingRow.setGravity(Gravity.CENTER_VERTICAL);
             ProgressBar spinner = new ProgressBar(activity);
-            LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(activity, 32), dp(activity, 32));
-            spinnerParams.rightMargin = dp(activity, 16);
-            loadingView.addView(spinner, spinnerParams);
+            LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(activity, 28), dp(activity, 28));
+            spinnerParams.rightMargin = dp(activity, 14);
+            loadingRow.addView(spinner, spinnerParams);
             TextView loadingText = new TextView(activity);
             loadingText.setText("正在并行读取更新源…");
             loadingText.setTextSize(14f);
             loadingText.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
-            loadingView.addView(loadingText, new LinearLayout.LayoutParams(
+            loadingRow.addView(loadingText, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            progress = new MaterialAlertDialogBuilder(activity)
-                    .setTitle("检查更新")
-                    .setView(loadingView)
-                    .setCancelable(false)
-                    .show();
+            loadingCard.addView(loadingRow, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            progress = showAsBottomSheet(activity, loadingCard, false, true);
             checkingDialog = progress;
         }
-        final AlertDialog loading = progress;
+        final android.app.Dialog loading = progress;
         new Thread(() -> {
             Release result = null;
             Exception failure = null;
@@ -418,11 +427,41 @@ public final class AppUpdater {
                 busy = false;
                 if (found == null) {
                     if (manual) {
-                        new MaterialAlertDialogBuilder(activity)
-                                .setTitle("检查更新失败")
-                                .setMessage(error == null || error.getMessage() == null ? "没有可用的更新源" : error.getMessage())
-                                .setPositiveButton("确定", null)
-                                .show();
+                        // 检查失败小卡片（2287）：与其他更新弹窗形态统一
+                        LinearLayout failView = new LinearLayout(activity);
+                        failView.setOrientation(LinearLayout.VERTICAL);
+                        TextView failTitle = new TextView(activity);
+                        failTitle.setText("检查更新失败");
+                        failTitle.setTextSize(18f);
+                        failTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+                        failTitle.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+                        LinearLayout.LayoutParams failTitleParams = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        failTitleParams.bottomMargin = dp(activity, 10);
+                        failView.addView(failTitle, failTitleParams);
+                        TextView failMsg = new TextView(activity);
+                        failMsg.setText(error == null || error.getMessage() == null ? "没有可用的更新源" : error.getMessage());
+                        failMsg.setTextSize(14f);
+                        failMsg.setLineSpacing(dp(activity, 2), 1f);
+                        failMsg.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+                        failView.addView(failMsg, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                        final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> failRef =
+                                new AtomicReference<>();
+                        com.google.android.material.button.MaterialButton ok =
+                                new com.google.android.material.button.MaterialButton(activity);
+                        ok.setText("确定");
+                        ok.setTextSize(15f);
+                        ok.setTypeface(null, android.graphics.Typeface.BOLD);
+                        ok.setCornerRadius(dp(activity, 12));
+                        ok.setOnClickListener(v -> {
+                            if (failRef.get() != null) failRef.get().dismiss();
+                        });
+                        LinearLayout.LayoutParams okParams = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 46));
+                        okParams.topMargin = dp(activity, 14);
+                        failView.addView(ok, okParams);
+                        failRef.set(showAsBottomSheet(activity, failView, true, true));
                     }
                     return;
                 }
@@ -873,6 +912,14 @@ public final class AppUpdater {
      * 替代居中的系统对话框，观感更现代。
      */
     private static com.google.android.material.bottomsheet.BottomSheetDialog showAsBottomSheet(Activity activity, View content, boolean cancelable) {
+        return showAsBottomSheet(activity, content, cancelable, false);
+    }
+
+    /**
+     * 底部弹出卡片容器：从屏幕底部滑入的圆角顶卡片 + 拖拽条。
+     * autoPeek=true 时卡片高度随内容收缩（适合加载、失败提示等小卡片），否则占屏约 90%。
+     */
+    private static com.google.android.material.bottomsheet.BottomSheetDialog showAsBottomSheet(Activity activity, View content, boolean cancelable, boolean autoPeek) {
         com.google.android.material.bottomsheet.BottomSheetDialog sheet =
                 new com.google.android.material.bottomsheet.BottomSheetDialog(activity);
         sheet.setCancelable(cancelable);
@@ -902,8 +949,12 @@ public final class AppUpdater {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.setContentView(wrapper);
         sheet.show();
-        sheet.getBehavior().setPeekHeight(
-                Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.9f));
+        if (autoPeek) {
+            sheet.getBehavior().setPeekHeight(com.google.android.material.bottomsheet.BottomSheetBehavior.PEEK_HEIGHT_AUTO);
+        } else {
+            sheet.getBehavior().setPeekHeight(
+                    Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.9f));
+        }
         sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
         return sheet;
     }
