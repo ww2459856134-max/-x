@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -702,10 +703,22 @@ public final class ClipboardWatchManager {
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() <= 0) return null;
             // 非文本内容（图片/URI 等）感知：明确告诉用户"复制了但不是文本"，
-            // 否则一直读不到会像失灵（本工具触发器只支持文本）
+            // 否则一直读不到会像失灵
             try {
                 if (clip.getDescription().getMimeTypeCount() > 0) {
                     String mime = clip.getDescription().getMimeType(0);
+                    if (mime != null && mime.startsWith("image/")) {
+                        // App 进程读图片剪贴板（2275）：shell 侧读 URI 被拒时由 App 兜底——
+                        // App 经 getPrimaryClip 拿到的剪贴板 URI 带临时读授权（粘贴原理），大多能直接读
+                        String img = readClipImageLocally(context, clip, mime);
+                        if (img != null) return img;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastNonTextLogAt > 10000) {
+                            lastNonTextLogAt = now;
+                            AppLog.add("Clip", "读取", "图片剪贴板读取失败（" + mime + "），仅支持文本触发");
+                        }
+                        return null;
+                    }
                     if (mime != null && !mime.startsWith("text/")) {
                         long now = SystemClock.uptimeMillis();
                         if (now - lastNonTextLogAt > 10000) {
@@ -720,6 +733,57 @@ public final class ClipboardWatchManager {
             CharSequence text = clip.getItemAt(0).coerceToText(context);
             return (text == null || text.length() == 0) ? null : text.toString();
         } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * App 进程读图片剪贴板并落盘（2275）：shell 侧读 URI 被拒时的兜底。
+     * App 经 getPrimaryClip 获取的剪贴板 URI 携带系统临时读授权（与粘贴同机制），
+     * 大多来源 App 的图片 URI 可以直接读。魔数校验与扩展名纠正与 shell 侧一致。
+     */
+    private String readClipImageLocally(Context context, ClipData clip, String mime) {
+        try {
+            ClipData.Item item = clip.getItemAt(0);
+            Uri uri = item.getUri();
+            if (uri == null) return null;
+            java.io.File dir = context.getExternalCacheDir();
+            if (dir == null) dir = context.getCacheDir();
+            if (dir == null) return null;
+            if (!dir.exists()) dir.mkdirs();
+            String ext = mime.contains("png") ? "png" : mime.contains("webp") ? "webp" : mime.contains("gif") ? "gif" : "jpg";
+            java.io.File out = new java.io.File(dir, "clipboard_img_" + System.currentTimeMillis() + "." + ext);
+            java.io.InputStream in;
+            try {
+                in = context.getContentResolver().openInputStream(uri);
+            } catch (Throwable t) {
+                debugLog("图片剪贴板", "App 读 URI 被拒 " + t.getClass().getSimpleName() + " uri=" + uri);
+                return null;
+            }
+            if (in == null) return null;
+            try (java.io.InputStream is = in; java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+            }
+            if (out.length() <= 0) {
+                out.delete();
+                return null;
+            }
+            String realExt = top.bogey.touch_tool.utils.ImageTypeDetector.detect(out);
+            if (realExt == null) {
+                out.delete();
+                debugLog("图片剪贴板", "App 侧魔数校验失败，拒交付");
+                return null;
+            }
+            if (!out.getName().endsWith("." + realExt)) {
+                java.io.File fixed = new java.io.File(out.getParentFile(),
+                        out.getName().substring(0, out.getName().lastIndexOf('.') + 1) + realExt);
+                if (out.renameTo(fixed)) out = fixed;
+            }
+            debugLog("图片剪贴板", "App 侧落盘 " + out.getName() + " " + out.length() + "B 格式=" + realExt);
+            return "image://" + out.getAbsolutePath();
+        } catch (Throwable t) {
             return null;
         }
     }
