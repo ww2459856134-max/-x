@@ -1542,6 +1542,7 @@
     <string name="action_trial_timeout">试运行超时，已中断</string>
     <string name="action_trial_message">将真实执行这张卡片，可能产生点击或滑动操作。只执行本卡片，不会继续执行下游。确定继续？</string>
     <string name="action_trial_failed">试运行异常：%1$s</string>
+    <string name="action_trial_done">试运行结束</string>
     <string name="blueprint_inspector_add_exec">添加执行</string>
     <string name="blueprint_inspector_add_param">添加参数</string>
     <string name="blueprint_inspector_reorder_hint">长按拖动调整动态针脚顺序</string>

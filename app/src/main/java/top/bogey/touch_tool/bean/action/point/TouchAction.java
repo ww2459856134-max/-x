@@ -71,11 +71,13 @@ public class TouchAction extends ExecuteAction {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             service.runGesture(path.getStrokesList(time.floatValue(), offsetX, offsetY), result -> {
+                if (!result) logGestureNotExecuted(runnable, path);
                 pause.set(false);
                 runnable.resume();
             });
         } else {
             service.runGesture(path.getStrokes(time.floatValue(), offsetX, offsetY), result -> {
+                if (!result) logGestureNotExecuted(runnable, path);
                 pause.set(false);
                 runnable.resume();
             });
@@ -90,6 +92,18 @@ public class TouchAction extends ExecuteAction {
 
     public Pin getTouchPin() {
         return touchPin;
+    }
+
+    // 无障碍手势未执行（2289）：把静默失败写成任务日志，方便用户定位
+    private void logGestureNotExecuted(TaskRunnable runnable, PinTouchPath path) {
+        int strokes = 0;
+        try {
+            strokes = path.getPathParts(EAnchor.TOP_LEFT).size();
+        } catch (Throwable ignored) {
+        }
+        runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                new top.bogey.touch_tool.bean.other.log.NormalLog(
+                        "[手势] 无障碍手势未执行（被系统取消）" + (strokes == 0 ? "：手势路径为空，请重新采集" : ""))), 0);
     }
 
     // 通过 ESP32 HID 执行手势路径，成功返回 true；失败回退无障碍并记日志

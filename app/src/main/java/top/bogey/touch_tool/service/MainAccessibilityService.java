@@ -2200,6 +2200,11 @@ public class MainAccessibilityService extends AccessibilityService {
             @Override
             public void onCancelled(GestureDescription gestureDescription) {
                 super.onCancelled(gestureDescription);
+                // 手势被系统静默取消（2289）：MIUI 未授予「模拟点击」权限时典型表现，
+                // 不写日志用户完全无感知，只看到"执行手势没反应"
+                top.bogey.touch_tool.utils.AppLog.add("手势", "无障碍手势被系统取消",
+                        "常见原因：未授予模拟点击权限（MIUI/澎湃：开发者选项 → USB 调试（安全设置）），"
+                                + "或系统拦截了无障碍注入（锁屏/安全界面）");
                 if (callback != null) callback.onResult(false);
             }
         }, null);

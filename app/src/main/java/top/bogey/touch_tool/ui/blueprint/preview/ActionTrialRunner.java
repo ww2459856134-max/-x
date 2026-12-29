@@ -95,6 +95,8 @@ public final class ActionTrialRunner {
                     } finally {
                         taskRunnable.popStack();
                         AppLog.d(TAG, "finish action=" + action.getType());
+                        // 试运行结束提示（2289）：之前执行完成后无任何反馈，用户分不清是没跑还是没反应
+                        toast(context, context.getString(R.string.action_trial_done));
                     }
                 }
             });
