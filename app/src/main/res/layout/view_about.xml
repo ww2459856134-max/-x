@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".ui.setting.AboutView">
+
+    <com.google.android.material.appbar.AppBarLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fitsSystemWindows="true">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolBar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            app:layout_scrollEffect="compress"
+            app:layout_scrollFlags="scroll|enterAlways|snap"
+            app:navigationIcon="@drawable/menu_arrow_back"
+            app:title="@string/app_setting_about" />
+
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="?attr/defaultPadding">
+
+            <!-- Hero 区：图标 + 应用名 + 版本 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingTop="24dp"
+                android:paddingBottom="16dp">
+
+                <ImageView
+                    android:id="@+id/appIcon"
+                    android:layout_width="88dp"
+                    android:layout_height="88dp"
+                    android:contentDescription="@string/app_name"
+                    android:src="@mipmap/ic_launcher" />
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/appNameText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/app_name"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/versionText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- 应用信息 -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="?attr/defaultPadding"
+                android:text="@string/about_section_app_info"
+                android:textSize="12sp" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/checkUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_check_update_desc"
+                app:icon="@drawable/icon_download"
+                app:title="@string/app_setting_check_update" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/releaseNotes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_release_notes_desc"
+                app:icon="@drawable/icon_assignment"
+                app:title="@string/about_release_notes" />
+
+            <!-- 社区 -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="?attr/defaultPadding"
+                android:text="@string/about_section_community"
+                android:textSize="12sp" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/starGithub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_star_github_desc"
+                app:icon="@drawable/icon_star"
+                app:title="@string/about_star_github" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/issuesFeedback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_issues_desc"
+                app:icon="@drawable/icon_document_scanner"
+                app:title="@string/about_issues" />
+
+            <!-- 开源与隐私 -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="?attr/defaultPadding"
+                android:text="@string/about_section_open_source"
+                android:textSize="12sp" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/privacyPolicy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_privacy_desc"
+                app:icon="@drawable/icon_info"
+                app:title="@string/about_privacy" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/openLicense"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_license_desc"
+                app:icon="@drawable/icon_globe"
+                app:title="@string/about_license" />
+
+            <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
+                android:id="@+id/thirdPartyNotices"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="?attr/defaultOffset"
+                android:layout_marginTop="?attr/defaultOffset"
+                app:rowCorner="middle"
+                app:description="@string/about_third_party_desc"
+                app:icon="@drawable/icon_apps"
+                app:title="@string/about_third_party" />
+
+            <!-- 版权页脚 -->
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/copyrightText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

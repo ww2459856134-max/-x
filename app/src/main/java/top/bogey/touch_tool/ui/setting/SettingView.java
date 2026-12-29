@@ -174,6 +174,12 @@ public class SettingView extends Fragment {
         // 检查更新
         binding.checkUpdate.setOnClickListener(v -> AppUpdater.check(activity, true));
 
+        // 关于页：Hero + 应用信息 + 社区 + 开源与隐私（结构复刻 XGesture）
+        binding.aboutEntry.setOnClickListener(v -> {
+            NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
+            controller.navigate(SettingViewDirections.actionSettingToSettingAboutView());
+        });
+
         // 隐藏后台
         binding.hideBackSwitch.setOnSwitchClickListener(v -> SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.set(activity, binding.hideBackSwitch.isChecked()));
         binding.hideBackSwitch.setChecked(SettingSaver.APP_HIDE_ACTIVITY_BACKGROUND.get());
