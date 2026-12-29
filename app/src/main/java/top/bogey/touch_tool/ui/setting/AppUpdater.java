@@ -787,18 +787,61 @@ public final class AppUpdater {
      * 内容区双按钮行（忽略此版本 / 立即更新）与底部链接（更新源 / GitHub 发布页）。
      */
     private static void showUpdateDialog(Activity activity, Release release, String source) {
-        new MaterialAlertDialogBuilder(activity)
-                .setTitle("发现新版本")
-                .setView(buildUpdateContent(activity, release))
-                .show();
+        final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
+                new AtomicReference<>();
+        Runnable dismiss = () -> {
+            if (sheetRef.get() != null) sheetRef.get().dismiss();
+        };
+        View content = buildUpdateContent(activity, release, dismiss);
+        sheetRef.set(showAsBottomSheet(activity, content, true));
+    }
+
+    /**
+     * 底部弹出卡片容器（XGesture 原版形态）：从屏幕底部滑入的圆角顶卡片 + 拖拽条，
+     * 替代居中的系统对话框，观感更现代。
+     */
+    private static com.google.android.material.bottomsheet.BottomSheetDialog showAsBottomSheet(Activity activity, View content, boolean cancelable) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet =
+                new com.google.android.material.bottomsheet.BottomSheetDialog(activity);
+        sheet.setCancelable(cancelable);
+        sheet.setDismissWithAnimation(true);
+
+        LinearLayout wrapper = new LinearLayout(activity);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable background = new GradientDrawable();
+        float radius = dp(activity, 24);
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        background.setColor(dimColor(activity, com.google.android.material.R.attr.colorSurface, 0xFFFFFFFF));
+        wrapper.setBackground(background);
+        wrapper.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 20));
+
+        // 顶部拖拽条
+        View handle = new View_(activity);
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setCornerRadius(dp(activity, 2));
+        handleBg.setColor(dimColor(activity, com.google.android.material.R.attr.colorOutlineVariant, 0x33999999));
+        handle.setBackground(handleBg);
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(activity, 36), dp(activity, 4));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        handleParams.bottomMargin = dp(activity, 16);
+        wrapper.addView(handle, handleParams);
+
+        wrapper.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.setContentView(wrapper);
+        sheet.show();
+        sheet.getBehavior().setPeekHeight(
+                Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.9f));
+        sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        return sheet;
     }
 
     /** XGesture 风格内容区：版本胶囊行 + 更新说明卡片 + GitHub 发布页入口。 */
-    private static LinearLayout buildUpdateContent(Activity activity, Release release) {
+    private static LinearLayout buildUpdateContent(Activity activity, Release release, Runnable onProceed) {
         int pad = dp(activity, 4);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 4));
+        root.setPadding(0, 0, 0, pad);
 
         // 版本对比胶囊行：当前版本 → 最新版本
         LinearLayout row = new LinearLayout(activity);
@@ -948,6 +991,7 @@ public final class AppUpdater {
             diag(activity, "update ignored: " + release.versionCode);
             Toast.makeText(activity, "已忽略 " + release.versionName
                     + "，此版本不再自动提醒（下个新版本会恢复）", Toast.LENGTH_LONG).show();
+            if (onProceed != null) onProceed.run();
         });
         actions.addView(ignore, ignoreParams);
         com.google.android.material.button.MaterialButton update = new com.google.android.material.button.MaterialButton(activity);
@@ -955,7 +999,10 @@ public final class AppUpdater {
         update.setTextSize(15f);
         update.setTypeface(null, android.graphics.Typeface.BOLD);
         update.setCornerRadius(dp(activity, 12));
-        update.setOnClickListener(v -> downloadAndInstall(activity, release));
+        update.setOnClickListener(v -> {
+            if (onProceed != null) onProceed.run();
+            downloadAndInstall(activity, release);
+        });
         actions.addView(update, new LinearLayout.LayoutParams(0, dp(activity, 44), 1f));
         root.addView(actions, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -998,7 +1045,7 @@ public final class AppUpdater {
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
-        content.setPadding(dp(activity, 8), dp(activity, 16), dp(activity, 8), dp(activity, 8));
+        content.setPadding(0, dp(activity, 4), 0, 0);
 
         TextView checkMark = new TextView(activity);
         checkMark.setText("✓");
@@ -1047,12 +1094,13 @@ public final class AppUpdater {
         LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 44));
         confirmParams.setMargins(0, 0, 0, dp(activity, 4));
-        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-                .setView(content)
-                .create();
-        confirm.setOnClickListener(v -> dialog.dismiss());
+        final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
+                new AtomicReference<>();
+        confirm.setOnClickListener(v -> {
+            if (sheetRef.get() != null) sheetRef.get().dismiss();
+        });
         content.addView(confirm, confirmParams);
-        dialog.show();
+        sheetRef.set(showAsBottomSheet(activity, content, true));
     }
 
     /** 占位视图：用于分组间距（避免引入额外依赖）。 */
