@@ -24,8 +24,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -769,22 +771,14 @@ public final class AppUpdater {
     }
 
     /**
-     * 发现新版本弹窗（2276，XGesture 风格改版）：版本对比胶囊（当前 → 最新）+
+     * 发现新版本弹窗（XGesture 风格）：版本对比胶囊（当前 → 最新）+
      * 分组更新说明卡片（## 新增/变更/修复，旧版扁平 notes 自动兼容）+
-     * 忽略此版本 / 立即更新 / 更新源。
+     * 内容区双按钮行（忽略此版本 / 立即更新）与底部链接（更新源 / GitHub 发布页）。
      */
     private static void showUpdateDialog(Activity activity, Release release, String source) {
         new MaterialAlertDialogBuilder(activity)
-                .setTitle("发现新版本 " + release.versionName)
+                .setTitle("发现新版本")
                 .setView(buildUpdateContent(activity, release))
-                .setPositiveButton("立即更新", (dialog, which) -> downloadAndInstall(activity, release))
-                .setNeutralButton("更新源", (dialog, which) -> showSourceDialog(activity))
-                .setNegativeButton("忽略此版本", (dialog, which) -> {
-                    prefs(activity).edit().putString(KEY_IGNORED, String.valueOf(release.versionCode)).apply();
-                    diag(activity, "update ignored: " + release.versionCode);
-                    Toast.makeText(activity, "已忽略 " + release.versionName
-                            + "，此版本不再自动提醒（下个新版本会恢复）", Toast.LENGTH_LONG).show();
-                })
                 .show();
     }
 
@@ -892,15 +886,14 @@ public final class AppUpdater {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // GitHub 发布页入口（对应 XGesture 弹窗右上角的 OpenInNew）
+        // GitHub 发布页 / 更新源 链接行
+        LinearLayout links = new LinearLayout(activity);
+        links.setOrientation(LinearLayout.HORIZONTAL);
+        links.setGravity(Gravity.CENTER_VERTICAL);
         TextView openRelease = new TextView(activity);
-        openRelease.setText("在 GitHub 查看发布页");
+        openRelease.setText("GitHub 发布页");
         openRelease.setTextSize(13f);
         openRelease.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
-        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        openParams.setMargins(0, dp(activity, 10), 0, 0);
-        openRelease.setLayoutParams(openParams);
         openRelease.setOnClickListener(v -> {
             try {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
@@ -908,7 +901,54 @@ public final class AppUpdater {
             } catch (Throwable ignored) {
             }
         });
-        root.addView(openRelease);
+        links.addView(openRelease);
+        TextView dot = new TextView(activity);
+        dot.setText("  ·  ");
+        dot.setTextSize(13f);
+        dot.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF999999));
+        links.addView(dot);
+        TextView changeSource = new TextView(activity);
+        changeSource.setText("更新源");
+        changeSource.setTextSize(13f);
+        changeSource.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
+        changeSource.setOnClickListener(v -> showSourceDialog(activity));
+        links.addView(changeSource);
+        LinearLayout.LayoutParams linksParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        linksParams.setMargins(0, dp(activity, 10), 0, dp(activity, 4));
+        root.addView(links, linksParams);
+
+        // 底部动作区：忽略此版本（文本钮） + 立即更新（实心钮）并排
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView ignore = new TextView(activity);
+        ignore.setText("忽略此版本");
+        ignore.setTextSize(15f);
+        ignore.setGravity(Gravity.CENTER);
+        ignore.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+        GradientDrawable ignoreBg = new GradientDrawable();
+        ignoreBg.setCornerRadius(dp(activity, 12));
+        ignoreBg.setColor(dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFEEEEEE));
+        ignore.setBackground(ignoreBg);
+        LinearLayout.LayoutParams ignoreParams = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
+        ignoreParams.rightMargin = dp(activity, 10);
+        ignore.setOnClickListener(v -> {
+            prefs(activity).edit().putString(KEY_IGNORED, String.valueOf(release.versionCode)).apply();
+            diag(activity, "update ignored: " + release.versionCode);
+            Toast.makeText(activity, "已忽略 " + release.versionName
+                    + "，此版本不再自动提醒（下个新版本会恢复）", Toast.LENGTH_LONG).show();
+        });
+        actions.addView(ignore, ignoreParams);
+        com.google.android.material.button.MaterialButton update = new com.google.android.material.button.MaterialButton(activity);
+        update.setText("立即更新");
+        update.setTextSize(15f);
+        update.setTypeface(null, android.graphics.Typeface.BOLD);
+        update.setCornerRadius(dp(activity, 12));
+        update.setOnClickListener(v -> downloadAndInstall(activity, release));
+        actions.addView(update, new LinearLayout.LayoutParams(0, dp(activity, 44), 1f));
+        root.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return root;
     }
 
@@ -1033,6 +1073,77 @@ public final class AppUpdater {
         return fallback;
     }
 
+    /** 下载进度视图（XGesture DownloadingContent 风格）：状态行 + 大号百分比 + 圆角粗进度条。 */
+    private static final class DownloadProgressView extends LinearLayout {
+        private final TextView status;
+        private final TextView percent;
+        private final View fill;
+        private int progressValue;
+
+        DownloadProgressView(Context context) {
+            super(context);
+            setOrientation(LinearLayout.VERTICAL);
+            status = new TextView(context);
+            status.setTextSize(14f);
+            status.setTextColor(dimColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+            addView(status, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            percent = new TextView(context);
+            percent.setTextSize(18f);
+            percent.setTypeface(null, android.graphics.Typeface.BOLD);
+            percent.setTextColor(dimColor(context, androidx.appcompat.R.attr.colorPrimary, 0xFF43A047));
+            LinearLayout.LayoutParams percentParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            percentParams.topMargin = dp(context, 10);
+            percentParams.bottomMargin = dp(context, 8);
+            addView(percent, percentParams);
+            FrameLayout track = new FrameLayout(context);
+            GradientDrawable trackBg = new GradientDrawable();
+            trackBg.setCornerRadius(dp(context, 5));
+            trackBg.setColor(dimColor(context, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFE0E0E0));
+            track.setBackground(trackBg);
+            fill = new View(context);
+            GradientDrawable fillBg = new GradientDrawable();
+            fillBg.setCornerRadius(dp(context, 5));
+            fillBg.setColor(dimColor(context, androidx.appcompat.R.attr.colorPrimary, 0xFF43A047));
+            fill.setBackground(fillBg);
+            FrameLayout.LayoutParams fillParams = new FrameLayout.LayoutParams(
+                    0, dp(context, 10));
+            fillParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            fill.setLayoutParams(fillParams);
+            track.addView(fill);
+            addView(track, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 10)));
+        }
+
+        void setMax(int max) {
+        }
+
+        void setProgress(int value) {
+            progressValue = Math.max(0, Math.min(100, value));
+            percent.setText(progressValue + "%");
+            applyFill();
+        }
+
+        void setMessage(CharSequence text) {
+            status.setText(text);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            applyFill();
+        }
+
+        private void applyFill() {
+            int width = getWidth();
+            if (width <= 0) return;
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) fill.getLayoutParams();
+            params.width = (int) ((long) width * progressValue / 100);
+            fill.setLayoutParams(params);
+        }
+    }
+
     private static void downloadAndInstall(Activity activity, Release release) {
         downloadAndInstall(activity, release, null);
     }
@@ -1042,8 +1153,7 @@ public final class AppUpdater {
         // .part 断点带版本号：跨版本的同名 .part 是旧文件的半截数据，续传必然 416
         File part = new File(target.getParentFile(),
                 target.getName() + "." + release.versionCode + ".part");
-        ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
+        DownloadProgressView bar = new DownloadProgressView(activity);
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AtomicReference<String> forced = new AtomicReference<>();
         final AtomicReference<String> currentSource = new AtomicReference<>("");
@@ -1052,7 +1162,6 @@ public final class AppUpdater {
         final AtomicReference<List<String>> activeUrlsRef = new AtomicReference<>();
         AlertDialog progress = new MaterialAlertDialogBuilder(activity)
                 .setTitle("正在下载 " + release.versionName)
-                .setMessage("多源下载，失败自动切换")
                 .setView(bar)
                 .setNegativeButton("取消", (dialog, which) -> cancelled.set(true))
                 .setNeutralButton("换源", null)
@@ -1075,7 +1184,7 @@ public final class AppUpdater {
                 if (tryDelta(activity, release, target, bar, handler, progress, cancelled, forcedSource, currentSource, activeUrlsRef)) return;
                 activeUrlsRef.set(null);
                 cleanupOldUpdates(activity, release.versionCode);
-                handler.post(() -> progress.setMessage("正在检测优质下载源…"));
+                handler.post(() -> bar.setMessage("正在检测优质下载源…"));
                 Exception lastError = null;
                 List<String> rawUrls = release.apkUrls.isEmpty() ? java.util.Collections.singletonList(release.apkUrl) : release.apkUrls;
                 List<String> urls;
@@ -1391,7 +1500,7 @@ public final class AppUpdater {
      * 基线后，下载增量包并 bspatch 合成，SHA-256 验证通过即进入安装；基线不匹配继续找下一条，
      * 全部失败或无匹配基线则回退全量下载。
      */
-    private static boolean tryDelta(Activity activity, Release release, File target, ProgressBar bar, Handler handler,
+    private static boolean tryDelta(Activity activity, Release release, File target, DownloadProgressView bar, Handler handler,
                                     AlertDialog progress, AtomicBoolean cancelled, String forcedSource,
                                     AtomicReference<String> currentSource, AtomicReference<List<String>> activeUrlsRef) {
         if (release.patches.isEmpty()) return false;
@@ -1440,7 +1549,7 @@ public final class AppUpdater {
 
     /** 对单条基线执行下载 + 合成 + 校验；成功进入安装流程并返回 true，失败抛异常交由上层回退。 */
     private static boolean applyOnePatch(Activity activity, Release release, PatchInfo info, File baseApk, File target,
-                                         ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled,
+                                         DownloadProgressView bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled,
                                          String forcedSource, AtomicReference<String> currentSource,
                                          AtomicReference<List<String>> activeUrlsRef) {
         try {
@@ -1451,7 +1560,7 @@ public final class AppUpdater {
                 sourceUrls.remove(forcedSource);
                 sourceUrls.add(0, forcedSource);
             }
-            handler.post(() -> progress.setMessage("正在校验本机安装包…"));
+            handler.post(() -> bar.setMessage("正在校验本机安装包…"));
             if (!digestFile(baseApk).equalsIgnoreCase(info.baseSha256)) {
                 diag(activity, "delta skip: base apk sha mismatch base=" + info.baseCode);
                 return false;
@@ -1467,7 +1576,7 @@ public final class AppUpdater {
                 try {
                     if (cancelled.get()) throw new Exception("已取消");
                     currentSource.set(url);
-                    handler.post(() -> progress.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
+                    handler.post(() -> bar.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
                     diag(activity, "delta download base=" + info.baseCode + " " + srcNo + "/" + srcTotal + ": " + url);
                     downloadWithResume(url, patchPart, info.size, bar, handler, progress, cancelled);
                     if (info.size > 0 && patchPart.length() != info.size) throw new Exception("差量包大小不正确");
@@ -1476,7 +1585,7 @@ public final class AppUpdater {
                         throw new Exception("差量包 SHA-256 校验失败");
                     }
                     moveToTarget(patchPart, patchFile);
-                    handler.post(() -> progress.setMessage("正在合成新版本…"));
+                    handler.post(() -> bar.setMessage("正在合成新版本…"));
                     File deltaOut = new File(target.getParentFile(), target.getName() + ".delta");
                     BsPatch.apply(baseApk, patchFile, deltaOut);
                     boolean ok = (release.size <= 0 || deltaOut.length() == release.size)
@@ -1503,7 +1612,7 @@ public final class AppUpdater {
     }
 
     /** 支持断点续传的下载（差量包用）：.part 保留断点，源间切换零成本续传。 */
-    private static void downloadWithResume(String url, File part, long expectedSize, ProgressBar bar, Handler handler,
+    private static void downloadWithResume(String url, File part, long expectedSize, DownloadProgressView bar, Handler handler,
                                            AlertDialog progress, AtomicBoolean cancelled) throws Exception {
         long have = 0L;
         if (part.isFile()) {
@@ -1585,7 +1694,7 @@ public final class AppUpdater {
         }
     }
 
-    private static void downloadSource(Release release, String url, File target, File part, ProgressBar bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) throws Exception {
+    private static void downloadSource(Release release, String url, File target, File part, DownloadProgressView bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) throws Exception {
         boolean local = url.startsWith("file:") || !url.contains("://");
         if (part.isFile() && release.size > 0 && part.length() >= release.size) {
             if (verifyFile(part, release)) {
@@ -1670,7 +1779,7 @@ public final class AppUpdater {
     private static final long STALL_MS = 10_000L;
     private static final long STALL_BYTES = 256L * 1024L;
 
-    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, ProgressBar bar, Handler handler, AlertDialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
+    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, DownloadProgressView bar, Handler handler, AlertDialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
         long lastPosted = 0;
         long lastTime = System.currentTimeMillis();
         long sessionStart = lastTime;
@@ -1704,7 +1813,7 @@ public final class AppUpdater {
                     handler.post(() -> {
                         bar.setProgress(finalPercent);
                         long remain = finalSpeed > 0 && total > finalDone ? (long) ((total - finalDone) / 1048576.0 / finalSpeed) : 0L;
-                        progress.setMessage(String.format(Locale.ROOT, "%s · %.1f / %.1f MB · %.2f MB/s · 剩余 %d:%02d", sourceLabel, finalDone / 1048576.0, total / 1048576.0, finalSpeed, remain / 60, remain % 60));
+                        bar.setMessage(String.format(Locale.ROOT, "%s · %.1f / %.1f MB · %.2f MB/s · 剩余 %d:%02d", sourceLabel, finalDone / 1048576.0, total / 1048576.0, finalSpeed, remain / 60, remain % 60));
                     });
                 }
             }
@@ -1772,7 +1881,9 @@ public final class AppUpdater {
         ShizukuShell shizuku = getShizukuShell(activity);
         ShizukuState shizukuState = shizuku == null ? null : shizuku.refresh();
         boolean shizukuReady = shizukuState != null && shizukuState.getReady();
-        String notes = release.notes.isEmpty() ? "" : release.notes + "\n\n";
+        // 更新说明分组渲染为纯文本（2279）：避免「## 变更」「- 」原始标记直接打印
+        String notes = UpdateNotes.formatPlain(release.notes);
+        notes = notes.isEmpty() ? "" : notes + "\n\n";
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity)
                 .setTitle("安装 " + release.versionName)
                 .setNegativeButton("取消", null);
