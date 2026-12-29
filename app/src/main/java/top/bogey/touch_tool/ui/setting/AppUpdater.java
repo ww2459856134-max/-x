@@ -16,14 +16,20 @@ import android.net.NetworkCapabilities;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.Gravity;
+import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -93,6 +99,7 @@ public final class AppUpdater {
     private static final String KEY_URL = "manifest_url";
     private static final String KEY_LAST_CHECK = "last_check";
     private static final String KEY_ANNOUNCED = "announced";
+    private static final String KEY_IGNORED = "ignored_version";
     private static final long AUTO_CHECK_INTERVAL = 6L * 60L * 60L * 1000L;
     private static final long MANIFEST_LIMIT = 128L * 1024L;
     private static final int CONNECT_TIMEOUT_MS = 2000;
@@ -110,6 +117,8 @@ public final class AppUpdater {
     private static final AtomicLong CHECK_SEQ = new AtomicLong();
     private static volatile AlertDialog checkingDialog;
     private static final String UPDATE_LOG = "点击助手更新日志.txt";
+    // GitHub 发布页（2276，借鉴 XGesture 更新弹窗的「查看发布页」入口）
+    private static final String RELEASES_URL = "https://github.com/ww2459856134-max/-x/releases";
 
     private static void diag(Context context, String text) {
         try {
@@ -220,6 +229,11 @@ public final class AppUpdater {
             long installed = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
             if (release.versionCode <= installed) return;
             SharedPreferences p = prefs(context);
+            // 用户在此版本上点过「忽略此版本」：不再发通知提醒（下个新版本自动恢复）
+            if (p.getString(KEY_IGNORED, "").equals(String.valueOf(release.versionCode))) {
+                diag(context, "background check skipped: ignored " + release.versionCode);
+                return;
+            }
             if (p.getString(KEY_ANNOUNCED, "").equals(String.valueOf(release.versionCode))) return;
             p.edit().putString(KEY_ANNOUNCED, String.valueOf(release.versionCode)).apply();
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -331,7 +345,8 @@ public final class AppUpdater {
                     PackageInfo current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
                     long installed = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
                     if (found.versionCode <= installed) {
-                        if (manual) Toast.makeText(activity, "已是最新版本（" + current.versionName + "）", Toast.LENGTH_LONG).show();
+                        // 手动检查已是最新：XGesture 风格的「已是最新版本」图标弹窗替代 Toast
+                        if (manual) showUpToDateDialog(activity, current.versionName);
                         return;
                     }
                     if (installed < found.minVersionCode) {
@@ -340,6 +355,11 @@ public final class AppUpdater {
                         return;
                     }
                     SharedPreferences p = prefs(activity);
+                    // 自动检查跳过用户忽略的版本；手动检查照常弹窗（用户主动想知道）
+                    if (!manual && p.getString(KEY_IGNORED, "").equals(String.valueOf(found.versionCode))) {
+                        diag(activity, "check suppressed: ignored " + found.versionCode);
+                        return;
+                    }
                     if (!manual && p.getString(KEY_ANNOUNCED, "").equals(String.valueOf(found.versionCode))) return;
                     p.edit().putString(KEY_ANNOUNCED, String.valueOf(found.versionCode)).apply();
                     showUpdateDialog(activity, found, found.apkUrl);
@@ -748,14 +768,228 @@ public final class AppUpdater {
         }
     }
 
+    /**
+     * 发现新版本弹窗（2276，XGesture 风格改版）：版本对比胶囊（当前 → 最新）+
+     * 分组更新说明卡片（## 新增/变更/修复，旧版扁平 notes 自动兼容）+
+     * 忽略此版本 / 立即更新 / 更新源。
+     */
     private static void showUpdateDialog(Activity activity, Release release, String source) {
         new MaterialAlertDialogBuilder(activity)
                 .setTitle("发现新版本 " + release.versionName)
-                .setMessage((release.notes.isEmpty() ? "有新版本可用。" : release.notes) + "\n\n版本号：" + release.versionCode)
+                .setView(buildUpdateContent(activity, release))
                 .setPositiveButton("立即更新", (dialog, which) -> downloadAndInstall(activity, release))
                 .setNeutralButton("更新源", (dialog, which) -> showSourceDialog(activity))
-                .setNegativeButton("稍后", null)
+                .setNegativeButton("忽略此版本", (dialog, which) -> {
+                    prefs(activity).edit().putString(KEY_IGNORED, String.valueOf(release.versionCode)).apply();
+                    diag(activity, "update ignored: " + release.versionCode);
+                    Toast.makeText(activity, "已忽略 " + release.versionName
+                            + "，此版本不再自动提醒（下个新版本会恢复）", Toast.LENGTH_LONG).show();
+                })
                 .show();
+    }
+
+    /** XGesture 风格内容区：版本胶囊行 + 更新说明卡片 + GitHub 发布页入口。 */
+    private static LinearLayout buildUpdateContent(Activity activity, Release release) {
+        int pad = dp(activity, 4);
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(0, pad, 0, 0);
+
+        // 版本对比胶囊行：当前版本 → 最新版本
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = dp(activity, 12);
+        row.setLayoutParams(rowParams);
+        TextView current = pill(activity, "当前 " + installedVersionName(activity),
+                dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFEEEEEE),
+                dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666), false);
+        row.addView(current);
+        TextView arrow = new TextView(activity);
+        arrow.setText("→");
+        arrow.setTextSize(14f);
+        arrow.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF999999));
+        LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arrowParams.setMargins(dp(activity, 8), 0, dp(activity, 8), 0);
+        arrow.setLayoutParams(arrowParams);
+        row.addView(arrow);
+        row.addView(pill(activity, "最新 " + release.versionName,
+                dimColor(activity, com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD8E2FF),
+                dimColor(activity, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF101C3D), true));
+        root.addView(row);
+
+        // 更新说明 header
+        TextView header = new TextView(activity);
+        header.setText("更新说明");
+        header.setTextSize(15f);
+        header.setTypeface(null, android.graphics.Typeface.BOLD);
+        header.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerParams.bottomMargin = dp(activity, 6);
+        header.setLayoutParams(headerParams);
+        root.addView(header);
+
+        // 说明卡片：分组渲染 + 高度上限 36% 屏高内滚动
+        int cardBg = dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFF0F0F0);
+        cardBg = (cardBg & 0x00FFFFFF) | 0x59000000;   // 35% 透明度，接近卡片底色
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+        GradientDrawable cardDrawable = new GradientDrawable();
+        cardDrawable.setCornerRadius(dp(activity, 14));
+        cardDrawable.setColor(cardBg);
+        card.setBackground(cardDrawable);
+        int index = 0;
+        for (UpdateNotes.Group group : UpdateNotes.parse(release.notes)) {
+            if (group.items.isEmpty()) continue;
+            if (index > 0) {
+                LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(1, dp(activity, 10));
+                card.addView(new View_(activity), gap);
+            }
+            if (group.title != null && !group.title.isEmpty()) {
+                TextView title = new TextView(activity);
+                title.setText(group.title);
+                title.setTextSize(13f);
+                title.setTypeface(null, android.graphics.Typeface.BOLD);
+                title.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
+                LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                titleParams.bottomMargin = dp(activity, 6);
+                title.setLayoutParams(titleParams);
+                card.addView(title);
+            }
+            int itemIndex = 0;
+            for (String item : group.items) {
+                TextView itemText = new TextView(activity);
+                itemText.setText(UpdateNotes.itemPrefix(++itemIndex) + item);
+                itemText.setTextSize(14f);
+                itemText.setLineSpacing(dp(activity, 3), 1f);
+                itemText.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+                card.addView(itemText);
+            }
+            index++;
+        }
+        if (index == 0) {
+            TextView empty = new TextView(activity);
+            empty.setText("—");
+            empty.setTextSize(14f);
+            empty.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+            card.addView(empty);
+        }
+        ScrollView scroll = new ScrollView(activity) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int max = Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.addView(card);
+        scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // GitHub 发布页入口（对应 XGesture 弹窗右上角的 OpenInNew）
+        TextView openRelease = new TextView(activity);
+        openRelease.setText("在 GitHub 查看发布页");
+        openRelease.setTextSize(13f);
+        openRelease.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
+        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        openParams.setMargins(0, dp(activity, 10), 0, 0);
+        openRelease.setLayoutParams(openParams);
+        openRelease.setOnClickListener(v -> {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored) {
+            }
+        });
+        root.addView(openRelease);
+        return root;
+    }
+
+    private static String installedVersionName(Context context) {
+        try {
+            return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+        } catch (Throwable error) {
+            return "";
+        }
+    }
+
+    /** 圆角胶囊：当前版本（灰）与最新版本（主题容器色加粗）。 */
+    private static TextView pill(Context context, String text, int bgColor, int textColor, boolean bold) {
+        TextView view = new TextView(context);
+        view.setText(text);
+        view.setTextSize(13f);
+        view.setTextColor(textColor);
+        if (bold) view.setTypeface(null, android.graphics.Typeface.BOLD);
+        GradientDrawable background = new GradientDrawable();
+        background.setCornerRadius(dp(context, 8));
+        background.setColor(bgColor);
+        view.setBackground(background);
+        view.setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5));
+        return view;
+    }
+
+    private static int dimColor(Context context, int attr, int fallback) {
+        try {
+            return com.google.android.material.color.MaterialColors.getColor(context, attr, fallback);
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    /** 「已是最新版本」弹窗（2276，XGesture UpToDateContent 风格）：绿色对勾 + 版本胶囊。 */
+    private static void showUpToDateDialog(Activity activity, String versionName) {
+        int pad = dp(activity, 4);
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.setPadding(0, dp(activity, 8), 0, pad);
+
+        TextView checkMark = new TextView(activity);
+        checkMark.setText("✓");
+        checkMark.setTextSize(26f);
+        checkMark.setTextColor(0xFF4CAF50);
+        checkMark.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(0x264CAF50);
+        checkMark.setBackground(circle);
+        LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(dp(activity, 56), dp(activity, 56));
+        checkParams.bottomMargin = dp(activity, 12);
+        checkMark.setLayoutParams(checkParams);
+        content.addView(checkMark);
+
+        TextView title = new TextView(activity);
+        title.setText("已是最新版本");
+        title.setTextSize(16f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleParams.bottomMargin = dp(activity, 8);
+        title.setLayoutParams(titleParams);
+        content.addView(title);
+
+        TextView version = pill(activity, versionName, 0x99EEEEEE, 0xFF666666, false);
+        content.addView(version);
+
+        new MaterialAlertDialogBuilder(activity)
+                .setView(content)
+                .setPositiveButton("确定", null)
+                .show();
+    }
+
+    /** 占位视图：用于分组间距（避免引入额外依赖）。 */
+    private static final class View_ extends android.view.View {
+        View_(Context context) {
+            super(context);
+        }
     }
 
     /** 强制升级：当前版本低于清单 minVersionCode 时弹不可取消的升级框。 */
