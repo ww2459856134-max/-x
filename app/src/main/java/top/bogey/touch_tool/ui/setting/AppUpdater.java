@@ -301,12 +301,23 @@ public final class AppUpdater {
                 try { checkingDialog.dismiss(); } catch (Throwable ignored) {}
                 checkingDialog = null;
             }
-            ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setIndeterminate(true);
+            // 紧凑加载行（2279）：圆形转圈 + 文字，替代被拉满宽的系统横条
+            LinearLayout loadingView = new LinearLayout(activity);
+            loadingView.setOrientation(LinearLayout.HORIZONTAL);
+            loadingView.setGravity(Gravity.CENTER_VERTICAL);
+            ProgressBar spinner = new ProgressBar(activity);
+            LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(activity, 32), dp(activity, 32));
+            spinnerParams.rightMargin = dp(activity, 16);
+            loadingView.addView(spinner, spinnerParams);
+            TextView loadingText = new TextView(activity);
+            loadingText.setText("正在并行读取更新源…");
+            loadingText.setTextSize(14f);
+            loadingText.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+            loadingView.addView(loadingText, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             progress = new MaterialAlertDialogBuilder(activity)
                     .setTitle("检查更新")
-                    .setMessage("正在并行读取更新源…")
-                    .setView(bar)
+                    .setView(loadingView)
                     .setCancelable(false)
                     .show();
             checkingDialog = progress;
