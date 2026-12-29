@@ -3,6 +3,7 @@ package top.bogey.touch_tool.service.super_user.shizuku;
 import android.content.Context;
 import android.content.ClipboardManager;
 import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -17,6 +18,7 @@ import android.view.Surface;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
@@ -178,7 +180,10 @@ public class ShizukuService extends IShizukuService.Stub {
         return iClipboard;
     }
 
-    /** IClipboard 直连读剪贴板：getPrimaryClip 各版本签名不同（1/3/4 参），逐一探测 */
+    /**
+     * IClipboard 直连读剪贴板：getPrimaryClip 各版本签名不同（1/3/4 参），逐一探测。
+     * 文本 → 直接返回；图片 MIME → 落盘到应用缓存后返回 image://路径。
+     */
     private String readViaIClipboard() {
         try {
             Object svc = getIClipboard();
@@ -203,6 +208,9 @@ public class ShizukuService extends IShizukuService.Stub {
                                 return text.toString();
                             }
                         }
+                        // 文本取不到：检查是否图片剪贴板（shell 通道可把图片落盘交付）
+                        String img = trySaveClipImage(cd, ctx);
+                        if (img != null) return img;
                         bootLog("IClipboard 直读：clip 为空或非文本");
                         return null;
                     }
@@ -213,6 +221,113 @@ public class ShizukuService extends IShizukuService.Stub {
             bootLog("IClipboard 直读失败" + (lastErr != null ? ": " + lastErr : "（未匹配到 getPrimaryClip 签名）"));
         } catch (Throwable t) {
             bootLog("IClipboard 直读异常: " + t);
+        }
+        return null;
+    }
+
+    /**
+     * 图片剪贴板交付（借鉴 ClipShare 的内容类型支持）：检测 ClipData 是否含 image MIME，
+     * 是则把图片字节落盘到应用外缓存（shell 与 App 均可访问），返回 image://绝对路径。
+     * 读取失败返回 null（App 端保留「非文本」提示，行为不倒退）。
+     */
+    private String trySaveClipImage(android.content.ClipData cd, Context ctx) {
+        try {
+            if (cd.getDescription() == null || cd.getDescription().getMimeTypeCount() <= 0) return null;
+            String mime = cd.getDescription().getMimeType(0);
+            if (mime == null || !mime.startsWith("image/")) return null;
+            android.content.ClipData.Item item = cd.getItemAt(0);
+            Uri uri = item.getUri();
+            if (uri == null) {
+                bootLog("图片剪贴板: URI 为空（mime=" + mime + "）");
+                return null;
+            }
+            // 应用外缓存目录：shell uid 可写，App 进程可读（返回 image:// 绝对路径供任务引用）
+            File dir = ctx.getExternalCacheDir();
+            if (dir == null) dir = ctx.getCacheDir();
+            if (dir == null) {
+                bootLog("图片剪贴板: 无可用缓存目录");
+                return null;
+            }
+            if (!dir.exists()) dir.mkdirs();
+            String ext = mime.contains("png") ? "png" : mime.contains("webp") ? "webp" : mime.contains("gif") ? "gif" : "jpg";
+            File out = new File(dir, "clipboard_img_" + System.currentTimeMillis() + "." + ext);
+            java.io.InputStream in;
+            try {
+                in = ctx.getContentResolver().openInputStream(uri);
+            } catch (Throwable t) {
+                bootLog("图片剪贴板: URI 读取被拒 " + t.getClass().getSimpleName() + " uri=" + uri);
+                return null;
+            }
+            if (in == null) {
+                bootLog("图片剪贴板: openInputStream 返回空");
+                return null;
+            }
+            try (java.io.InputStream is = in; java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+            }
+            long size = out.length();
+            if (size <= 0) {
+                out.delete();
+                bootLog("图片剪贴板: 落盘失败（空文件）");
+                return null;
+            }
+            bootLog("图片剪贴板: 已落盘 " + out.getName() + " " + size + "B");
+            return "image://" + out.getAbsolutePath();
+        } catch (Throwable t) {
+            bootLog("图片剪贴板: 异常 " + t);
+            return null;
+        }
+    }
+
+    /**
+     * dumpsys 直查最近剪贴板写入来源包名（借鉴 ClipboardListener 的来源识别）：
+     * 第一优先反射 getPrimaryClipSource（4/5 参签名逐一探测，com.android.shell 身份）；
+     * 失败回退解析 dumpsys clipboard 输出。取不到返回 null（App 端走前台应用兜底，不倒退）。
+     */
+    private String resolveClipSourcePkg() {
+        // 第一路：反射 getPrimaryClipSource
+        try {
+            Object svc = getIClipboard();
+            if (svc != null) {
+                for (java.lang.reflect.Method m : svc.getClass().getMethods()) {
+                    if (!"getPrimaryClipSource".equals(m.getName())) continue;
+                    Class<?>[] ps = m.getParameterTypes();
+                    try {
+                        Object r;
+                        if (ps.length == 4 && ps[0] == String.class) r = m.invoke(svc, "com.android.shell", null, 0, 0);
+                        else if (ps.length == 5 && ps[0] == String.class) r = m.invoke(svc, "com.android.shell", null, 0, 0, null);
+                        else if (ps.length == 2 && ps[0] == String.class) r = m.invoke(svc, "com.android.shell", null);
+                        else if (ps.length == 1 && ps[0] == String.class) r = m.invoke(svc, "com.android.shell");
+                        else continue;
+                        if (r instanceof String && ((String) r).length() > 0) {
+                            bootLog("剪贴板来源（反射直查）: " + r);
+                            return (String) r;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // 第二路：dumpsys clipboard 输出解析（宽松匹配 callingPackage/sourcePackage 行）
+        try {
+            CmdResult result = runCommand("dumpsys clipboard 2>/dev/null");
+            if (result != null && result.getOutput() != null && result.getOutput().length() > 0) {
+                for (String line : result.getOutput().split("\n")) {
+                    java.util.regex.Matcher mc = java.util.regex.Pattern
+                            .compile("(?:callingPackage|sourcePackage)\\s*[:=]\\s*([a-zA-Z0-9._]+)").matcher(line);
+                    if (mc.find()) {
+                        String pkg = mc.group(1);
+                        if (!"com.android.shell".equals(pkg)) {
+                            bootLog("剪贴板来源（dumpsys 解析）: " + pkg);
+                            return pkg;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
         }
         return null;
     }
@@ -229,7 +344,8 @@ public class ShizukuService extends IShizukuService.Stub {
                         IClipCallback cb = clipCallback;
                         if (cb == null) return;
                         try {
-                            cb.onClipChanged(null);
+                            // dumpsys 直查最近写入来源包名（免无障碍），取不到传 null 走 App 端前台兜底
+                            cb.onClipChanged(resolveClipSourcePkg());
                         } catch (Throwable ignored) {
                         }
                     }, "clip-callback").start();

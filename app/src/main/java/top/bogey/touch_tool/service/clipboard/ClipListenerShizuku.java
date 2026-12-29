@@ -122,8 +122,9 @@ public final class ClipListenerShizuku {
                     public void onClipChanged(String packageName) {
                         Context app = MainApplication.getInstance();
                         if (app == null) return;
+                        // packageName：shell 侧 dumpsys/getPrimaryClipSource 直查的写入来源（可 null）
                         new Handler(Looper.getMainLooper()).post(
-                                () -> ClipboardWatchManager.getInstance().onShizukuClipChanged(app));
+                                () -> ClipboardWatchManager.getInstance().onShizukuClipChanged(app, packageName));
                     }
                 });
                 AppLog.add("Clip", "后台监听", "反射监听已注册（Shizuku shell uid）");

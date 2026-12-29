@@ -257,16 +257,23 @@ public final class ClipboardWatchManager {
     /**
      * Shizuku 反射监听回调（shell uid 服务进程注册的系统监听器跨进程回调到这里）：
      * 系统级精确信号，注册不受三方前台焦点检查限制。读取链与系统回调完全一致。
+     * srcPkg：shell 侧直查的写入来源包名（2273，getPrimaryClipSource/dumpsys，可 null），
+     * 精确度高于前台应用兜底——真实来源与前台不一致（如剪贴板同步类应用代写）时不再误判。
      */
-    public void onShizukuClipChanged(Context context) {
+    public void onShizukuClipChanged(Context context, String srcPkg) {
         ensureBaseline(context);
         if (!screenOn(context)) {
             deferredClipChanged = true;
             return;
         }
         if (lastReadFoundNew) return;
-        String fgPkg = foregroundPkg(context);
-        if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
+        // 来源优先级：shell 直查 > 前台应用兜底。直查值过滤代理包与本应用后直接采信
+        if (srcPkg != null && !srcPkg.equals(context.getPackageName()) && !isClipProxyPackage(srcPkg)) {
+            lastSignalPkg = srcPkg;
+        } else {
+            String fgPkg = foregroundPkg(context);
+            if (fgPkg != null && !isClipProxyPackage(fgPkg)) lastSignalPkg = fgPkg;
+        }
         String content = readViaShizuku();
         if (content == null) content = readDirect(context);
         if (content != null && (!sameAsLast(content) || repeatDue())) {
@@ -601,8 +608,11 @@ public final class ClipboardWatchManager {
             String fg = foregroundPkg(context);
             if (fg != null && !isClipProxyPackage(fg)) lastSignalPkg = fg;
         }
-        AppLog.add("Clip", repeated ? "重复内容再次触发" : "检测到新剪贴板内容", "长度=" + content.length()
-                + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
+        boolean isImage = content.startsWith("image://");
+        AppLog.add("Clip", repeated ? "重复内容再次触发" : "检测到新剪贴板内容",
+                (isImage ? "类型=图片 路径=" + content.substring("image://".length())
+                        : "长度=" + content.length())
+                        + (lastSignalPkg != null ? " 来源=" + lastSignalPkg : ""));
         TaskInfoSummary.getInstance().setClipboardInfo(content, lastSignalPkg);
         // 2 秒后自动复位「本次复制已交付」标志：反射模式下弱信号不重置它，
         // 不复位会让后续所有复制（如 QQ 长按消息复制，无 Toast）的系统回调被吞
