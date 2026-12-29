@@ -112,17 +112,6 @@
                     app:title="@string/app_setting_ignore_battery" />
 
                 <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
-                    android:id="@+id/checkUpdate"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="?attr/defaultOffset"
-                    android:layout_marginTop="?attr/defaultOffset"
-                    app:rowCorner="middle"
-                    app:description="@string/app_setting_check_update_desc"
-                    app:icon="@drawable/icon_download"
-                    app:title="@string/app_setting_check_update" />
-
-                <top.bogey.touch_tool.ui.setting.widget.SettingWidgetNormal
                     android:id="@+id/aboutEntry"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

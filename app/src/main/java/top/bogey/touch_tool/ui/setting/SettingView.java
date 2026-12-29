@@ -171,10 +171,8 @@ public class SettingView extends Fragment {
         binding.enableHero.setChecked(serv != null && serv.isEnabled());
         refreshHeroCorner(activity);
 
-        // 检查更新
-        binding.checkUpdate.setOnClickListener(v -> AppUpdater.check(activity, true));
-
         // 关于页：Hero + 应用信息 + 社区 + 开源与隐私（结构复刻 XGesture）
+        // 检查更新入口收敛到关于页（2278），设置页不再重复放置
         binding.aboutEntry.setOnClickListener(v -> {
             NavController controller = Navigation.findNavController(MainApplication.getInstance().getActivity(), R.id.conView);
             controller.navigate(SettingViewDirections.actionSettingToSettingAboutView());
