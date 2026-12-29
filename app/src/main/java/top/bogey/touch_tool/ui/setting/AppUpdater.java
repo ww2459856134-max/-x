@@ -189,23 +189,84 @@ public final class AppUpdater {
         List<String> urls = new ArrayList<>();
     }
 
+    /** 更新源地址（2284，底部卡片形态）：标题 + 说明 + 圆角输入框 + 保存/使用本地文件/取消。 */
     public static void showSourceDialog(Activity activity) {
         Context context = activity;
         EditText input = new EditText(context);
-        input.setSingleLine(false);
+        input.setSingleLine(true);
+        input.setTextSize(14f);
         input.setHint("https://example.com/update.json");
-        String saved = prefs(context).getString(KEY_URL, "");
-        input.setText(saved);
-        new MaterialAlertDialogBuilder(context)
-                .setTitle("更新源地址")
-                .setMessage("填写更新清单 URL（http/https）。留空将默认使用 GitHub 仓库 ww2459856134-max/-x，并优先使用本地 /sdcard/Download/DSH-Go/update.json 测试。")
-                .setView(input)
-                .setPositiveButton("保存", (dialog, which) ->
-                        prefs(context).edit().putString(KEY_URL, input.getText().toString().trim()).apply())
-                .setNeutralButton("使用本地文件", (dialog, which) ->
-                        prefs(context).edit().putString(KEY_URL, "").apply())
-                .setNegativeButton("取消", null)
-                .show();
+        input.setText(prefs(context).getString(KEY_URL, ""));
+        GradientDrawable inputBg = new GradientDrawable();
+        inputBg.setCornerRadius(dp(context, 12));
+        inputBg.setColor(dimColor(context, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFF0F0F0));
+        input.setBackground(inputBg);
+        input.setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12));
+
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(context);
+        title.setText("更新源地址");
+        title.setTextSize(18f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(dimColor(context, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleParams.bottomMargin = dp(context, 8);
+        root.addView(title, titleParams);
+
+        TextView desc = new TextView(context);
+        desc.setText("填写更新清单 URL（http/https）。留空将默认使用 GitHub 仓库 ww2459856134-max/-x，并优先使用本地 /sdcard/Download/DSH-Go/update.json 测试。");
+        desc.setTextSize(13f);
+        desc.setLineSpacing(dp(context, 2), 1f);
+        desc.setTextColor(dimColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+        root.addView(desc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inputParams.setMargins(0, dp(context, 12), 0, 0);
+        root.addView(input, inputParams);
+
+        final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
+                new AtomicReference<>();
+        Runnable dismiss = () -> {
+            if (sheetRef.get() != null) sheetRef.get().dismiss();
+        };
+        com.google.android.material.button.MaterialButton save =
+                new com.google.android.material.button.MaterialButton(context);
+        save.setText("保存");
+        save.setTextSize(15f);
+        save.setTypeface(null, android.graphics.Typeface.BOLD);
+        save.setCornerRadius(dp(context, 12));
+        save.setOnClickListener(v -> {
+            prefs(context).edit().putString(KEY_URL, input.getText().toString().trim()).apply();
+            dismiss.run();
+        });
+        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 46));
+        saveParams.topMargin = dp(context, 14);
+        root.addView(save, saveParams);
+
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView useLocal = ghostButton(context, "使用本地文件",
+                () -> {
+                    prefs(context).edit().putString(KEY_URL, "").apply();
+                    dismiss.run();
+                });
+        LinearLayout.LayoutParams useLocalParams = new LinearLayout.LayoutParams(0, dp(context, 44), 1f);
+        useLocalParams.rightMargin = dp(context, 10);
+        row.addView(useLocal, useLocalParams);
+        row.addView(ghostButton(context, "取消", dismiss),
+                new LinearLayout.LayoutParams(0, dp(context, 44), 1f));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(context, 10);
+        root.addView(row, rowParams);
+
+        sheetRef.set(showAsBottomSheet(activity, root, true));
     }
 
     public static void scheduleBackgroundCheck(Context context) {
@@ -1122,14 +1183,74 @@ public final class AppUpdater {
     }
 
     /** 强制升级：当前版本低于清单 minVersionCode 时弹不可取消的升级框。 */
+    /** 强制升级（2284，底部卡片形态）：当前版本低于清单 minVersionCode，不可关闭、无法跳过。 */
     private static void showForceUpdateDialog(Activity activity, Release release) {
-        String notes = release.notes.isEmpty() ? "当前版本过低，必须更新后才能继续使用。" : release.notes;
-        new MaterialAlertDialogBuilder(activity)
-                .setTitle("必须更新到 " + release.versionName)
-                .setMessage(notes + "\n\n当前版本低于最低支持版本（" + release.minVersionCode + "），此更新无法跳过。")
-                .setCancelable(false)
-                .setPositiveButton("立即更新", (dialog, which) -> downloadAndInstall(activity, release))
-                .show();
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        // 标题 + 版本胶囊
+        LinearLayout titleRow = new LinearLayout(activity);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(activity);
+        title.setText("必须更新");
+        title.setTextSize(18f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        titleRow.addView(title);
+        TextView version = pill(activity, release.versionName,
+                dimColor(activity, com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD8E2FF),
+                dimColor(activity, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF101C3D), true);
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        versionParams.leftMargin = dp(activity, 10);
+        titleRow.addView(version, versionParams);
+        LinearLayout.LayoutParams titleRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleRowParams.bottomMargin = dp(activity, 12);
+        root.addView(titleRow, titleRowParams);
+
+        // 说明：有 notes 走分组卡片，否则给默认文案
+        if (release.notes.isEmpty()) {
+            TextView empty = new TextView(activity);
+            empty.setText("当前版本过低，必须更新后才能继续使用。");
+            empty.setTextSize(14f);
+            empty.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+            root.addView(empty, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            root.addView(buildNotesScroll(activity, release.notes), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        TextView tip = new TextView(activity);
+        tip.setText("当前版本低于最低支持版本（" + release.minVersionCode + "），此更新无法跳过。");
+        tip.setTextSize(13f);
+        tip.setLineSpacing(dp(activity, 2), 1f);
+        tip.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+        LinearLayout.LayoutParams tipParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tipParams.setMargins(0, dp(activity, 10), 0, 0);
+        root.addView(tip, tipParams);
+
+        final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
+                new AtomicReference<>();
+        com.google.android.material.button.MaterialButton update =
+                new com.google.android.material.button.MaterialButton(activity);
+        update.setText("立即更新");
+        update.setTextSize(15f);
+        update.setTypeface(null, android.graphics.Typeface.BOLD);
+        update.setCornerRadius(dp(activity, 12));
+        update.setOnClickListener(v -> {
+            if (sheetRef.get() != null) sheetRef.get().dismiss();
+            downloadAndInstall(activity, release);
+        });
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 46));
+        updateParams.topMargin = dp(activity, 14);
+        root.addView(update, updateParams);
+
+        sheetRef.set(showAsBottomSheet(activity, root, false));
     }
 
     private static File updateFile(Context context, Release release) {
