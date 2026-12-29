@@ -798,7 +798,7 @@ public final class AppUpdater {
         int pad = dp(activity, 4);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, dp(activity, 8), 0, dp(activity, 4));
+        root.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 4));
 
         // 版本对比胶囊行：当前版本 → 最新版本
         LinearLayout row = new LinearLayout(activity);
@@ -840,7 +840,6 @@ public final class AppUpdater {
 
         // 说明卡片：分组渲染 + 高度上限 36% 屏高内滚动
         int cardBg = dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFF0F0F0);
-        cardBg = (cardBg & 0x00FFFFFF) | 0x59000000;   // 35% 透明度，接近卡片底色
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
@@ -1094,20 +1093,26 @@ public final class AppUpdater {
         DownloadProgressView(Context context) {
             super(context);
             setOrientation(LinearLayout.VERTICAL);
+            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4));
+            // 状态行：说明文字居左 + 大号百分比居右（同一行，消除空行）
+            LinearLayout statusRow = new LinearLayout(context);
+            statusRow.setOrientation(LinearLayout.HORIZONTAL);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
             status = new TextView(context);
             status.setTextSize(14f);
             status.setTextColor(dimColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
-            addView(status, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            statusRow.addView(status, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             percent = new TextView(context);
             percent.setTextSize(18f);
             percent.setTypeface(null, android.graphics.Typeface.BOLD);
             percent.setTextColor(dimColor(context, androidx.appcompat.R.attr.colorPrimary, 0xFF43A047));
             LinearLayout.LayoutParams percentParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            percentParams.topMargin = dp(context, 10);
-            percentParams.bottomMargin = dp(context, 8);
-            addView(percent, percentParams);
+            percentParams.leftMargin = dp(context, 12);
+            statusRow.addView(percent, percentParams);
+            addView(statusRow, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             FrameLayout track = new FrameLayout(context);
             GradientDrawable trackBg = new GradientDrawable();
             trackBg.setCornerRadius(dp(context, 5));
@@ -1123,8 +1128,10 @@ public final class AppUpdater {
             fillParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
             fill.setLayoutParams(fillParams);
             track.addView(fill);
-            addView(track, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 10)));
+            LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 10));
+            trackParams.topMargin = dp(context, 12);
+            addView(track, trackParams);
         }
 
         void setMax(int max) {
