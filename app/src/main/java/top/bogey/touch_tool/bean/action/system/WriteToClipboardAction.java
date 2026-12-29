@@ -36,7 +36,11 @@ public class WriteToClipboardAction extends ExecuteAction {
         if (object instanceof PinImage pinImage) {
             Bitmap bitmap = pinImage.getImage();
             if (bitmap != null) {
+                // AppUtil 图片写回剪贴板（JPEG→FileProvider URI）；shell 读回的 image:// 路径
+                // 与写入路径不同、哈希必不同，必须抑制下一次回调防回环
                 AppUtil.copyToClipboard(instance, bitmap, false);
+                MainAccessibilityService service = MainApplication.getInstance().getService();
+                if (service != null) service.markClipboardSelfWrite();
             }
         } else if (!object.toString().isEmpty()) {
             AppUtil.copyToClipboard(instance, object.toString(), false);

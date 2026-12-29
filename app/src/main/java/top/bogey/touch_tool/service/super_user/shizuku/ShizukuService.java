@@ -73,14 +73,32 @@ public class ShizukuService extends IShizukuService.Stub {
         try {
             new Thread(() -> {
                 try {
-                    java.lang.Process p = Runtime.getRuntime().exec(new String[]{"cmd", "appops", "set", "com.android.shell", "READ_CLIPBOARD", "allow"});
-                    p.waitFor();
-                    bootLog("com.android.shell READ_CLIPBOARD appops 已设为 allow");
+                    // shell 身份读写剪贴板权限（读来源/读内容都要）
+                    setAppOpAllow("com.android.shell", "READ_CLIPBOARD");
+                    setAppOpAllow("com.android.shell", "WRITE_CLIPBOARD");
+                    // App 自身包名权限自修复（借鉴 ClipShare）：部分 ROM 默认「使用时允许」，
+                    // App 进程内后台写剪贴板（写剪贴板节点、图片写回）会被拦，shell 权限直接根治
+                    String ownPkg = serviceContext != null ? serviceContext.getPackageName() : null;
+                    if (ownPkg != null && !ownPkg.equals("com.android.shell")) {
+                        setAppOpAllow(ownPkg, "READ_CLIPBOARD");
+                        setAppOpAllow(ownPkg, "WRITE_CLIPBOARD");
+                    }
                 } catch (Throwable t) {
                     bootLog("appops 设置失败: " + t);
                 }
             }, "clip-appop").start();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** cmd appops set <pkg> <op> allow，一行 shell 命令设置 AppOps 权限 */
+    private void setAppOpAllow(String pkg, String op) {
+        try {
+            java.lang.Process p = Runtime.getRuntime().exec(new String[]{"cmd", "appops", "set", pkg, op, "allow"});
+            int code = p.waitFor();
+            bootLog(pkg + " " + op + " appops=" + (code == 0 ? "allow" : "失败 code=" + code));
+        } catch (Throwable t) {
+            bootLog(pkg + " " + op + " appops 设置异常: " + t);
         }
     }
 
@@ -273,7 +291,23 @@ public class ShizukuService extends IShizukuService.Stub {
                 bootLog("图片剪贴板: 落盘失败（空文件）");
                 return null;
             }
-            bootLog("图片剪贴板: 已落盘 " + out.getName() + " " + size + "B");
+            // 魔数校验（借鉴 ClipShare 的 ImageTypeDetector）：按文件头判断真实格式，
+            // 识别不出（损坏数据/非图片）直接拒交付；格式与 MIME 扩展名不符时纠正扩展名
+            String realExt = top.bogey.touch_tool.utils.ImageTypeDetector.detect(out);
+            if (realExt == null) {
+                out.delete();
+                bootLog("图片剪贴板: 魔数校验失败，拒交付（mime=" + mime + " size=" + size + "B）");
+                return null;
+            }
+            if (!out.getName().endsWith("." + realExt)) {
+                File fixed = new File(out.getParentFile(),
+                        out.getName().substring(0, out.getName().lastIndexOf('.') + 1) + realExt);
+                if (out.renameTo(fixed)) {
+                    out = fixed;
+                    bootLog("图片剪贴板: 扩展名纠正为 ." + realExt);
+                }
+            }
+            bootLog("图片剪贴板: 已落盘 " + out.getName() + " " + size + "B 格式=" + realExt);
             return "image://" + out.getAbsolutePath();
         } catch (Throwable t) {
             bootLog("图片剪贴板: 异常 " + t);
@@ -287,7 +321,8 @@ public class ShizukuService extends IShizukuService.Stub {
      * 失败回退解析 dumpsys clipboard 输出。取不到返回 null（App 端走前台应用兜底，不倒退）。
      */
     private String resolveClipSourcePkg() {
-        // 第一路：反射 getPrimaryClipSource
+        // 第一路：反射 getPrimaryClipSource（带耗时统计，判断该路是否够快、要不要调优）
+        long t0 = android.os.SystemClock.elapsedRealtime();
         try {
             Object svc = getIClipboard();
             if (svc != null) {
@@ -302,7 +337,7 @@ public class ShizukuService extends IShizukuService.Stub {
                         else if (ps.length == 1 && ps[0] == String.class) r = m.invoke(svc, "com.android.shell");
                         else continue;
                         if (r instanceof String && ((String) r).length() > 0) {
-                            bootLog("剪贴板来源（反射直查）: " + r);
+                            bootLog("剪贴板来源（反射直查）: " + r + " 耗时=" + (android.os.SystemClock.elapsedRealtime() - t0) + "ms");
                             return (String) r;
                         }
                     } catch (Throwable ignored) {
@@ -311,8 +346,9 @@ public class ShizukuService extends IShizukuService.Stub {
             }
         } catch (Throwable ignored) {
         }
-        // 第二路：dumpsys clipboard 输出解析（宽松匹配 callingPackage/sourcePackage 行）
+        // 第二路：dumpsys clipboard 输出解析（宽松匹配 callingPackage/sourcePackage 行），同样带耗时
         try {
+            long t1 = android.os.SystemClock.elapsedRealtime();
             CmdResult result = runCommand("dumpsys clipboard 2>/dev/null");
             if (result != null && result.getOutput() != null && result.getOutput().length() > 0) {
                 for (String line : result.getOutput().split("\n")) {
@@ -321,7 +357,7 @@ public class ShizukuService extends IShizukuService.Stub {
                     if (mc.find()) {
                         String pkg = mc.group(1);
                         if (!"com.android.shell".equals(pkg)) {
-                            bootLog("剪贴板来源（dumpsys 解析）: " + pkg);
+                            bootLog("剪贴板来源（dumpsys 解析）: " + pkg + " 耗时=" + (android.os.SystemClock.elapsedRealtime() - t1) + "ms");
                             return pkg;
                         }
                     }

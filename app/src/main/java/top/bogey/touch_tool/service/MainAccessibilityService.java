@@ -1183,6 +1183,11 @@ public class MainAccessibilityService extends AccessibilityService {
         ClipboardWatchManager.getInstance().markWrite(content);
     }
 
+    // App 主动写图片剪贴板（写回的 URI shell 读回路径不同，哈希去重失效）：抑制下一次回调防回环
+    public void markClipboardSelfWrite() {
+        ClipboardWatchManager.getInstance().ignoreNextSelfWrite();
+    }
+
     // 传感器触发 ------------------------------------------------------------------------ start
 
     /** 有启用的传感器触发任务时注册监听，没有则注销（任务保存钩子调用） */

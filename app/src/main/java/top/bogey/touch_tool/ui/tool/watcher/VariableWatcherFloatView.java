@@ -261,6 +261,9 @@ public class VariableWatcherFloatView extends android.widget.FrameLayout impleme
                 android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
                 if (clipboard != null) {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("value", getItemText(variable)));
+                    // 防回环：悬浮窗复制变量也是 App 自写，抑制下一次剪贴板回调
+                    top.bogey.touch_tool.service.MainAccessibilityService svc = MainApplication.getInstance().getService();
+                    if (svc != null) svc.markClipboardSelfWrite();
                     android.widget.Toast.makeText(getContext(), R.string.variable_watcher_copied, android.widget.Toast.LENGTH_SHORT).show();
                 }
             });

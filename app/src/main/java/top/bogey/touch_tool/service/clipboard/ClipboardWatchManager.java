@@ -213,6 +213,8 @@ public final class ClipboardWatchManager {
 
     /** 任务写剪贴板时登记，避免「写 → 触发」自触发（回调读回相同内容会被去重丢弃） */
     public void markWrite(String content) {
+        // ClipShare 式防回环：同时抑制下一次回调（哈希去重挡不住 repeatDue 的周期重触发）
+        ignoreNextSelfWrite();
         Context context = MainApplication.getInstance();
         if (context != null) {
             ensureBaseline(context);
@@ -225,9 +227,34 @@ public final class ClipboardWatchManager {
     /** 锁屏期间收到的剪贴板变化：挂起标记，解锁后第一个无障碍事件到来时重放 */
     private boolean deferredClipChanged = false;
 
+    // ClipShare 式 ignoreNextCopy 防回环：App 主动写剪贴板（文本/图片）后，
+    // 跳过下一次回调——自己写→自己监听到→再触发→死循环。窗口过期自动失效。
+    private volatile boolean ignoreNextClipCallback = false;
+    private volatile long ignoreClipUntil = 0;
+
+    /** App 主动写剪贴板后调用：抑制下一次剪贴板回调（图片写必用——写入后 shell 读回的 image:// 路径每次都不同，哈希去重挡不住） */
+    public void ignoreNextSelfWrite() {
+        ignoreNextClipCallback = true;
+        ignoreClipUntil = SystemClock.uptimeMillis() + 1500;
+    }
+
+    /** 回调入口检查：命中抑制窗口则消费掉这次回调并返回 true（调用方直接 return） */
+    private boolean consumeSelfWriteSuppression(Context context) {
+        if (!ignoreNextClipCallback) return false;
+        if (SystemClock.uptimeMillis() > ignoreClipUntil) {
+            // 窗口过期：说明该次写入的回调早已错过（如锁屏期间），标志作废
+            ignoreNextClipCallback = false;
+            return false;
+        }
+        ignoreNextClipCallback = false;
+        debugLog("防回环", "跳过自身写入的回调（ignoreNextCopy）");
+        return true;
+    }
+
     /** 系统剪贴板变化回调（service 注册 OnPrimaryClipChangedListener 后转发到这里） */
     public void onSystemClipChanged(Context context) {
         ensureBaseline(context);
+        if (consumeSelfWriteSuppression(context)) return;
         if (!screenOn(context)) {
             // 锁屏期间不丢信号，挂起待解锁后重试（借鉴 ClipDitto 的 CLIP-LOCK-DEFER）
             deferredClipChanged = true;
@@ -262,6 +289,7 @@ public final class ClipboardWatchManager {
      */
     public void onShizukuClipChanged(Context context, String srcPkg) {
         ensureBaseline(context);
+        if (consumeSelfWriteSuppression(context)) return;
         if (!screenOn(context)) {
             deferredClipChanged = true;
             return;
