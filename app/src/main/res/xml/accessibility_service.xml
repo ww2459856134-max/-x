@@ -4,7 +4,7 @@
     android:summary="@string/tt_test_s2s_service_summary"
     android:accessibilityEventTypes="typeWindowStateChanged|typeNotificationStateChanged|typeViewClicked|typeViewScrolled|typeWindowContentChanged|typeWindowsChanged|typeViewTextSelectionChanged"
     android:accessibilityFeedbackType="feedbackSpoken|feedbackVisual"
-    android:accessibilityFlags="flagDefault|flagEnableAccessibilityVolume|flagReportViewIds|flagRetrieveInteractiveWindows|flagRequestFilterKeyEvents"
+    android:accessibilityFlags="flagDefault|flagEnableAccessibilityVolume|flagReportViewIds|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows|flagRequestFilterKeyEvents"
     android:canPerformGestures="true"
     android:canRequestFilterKeyEvents="true"
     android:canRetrieveWindowContent="true"

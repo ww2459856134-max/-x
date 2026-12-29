@@ -67,6 +67,8 @@ public class TaskInfoSummary {
 
     private final Map<String, PackageInfo> apps = new ConcurrentHashMap<>();
     private final List<String> launcherApps = new ArrayList<>();
+    // 恢复原版（2294）：桌面主界面类名缓存
+    private final Map<String, String> launcherActivities = new HashMap<>();
 
     private PackageActivity packageActivity = new PackageActivity("", "");
     private PackageActivity lastPackageActivity = new PackageActivity("", "");
@@ -290,6 +292,31 @@ public class TaskInfoSummary {
 
     public boolean isLauncherApp(String packageName) {
         return launcherApps.contains(packageName);
+    }
+
+    // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口补一次桌面切换
+    public void enterLauncher(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return;
+        if (!isLauncherApp(packageName)) return;
+        if (packageName.equals(packageActivity.packageName)) return;
+        String activityName = getLauncherActivity(packageName);
+        if (activityName == null) return;
+        top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, packageName, "Launcher");
+        enterActivity(packageName, activityName);
+    }
+
+    // 取桌面应用的主界面类名，取到后缓存
+    private String getLauncherActivity(String packageName) {
+        String activityName = launcherActivities.get(packageName);
+        if (activityName != null) return activityName;
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_HOME);
+        intent.setPackage(packageName);
+        ResolveInfo resolveInfo = MainApplication.getInstance().getPackageManager().resolveActivity(intent, PackageManager.MATCH_ALL);
+        if (resolveInfo == null || resolveInfo.activityInfo == null) return null;
+        activityName = resolveInfo.activityInfo.name;
+        launcherActivities.put(packageName, activityName);
+        return activityName;
     }
 
     public void tryStartActions(Class<? extends StartAction> clazz) {

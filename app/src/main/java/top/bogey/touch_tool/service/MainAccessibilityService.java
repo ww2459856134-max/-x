@@ -159,6 +159,20 @@ public class MainAccessibilityService extends AccessibilityService {
                 }
             }
             taskInfoSummary.enterActivity(packageName, className);
+        } else if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口兜底
+            String windowPackage = null;
+            for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+                if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                if (!window.isActive()) continue;
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null || root.getPackageName() == null) continue;
+                windowPackage = root.getPackageName().toString();
+                break;
+            }
+            if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
+                taskInfoSummary.enterLauncher(windowPackage);
+            }
         } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Map<String, String> content = new HashMap<>();
             List<CharSequence> textList = event.getText();
