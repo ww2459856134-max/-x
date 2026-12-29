@@ -882,6 +882,72 @@ public final class AppUpdater {
         root.addView(header);
 
         // 说明卡片：分组渲染 + 高度上限 36% 屏高内滚动
+        root.addView(buildNotesScroll(activity, release.notes), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // GitHub 发布页 / 更新源 链接行
+        LinearLayout links = new LinearLayout(activity);
+        links.setOrientation(LinearLayout.HORIZONTAL);
+        links.setGravity(Gravity.CENTER_VERTICAL);
+        TextView openRelease = new TextView(activity);
+        openRelease.setText("GitHub 发布页");
+        openRelease.setTextSize(13f);
+        openRelease.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
+        openRelease.setOnClickListener(v -> {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored) {
+            }
+        });
+        links.addView(openRelease);
+        TextView dot = new TextView(activity);
+        dot.setText("  ·  ");
+        dot.setTextSize(13f);
+        dot.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF999999));
+        links.addView(dot);
+        TextView changeSource = new TextView(activity);
+        changeSource.setText("更新源");
+        changeSource.setTextSize(13f);
+        changeSource.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
+        changeSource.setOnClickListener(v -> showSourceDialog(activity));
+        links.addView(changeSource);
+        LinearLayout.LayoutParams linksParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        linksParams.setMargins(0, dp(activity, 10), 0, dp(activity, 4));
+        root.addView(links, linksParams);
+
+        // 底部动作区：忽略此版本（文本钮） + 立即更新（实心钮）并排
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView ignore = ghostButton(activity, "忽略此版本", () -> {
+            prefs(activity).edit().putString(KEY_IGNORED, String.valueOf(release.versionCode)).apply();
+            diag(activity, "update ignored: " + release.versionCode);
+            Toast.makeText(activity, "已忽略 " + release.versionName
+                    + "，此版本不再自动提醒（下个新版本会恢复）", Toast.LENGTH_LONG).show();
+            if (onProceed != null) onProceed.run();
+        });
+        LinearLayout.LayoutParams ignoreParams = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
+        ignoreParams.rightMargin = dp(activity, 10);
+        actions.addView(ignore, ignoreParams);
+        com.google.android.material.button.MaterialButton update = new com.google.android.material.button.MaterialButton(activity);
+        update.setText("立即更新");
+        update.setTextSize(15f);
+        update.setTypeface(null, android.graphics.Typeface.BOLD);
+        update.setCornerRadius(dp(activity, 12));
+        update.setOnClickListener(v -> {
+            if (onProceed != null) onProceed.run();
+            downloadAndInstall(activity, release);
+        });
+        actions.addView(update, new LinearLayout.LayoutParams(0, dp(activity, 44), 1f));
+        root.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return root;
+    }
+
+    /** 更新说明卡片（公共）：分组渲染（主题色分组标题 + 中文序号条目），实底色，限高 36% 屏高内滚动。 */
+    private static ScrollView buildNotesScroll(Activity activity, String notes) {
         int cardBg = dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFF0F0F0);
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -891,7 +957,7 @@ public final class AppUpdater {
         cardDrawable.setColor(cardBg);
         card.setBackground(cardDrawable);
         int index = 0;
-        for (UpdateNotes.Group group : UpdateNotes.parse(release.notes)) {
+        for (UpdateNotes.Group group : UpdateNotes.parse(notes)) {
             if (group.items.isEmpty()) continue;
             if (index > 0) {
                 LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(1, dp(activity, 10));
@@ -936,77 +1002,22 @@ public final class AppUpdater {
         };
         scroll.addView(card);
         scroll.setVerticalScrollBarEnabled(false);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
 
-        // GitHub 发布页 / 更新源 链接行
-        LinearLayout links = new LinearLayout(activity);
-        links.setOrientation(LinearLayout.HORIZONTAL);
-        links.setGravity(Gravity.CENTER_VERTICAL);
-        TextView openRelease = new TextView(activity);
-        openRelease.setText("GitHub 发布页");
-        openRelease.setTextSize(13f);
-        openRelease.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
-        openRelease.setOnClickListener(v -> {
-            try {
-                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Throwable ignored) {
-            }
-        });
-        links.addView(openRelease);
-        TextView dot = new TextView(activity);
-        dot.setText("  ·  ");
-        dot.setTextSize(13f);
-        dot.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF999999));
-        links.addView(dot);
-        TextView changeSource = new TextView(activity);
-        changeSource.setText("更新源");
-        changeSource.setTextSize(13f);
-        changeSource.setTextColor(dimColor(activity, androidx.appcompat.R.attr.colorPrimary, 0xFF335CFF));
-        changeSource.setOnClickListener(v -> showSourceDialog(activity));
-        links.addView(changeSource);
-        LinearLayout.LayoutParams linksParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        linksParams.setMargins(0, dp(activity, 10), 0, dp(activity, 4));
-        root.addView(links, linksParams);
-
-        // 底部动作区：忽略此版本（文本钮） + 立即更新（实心钮）并排
-        LinearLayout actions = new LinearLayout(activity);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        TextView ignore = new TextView(activity);
-        ignore.setText("忽略此版本");
-        ignore.setTextSize(15f);
-        ignore.setGravity(Gravity.CENTER);
-        ignore.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
-        GradientDrawable ignoreBg = new GradientDrawable();
-        ignoreBg.setCornerRadius(dp(activity, 12));
-        ignoreBg.setColor(dimColor(activity, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFEEEEEE));
-        ignore.setBackground(ignoreBg);
-        LinearLayout.LayoutParams ignoreParams = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
-        ignoreParams.rightMargin = dp(activity, 10);
-        ignore.setOnClickListener(v -> {
-            prefs(activity).edit().putString(KEY_IGNORED, String.valueOf(release.versionCode)).apply();
-            diag(activity, "update ignored: " + release.versionCode);
-            Toast.makeText(activity, "已忽略 " + release.versionName
-                    + "，此版本不再自动提醒（下个新版本会恢复）", Toast.LENGTH_LONG).show();
-            if (onProceed != null) onProceed.run();
-        });
-        actions.addView(ignore, ignoreParams);
-        com.google.android.material.button.MaterialButton update = new com.google.android.material.button.MaterialButton(activity);
-        update.setText("立即更新");
-        update.setTextSize(15f);
-        update.setTypeface(null, android.graphics.Typeface.BOLD);
-        update.setCornerRadius(dp(activity, 12));
-        update.setOnClickListener(v -> {
-            if (onProceed != null) onProceed.run();
-            downloadAndInstall(activity, release);
-        });
-        actions.addView(update, new LinearLayout.LayoutParams(0, dp(activity, 44), 1f));
-        root.addView(actions, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return root;
+    /** 灰底胶囊文字按钮（次级动作）。 */
+    private static TextView ghostButton(Context context, String text, Runnable onClick) {
+        TextView view = new TextView(context);
+        view.setText(text);
+        view.setTextSize(15f);
+        view.setGravity(Gravity.CENTER);
+        view.setTextColor(dimColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(context, 12));
+        bg.setColor(dimColor(context, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFEEEEEE));
+        view.setBackground(bg);
+        view.setOnClickListener(v -> onClick.run());
+        return view;
     }
 
     private static String installedVersionName(Context context) {
@@ -1947,28 +1958,139 @@ public final class AppUpdater {
         ShizukuShell shizuku = getShizukuShell(activity);
         ShizukuState shizukuState = shizuku == null ? null : shizuku.refresh();
         boolean shizukuReady = shizukuState != null && shizukuState.getReady();
-        // 更新说明分组渲染为纯文本（2279）：避免「## 变更」「- 」原始标记直接打印
-        String notes = UpdateNotes.formatPlain(release.notes);
-        notes = notes.isEmpty() ? "" : notes + "\n\n";
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity)
-                .setTitle("安装 " + release.versionName)
-                .setNegativeButton("取消", null);
+
+        String primaryText;
+        String secondaryText = null;
+        String tip;
+        Runnable primaryAction;
+        Runnable secondaryAction = null;
         if (shizukuReady) {
-            builder.setMessage(notes + "可通过 Shizuku 静默安装（推荐），也可以打开系统安装器。");
-            builder.setPositiveButton("Shizuku 安装", (dialog, which) -> installViaShizuku(activity, release, file, shizuku));
-            builder.setNeutralButton("系统安装", (dialog, which) -> installSystem(activity, file));
+            primaryText = "Shizuku 安装";
+            primaryAction = () -> installViaShizuku(activity, release, file, shizuku);
+            secondaryText = "系统安装";
+            secondaryAction = () -> installSystem(activity, file);
+            tip = "可通过 Shizuku 静默安装（推荐），也可以打开系统安装器。";
         } else if (silent) {
-            builder.setMessage(notes + "可通过超级用户（Shizuku/Root）静默安装，失败时自动回退系统安装器。");
-            builder.setPositiveButton("静默安装", (dialog, which) -> installSilent(activity, release, file));
-            builder.setNeutralButton("系统安装", (dialog, which) -> installSystem(activity, file));
+            primaryText = "静默安装";
+            primaryAction = () -> installSilent(activity, release, file);
+            secondaryText = "系统安装";
+            secondaryAction = () -> installSystem(activity, file);
+            tip = "可通过超级用户（Shizuku/Root）静默安装，失败时自动回退系统安装器。";
         } else {
-            String hint = shizukuState != null && shizukuState.getInstalled()
-                    ? "\n\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。"
-                    : "";
-            builder.setMessage(notes + "将打开系统安装界面，请确认安装。" + hint);
-            builder.setPositiveButton("系统安装", (dialog, which) -> installSystem(activity, file));
+            primaryText = "系统安装";
+            primaryAction = () -> installSystem(activity, file);
+            tip = "将打开系统安装界面，请确认安装。";
+            if (shizukuState != null && shizukuState.getInstalled())
+                tip += "\nShizuku 已安装但尚未授权，可先在「远程控制 → 授权方式」授权后再试。";
         }
-        builder.show();
+
+        final AtomicReference<com.google.android.material.bottomsheet.BottomSheetDialog> sheetRef =
+                new AtomicReference<>();
+        Runnable dismiss = () -> {
+            if (sheetRef.get() != null) sheetRef.get().dismiss();
+        };
+        View content = buildInstallContent(activity, release, tip,
+                primaryText, secondaryText, primaryAction, secondaryAction, dismiss);
+        sheetRef.set(showAsBottomSheet(activity, content, true));
+    }
+
+    /**
+     * 安装确认内容区（2283，底部卡片形态）：标题「安装新版本」+ 版本胶囊 +
+     * 分组更新说明卡片 + 安装方式提示 + 主按钮（实心全宽）/ 次级动作与取消（灰底胶囊并排）。
+     */
+    private static LinearLayout buildInstallContent(Activity activity, Release release, String tip,
+            String primaryText, String secondaryText, Runnable primaryAction, Runnable secondaryAction,
+            Runnable dismiss) {
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        // 标题 + 版本胶囊
+        LinearLayout titleRow = new LinearLayout(activity);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(activity);
+        title.setText("安装新版本");
+        title.setTextSize(18f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        titleRow.addView(title);
+        TextView version = pill(activity, release.versionName,
+                dimColor(activity, com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD8E2FF),
+                dimColor(activity, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF101C3D), true);
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        versionParams.leftMargin = dp(activity, 10);
+        titleRow.addView(version, versionParams);
+        LinearLayout.LayoutParams titleRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleRowParams.bottomMargin = dp(activity, 12);
+        root.addView(titleRow, titleRowParams);
+
+        // 更新说明 header + 分组卡片
+        TextView header = new TextView(activity);
+        header.setText("更新说明");
+        header.setTextSize(15f);
+        header.setTypeface(null, android.graphics.Typeface.BOLD);
+        header.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerParams.bottomMargin = dp(activity, 6);
+        root.addView(header, headerParams);
+        root.addView(buildNotesScroll(activity, release.notes), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 安装方式提示
+        TextView tipText = new TextView(activity);
+        tipText.setText(tip);
+        tipText.setTextSize(13f);
+        tipText.setLineSpacing(dp(activity, 2), 1f);
+        tipText.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666));
+        LinearLayout.LayoutParams tipParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tipParams.setMargins(0, dp(activity, 10), 0, 0);
+        root.addView(tipText, tipParams);
+
+        // 主按钮：实心全宽
+        com.google.android.material.button.MaterialButton primary =
+                new com.google.android.material.button.MaterialButton(activity);
+        primary.setText(primaryText);
+        primary.setTextSize(15f);
+        primary.setTypeface(null, android.graphics.Typeface.BOLD);
+        primary.setCornerRadius(dp(activity, 12));
+        primary.setOnClickListener(v -> {
+            dismiss.run();
+            primaryAction.run();
+        });
+        LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 46));
+        primaryParams.topMargin = dp(activity, 14);
+        root.addView(primary, primaryParams);
+
+        // 次级动作（系统安装）与取消：灰底胶囊并排
+        if (secondaryText != null) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            TextView secondary = ghostButton(activity, secondaryText, () -> {
+                dismiss.run();
+                secondaryAction.run();
+            });
+            LinearLayout.LayoutParams secondaryParams = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
+            secondaryParams.rightMargin = dp(activity, 10);
+            row.addView(secondary, secondaryParams);
+            row.addView(ghostButton(activity, "取消", dismiss),
+                    new LinearLayout.LayoutParams(0, dp(activity, 44), 1f));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = dp(activity, 10);
+            root.addView(row, rowParams);
+        } else {
+            TextView cancel = ghostButton(activity, "取消", dismiss);
+            LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 44));
+            cancelParams.topMargin = dp(activity, 10);
+            root.addView(cancel, cancelParams);
+        }
+        return root;
     }
 
     private static ShizukuShell getShizukuShell(Activity activity) {
