@@ -1,11 +1,13 @@
 package top.bogey.touch_tool.bean.action.point;
 
+import android.accessibilityservice.GestureDescription;
 import android.os.Build;
 
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import top.bogey.touch_tool.MainApplication;
@@ -70,11 +72,24 @@ public class TouchAction extends ExecuteAction {
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            service.runGesture(path.getStrokesList(time.floatValue(), offsetX, offsetY), result -> {
-                if (!result) logGestureNotExecuted(runnable, path);
+            try {
+                List<Set<GestureDescription.StrokeDescription>> segments =
+                        path.getStrokesList(time.floatValue(), offsetX, offsetY);
+                runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                        new top.bogey.touch_tool.bean.other.log.NormalLog(
+                                "[手势] 开始执行：" + segments.size() + " 段")), 0);
+                service.runGesture(segments, result -> {
+                    if (!result) logGestureNotExecuted(runnable, path);
+                    pause.set(false);
+                    runnable.resume();
+                });
+            } catch (Exception error) {
+                // dispatchGesture 抛异常（如路径非法）时任务线程会静默死亡，显形
+                runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
+                        new top.bogey.touch_tool.bean.other.log.NormalLog(
+                                "[手势] dispatch 异常：" + error)), 0);
                 pause.set(false);
-                runnable.resume();
-            });
+            }
         } else {
             service.runGesture(path.getStrokes(time.floatValue(), offsetX, offsetY), result -> {
                 if (!result) logGestureNotExecuted(runnable, path);

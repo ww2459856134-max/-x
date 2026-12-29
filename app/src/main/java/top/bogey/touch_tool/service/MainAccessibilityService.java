@@ -2223,21 +2223,31 @@ public class MainAccessibilityService extends AccessibilityService {
     private class GestureHandler {
         private final List<Set<GestureDescription.StrokeDescription>> strokeList;
         private final BooleanResultCallback callback;
+        private final int totalSegments;
+        private int completedSegments = 0;
 
         public GestureHandler(List<Set<GestureDescription.StrokeDescription>> strokeList, BooleanResultCallback callback) {
             this.strokeList = strokeList;
             this.callback = callback;
+            this.totalSegments = strokeList.size();
         }
 
         private void dispatchGesture() {
             if (strokeList.isEmpty()) {
+                // 分段手势全链路完成（2290）：带成功段数，方便与"没反应"类问题对照
+                top.bogey.touch_tool.utils.AppLog.add("手势", "分段手势完成",
+                        completedSegments + "/" + totalSegments + " 段成功");
                 if (callback != null) callback.onResult(true);
                 return;
             }
+            int index = totalSegments - strokeList.size();
             runGesture(strokeList.remove(0), result -> {
                 if (result) {
+                    completedSegments++;
                     dispatchGesture();
                 } else {
+                    top.bogey.touch_tool.utils.AppLog.add("手势", "分段手势中断",
+                            "第 " + (index + 1) + "/" + totalSegments + " 段被系统取消，后续段全部放弃");
                     if (callback != null) callback.onResult(false);
                 }
             });
