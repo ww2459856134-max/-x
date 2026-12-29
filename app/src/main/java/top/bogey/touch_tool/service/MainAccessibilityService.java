@@ -2168,27 +2168,13 @@ public class MainAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // 目标屏失效快速失败：虚拟屏每次重建 displayId 都会变，
-        // 旧的目标屏注入手势会静默失败或落到主屏，明确报错让用户重指定
-        int gestureDisplay = SettingSaver.TARGET_DISPLAY_ID.get();
-        if (gestureDisplay > 0 && ShizukuVirtualDisplayManager.getSession(gestureDisplay) == null) {
-            top.bogey.touch_tool.utils.AppLog.add("点击", "目标副屏已失效", "displayId=" + gestureDisplay
-                    + " 的虚拟屏不存在（可能已关闭或重建），请在虚拟屏管理页重新指定目标屏");
-            if (callback != null) callback.onResult(false);
-            return;
-        }
-
         GestureDescription.Builder builder = new GestureDescription.Builder();
         for (GestureDescription.StrokeDescription strokeDescription : strokeDescriptions) {
             builder.addStroke(strokeDescription);
         }
-        // 手势跟随任务目标屏：副屏上的坐标与该屏窗口坐标一致（API 30+ 支持）
-        int targetDisplay = SettingSaver.TARGET_DISPLAY_ID.get();
-        if (targetDisplay > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            builder.setDisplayId(targetDisplay);
-        }
-        // 输入动作前设“等新帧”栅栏：下一次识别取图必须拿到这张手势之后发布的新快照，
-        // 不再沿用动作前留下的 pending/latest。目标副屏时 armInputBarrier 内部会跳过。
+        // 2292：恢复原版 TouchTool 的手势注入（用户 A/B 对照）——移除目标副屏
+        // displayId 指定与快速失败，主屏手势与原版行为完全一致
+        // 输入动作前设“等新帧”栅栏：下一次识别取图必须拿到这张手势之后发布的新快照。
         top.bogey.touch_tool.service.display.MainScreenMirror.armInputBarrier();
         dispatchGesture(builder.build(), new GestureResultCallback() {
             @Override

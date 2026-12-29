@@ -73,15 +73,13 @@ public class TouchAction extends ExecuteAction {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
-                // 2291：单笔合成一次 dispatch（getStrokes），替代 getStrokesList 的 20+ 段
-                // continueStroke 逐段链。MIUI 上逐段 dispatch 有系统级调度开销且易被
-                // 节流/静默丢弃（实测 21 段/130ms 的手势 7 秒无动作且屏幕无滑动）；
-                // 单笔一次 dispatch 与点击位置同通道，多指同样支持（每指一条 Path）。
+                // 2292：恢复原版 TouchTool 执行方式（用户 A/B 对照）——
+                // getStrokesList 分段 continueStroke 链逐段 dispatch
                 int segmentCount = path.getPathParts(EAnchor.TOP_LEFT).size();
                 runnable.addLog(new top.bogey.touch_tool.bean.other.log.LogInfo(
                         new top.bogey.touch_tool.bean.other.log.NormalLog(
-                                "[手势] 开始执行：" + segmentCount + " 个采样点（单笔合成）")), 0);
-                service.runGesture(path.getStrokes(time.floatValue(), offsetX, offsetY), result -> {
+                                "[手势] 开始执行：" + segmentCount + " 段")), 0);
+                service.runGesture(path.getStrokesList(time.floatValue(), offsetX, offsetY), result -> {
                     if (!result) logGestureNotExecuted(runnable, path);
                     pause.set(false);
                     runnable.resume();
