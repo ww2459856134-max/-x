@@ -1420,18 +1420,46 @@ public final class AppUpdater {
         // 换源支持：保存"当前正在下载的资源"的源列表，差分与全量路径各自设置，
         // 换源对话框据此展示（差分包的源列表 != APK 的源列表）
         final AtomicReference<List<String>> activeUrlsRef = new AtomicReference<>();
-        AlertDialog progress = new MaterialAlertDialogBuilder(activity)
-                .setTitle("正在下载 " + release.versionName)
-                .setView(bar)
-                .setNegativeButton("取消", (dialog, which) -> cancelled.set(true))
-                .setNeutralButton("换源", null)
-                .setCancelable(false)
-                .show();
-        try {
-            progress.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(
-                    v -> showSourcePicker(activity, release, forced, cancelled, currentSource.get(), activeUrlsRef));
-        } catch (Throwable ignored) {
-        }
+        // 下载进度底部卡片（2288）：标题 + 版本胶囊 + 进度视图 + 取消/换源按钮行，
+        // 与其他更新弹窗形态统一（原为居中系统对话框）
+        LinearLayout downloadCard = new LinearLayout(activity);
+        downloadCard.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout downloadTitleRow = new LinearLayout(activity);
+        downloadTitleRow.setOrientation(LinearLayout.HORIZONTAL);
+        downloadTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView downloadTitle = new TextView(activity);
+        downloadTitle.setText("正在下载");
+        downloadTitle.setTextSize(18f);
+        downloadTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        downloadTitle.setTextColor(dimColor(activity, com.google.android.material.R.attr.colorOnSurface, 0xFF212121));
+        downloadTitleRow.addView(downloadTitle);
+        TextView downloadVersion = pill(activity, release.versionName,
+                dimColor(activity, com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD8E2FF),
+                dimColor(activity, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF101C3D), true);
+        LinearLayout.LayoutParams downloadVersionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        downloadVersionParams.leftMargin = dp(activity, 10);
+        downloadTitleRow.addView(downloadVersion, downloadVersionParams);
+        LinearLayout.LayoutParams downloadTitleRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        downloadTitleRowParams.bottomMargin = dp(activity, 14);
+        downloadCard.addView(downloadTitleRow, downloadTitleRowParams);
+        downloadCard.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout downloadActions = new LinearLayout(activity);
+        downloadActions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancelButton = ghostButton(activity, "取消", () -> cancelled.set(true));
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(0, dp(activity, 44), 1f);
+        cancelParams.rightMargin = dp(activity, 10);
+        downloadActions.addView(cancelButton, cancelParams);
+        downloadActions.addView(ghostButton(activity, "换源", () ->
+                        showSourcePicker(activity, release, forced, cancelled, currentSource.get(), activeUrlsRef)),
+                new LinearLayout.LayoutParams(0, dp(activity, 44), 1f));
+        LinearLayout.LayoutParams downloadActionsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        downloadActionsParams.topMargin = dp(activity, 14);
+        downloadCard.addView(downloadActions, downloadActionsParams);
+        android.app.Dialog progress = showAsBottomSheet(activity, downloadCard, false, true);
         Handler handler = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             try {
@@ -1761,7 +1789,7 @@ public final class AppUpdater {
      * 全部失败或无匹配基线则回退全量下载。
      */
     private static boolean tryDelta(Activity activity, Release release, File target, DownloadProgressView bar, Handler handler,
-                                    AlertDialog progress, AtomicBoolean cancelled, String forcedSource,
+                                    android.app.Dialog progress, AtomicBoolean cancelled, String forcedSource,
                                     AtomicReference<String> currentSource, AtomicReference<List<String>> activeUrlsRef) {
         if (release.patches.isEmpty()) return false;
         // 用户在差分下载期间换源到 APK 源（不属于任何差分包）→ 按用户意愿走全量
@@ -1809,7 +1837,7 @@ public final class AppUpdater {
 
     /** 对单条基线执行下载 + 合成 + 校验；成功进入安装流程并返回 true，失败抛异常交由上层回退。 */
     private static boolean applyOnePatch(Activity activity, Release release, PatchInfo info, File baseApk, File target,
-                                         DownloadProgressView bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled,
+                                         DownloadProgressView bar, Handler handler, android.app.Dialog progress, AtomicBoolean cancelled,
                                          String forcedSource, AtomicReference<String> currentSource,
                                          AtomicReference<List<String>> activeUrlsRef) {
         try {
@@ -1873,7 +1901,7 @@ public final class AppUpdater {
 
     /** 支持断点续传的下载（差量包用）：.part 保留断点，源间切换零成本续传。 */
     private static void downloadWithResume(String url, File part, long expectedSize, DownloadProgressView bar, Handler handler,
-                                           AlertDialog progress, AtomicBoolean cancelled) throws Exception {
+                                           android.app.Dialog progress, AtomicBoolean cancelled) throws Exception {
         long have = 0L;
         if (part.isFile()) {
             have = part.length();
@@ -1954,7 +1982,7 @@ public final class AppUpdater {
         }
     }
 
-    private static void downloadSource(Release release, String url, File target, File part, DownloadProgressView bar, Handler handler, AlertDialog progress, AtomicBoolean cancelled) throws Exception {
+    private static void downloadSource(Release release, String url, File target, File part, DownloadProgressView bar, Handler handler, android.app.Dialog progress, AtomicBoolean cancelled) throws Exception {
         boolean local = url.startsWith("file:") || !url.contains("://");
         if (part.isFile() && release.size > 0 && part.length() >= release.size) {
             if (verifyFile(part, release)) {
@@ -2039,7 +2067,7 @@ public final class AppUpdater {
     private static final long STALL_MS = 10_000L;
     private static final long STALL_BYTES = 256L * 1024L;
 
-    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, DownloadProgressView bar, Handler handler, AlertDialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
+    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, DownloadProgressView bar, Handler handler, android.app.Dialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
         long lastPosted = 0;
         long lastTime = System.currentTimeMillis();
         long sessionStart = lastTime;
