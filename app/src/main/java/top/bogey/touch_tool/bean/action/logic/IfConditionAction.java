@@ -93,6 +93,11 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
             executeNext(runnable, outPin);
         } else {
             markUnachieved();
+            // 未达成分支诊断（_6b）：连线真丢了（幽灵连线）或本来就没连时，executeNext 会静默
+            // return——用户看到"不走执行针脚也不走未达成针脚"。这里补提示区分两种情况
+            if (!elsePin.isLinked()) {
+                runnable.addLog("提示：「" + getTitle() + "」条件不成立，但「未达成」分支没有连线");
+            }
             executeNext(runnable, elsePin);
         }
     }

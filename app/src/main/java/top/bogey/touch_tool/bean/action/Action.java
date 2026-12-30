@@ -380,6 +380,9 @@ public abstract class Action extends Identity implements PinListener {
             long inclusive = System.currentTimeMillis() - runStartTime;
             long own = Math.max(0L, inclusive - (runnable.getChildTimeConsumed() - childBase));
             RunResultSaver.getInstance().record(action, 2, inclusive, taskId, shot, reason, own);
+            // 异常可见化（_6b）：之前异常只记进角标系统（RunResultSaver），运行日志一片安静，
+            // 任务无声中断——用户看到的就是"这张卡不走执行针脚也不走未达成针脚"。这里补一条运行日志
+            runnable.addLog("动作执行异常：" + action.getTitle() + " → " + reason + "（详见该卡运行角标）");
             throw e;
         } finally {
             // 本层总耗时累加进计数器，供父层扣减
