@@ -175,6 +175,7 @@ public class MainAccessibilityService extends AccessibilityService {
             // 「窗口变化兜底 无激活应用窗口」），改为分层判定：激活窗口→全部应用窗口→窗口标题，
             // 并落全量窗口清点日志供后续排查
             String windowPackage = null;
+            String activePackage = null;
             StringBuilder windowDump = new StringBuilder();
             for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
                 if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
@@ -188,19 +189,39 @@ public class MainAccessibilityService extends AccessibilityService {
                 if (windowDump.length() > 0) windowDump.append(", ");
                 windowDump.append("active=").append(window.isActive()).append("/pkg=").append(pkg == null ? "null" : pkg);
                 if (pkg == null || pkg.isEmpty()) continue;
-                // 桌面窗口优先命中，直接采用
-                if (taskInfoSummary.isLauncherApp(pkg)) {
-                    windowPackage = pkg;
-                    break;
-                }
-                if (windowPackage == null && window.isActive()) windowPackage = pkg;
+                if (window.isActive() && activePackage == null) activePackage = pkg;
             }
-            if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
-                taskInfoSummary.enterLauncher(windowPackage, null);
-            } else {
-                // 兜底未命中桌面：记录全量窗口清点（激活态+包名），供日志页排查
+            // 2304 根因修复：应用内时桌面窗口虽不可见但仍存在于窗口列表（root=com.miui.home），
+            // 旧逻辑「扫描全部窗口找桌面」会在应用内被后台桌面窗口误命中，把 packageActivity
+            // 拉回桌面 → 手动执行悬浮窗在应用内隐藏后又被重新显示。激活窗口包名可识别且非桌面
+            // 时（2300 日志已证明应用内激活窗口 root 可识别）必然处于应用内，直接放弃桌面判定
+            if (activePackage != null && !taskInfoSummary.isLauncherApp(activePackage)) {
                 top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
-                        (windowPackage == null ? "无可识别应用窗口" : windowPackage + "（非桌面）") + "｜窗口清点 [" + windowDump + "]");
+                        "激活窗口=" + activePackage + "（非桌面，应用内不判定桌面）");
+            } else {
+                // 激活窗口不可识别或本身就是桌面：按窗口列表找桌面窗口（原 2301 逻辑）
+                for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+                    if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    AccessibilityNodeInfo root = window.getRoot();
+                    String pkg = null;
+                    if (root != null && root.getPackageName() != null) {
+                        pkg = root.getPackageName().toString();
+                    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && window.getTitle() != null) {
+                        pkg = window.getTitle().toString();
+                    }
+                    if (pkg == null || pkg.isEmpty()) continue;
+                    if (taskInfoSummary.isLauncherApp(pkg)) {
+                        windowPackage = pkg;
+                        break;
+                    }
+                }
+                if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
+                    taskInfoSummary.enterLauncher(windowPackage, null);
+                } else {
+                    // 兜底未命中桌面：记录全量窗口清点（激活态+包名），供日志页排查
+                    top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
+                            (windowPackage == null ? "无可识别应用窗口" : windowPackage + "（非桌面）") + "｜窗口清点 [" + windowDump + "]");
+                }
             }
         } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Map<String, String> content = new HashMap<>();
