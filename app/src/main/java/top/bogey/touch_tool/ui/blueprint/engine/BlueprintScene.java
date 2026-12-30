@@ -1503,6 +1503,13 @@ public final class BlueprintScene implements ActionListener, CardLayoutHelper.Ca
             refreshCard(str, true);
             this.edgeCache.syncCardTopology(this, str);
         }
+        // 连线变更必须触发自动保存（_6e）：否则连线只写进内存任务对象，从未落盘；
+        // TaskSaver 定时回收内存缓存后，getTask() 从 MMKV 重新解析，连线凭空丢失，
+        // 表现为"编辑时弹已连线、运行时未达成分支没有连线"
+        Function0<Unit> functionMutated = this.onSceneMutated;
+        if (functionMutated != null) {
+            functionMutated.invoke();
+        }
     }
 
     public final BlueprintHitResult hitTest(float wx, float wy, boolean editable, boolean checkLock) {
