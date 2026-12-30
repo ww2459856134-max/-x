@@ -1,13 +1,22 @@
 package top.bogey.touch_tool.ui;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 
 import top.bogey.touch_tool.MainApplication;
 import top.bogey.touch_tool.service.MainAccessibilityService;
 
 public class PermissionActivity extends BaseActivity {
     public static final String CAPTURE_PERMISSION = "CAPTURE_PERMISSION";
+    // 语音触发（_6l）：申请麦克风权限
+    public static final String VOICE_PERMISSION = "VOICE_PERMISSION";
+    private static final int VOICE_PERMISSION_CODE = 1001;
 
     @Override
     protected void onStart() {
@@ -16,6 +25,18 @@ public class PermissionActivity extends BaseActivity {
         Intent intent = getIntent();
         if (intent == null) {
             finish();
+            return;
+        }
+
+        boolean voice = intent.getBooleanExtra(VOICE_PERMISSION, false);
+        if (voice) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                notifyVoicePermission(true);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION_CODE);
+            } else {
+                notifyVoicePermission(false);
+            }
             return;
         }
 
@@ -39,5 +60,20 @@ public class PermissionActivity extends BaseActivity {
                 }
             });
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == VOICE_PERMISSION_CODE) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            notifyVoicePermission(granted);
+        }
+    }
+
+    private void notifyVoicePermission(boolean granted) {
+        MainAccessibilityService service = MainApplication.getInstance().getService();
+        if (service != null) service.onVoicePermissionResult(granted);
+        finish();
     }
 }

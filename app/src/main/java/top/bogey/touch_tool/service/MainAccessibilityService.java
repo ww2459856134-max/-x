@@ -1012,6 +1012,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
     private android.speech.SpeechRecognizer speechRecognizer;
     private boolean voiceListening = false;
+    private boolean voicePermissionRequested = false;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Map<String, Long> voiceTriggerTimes = new HashMap<>();
     private static final long VOICE_TRIGGER_INTERVAL = 3000;
@@ -1048,6 +1049,26 @@ public class MainAccessibilityService extends AccessibilityService {
             voiceListening = false;
             return;
         }
+        // 麦克风权限：MIUI 等厂商的语音识别服务要求调用方持有 RECORD_AUDIO，
+        // 缺权限时报 ERROR_INSUFFICIENT_PERMISSIONS（表现为监听静默失败、说啥都不触发）。
+        // 首次缺失时拉起透明 PermissionActivity 申请，拒绝后不再反复弹
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "语音触发需要麦克风权限，正在申请（请在弹窗中允许）");
+            if (!voicePermissionRequested) {
+                voicePermissionRequested = true;
+                try {
+                    android.content.Intent permIntent = new android.content.Intent(this, top.bogey.touch_tool.ui.PermissionActivity.class);
+                    permIntent.putExtra(top.bogey.touch_tool.ui.PermissionActivity.VOICE_PERMISSION, true);
+                    permIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(permIntent);
+                } catch (Exception e) {
+                    Log.e("TAG", "launch voice permission failed", e);
+                }
+            }
+            voiceListening = false;
+            voiceHandler.postDelayed(voiceRestartRunnable, 5000);
+            return;
+        }
         try {
             if (speechRecognizer == null) {
                 speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
@@ -1059,10 +1080,23 @@ public class MainAccessibilityService extends AccessibilityService {
             intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             speechRecognizer.startListening(intent);
             voiceListening = true;
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音监听已启动（isRecognitionAvailable="
+                    + android.speech.SpeechRecognizer.isRecognitionAvailable(this) + "）");
         } catch (Exception e) {
             Log.e("TAG", "voice listening failed", e);
+            AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "语音监听启动失败：" + e.getMessage());
             voiceListening = false;
             voiceHandler.postDelayed(voiceRestartRunnable, 5000);
+        }
+    }
+
+    public void onVoicePermissionResult(boolean granted) {
+        voicePermissionRequested = false;
+        if (granted) {
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "麦克风权限已授予，重新启动语音监听");
+            updateVoiceRecognizer();
+        } else {
+            AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "麦克风权限被拒绝，语音触发无法工作；请在系统设置-应用权限里授予麦克风");
         }
     }
 
@@ -1079,11 +1113,12 @@ public class MainAccessibilityService extends AccessibilityService {
         voiceListening = false;
     }
 
-    private void processVoiceResults(android.os.Bundle bundle) {
+    private void processVoiceResults(android.os.Bundle bundle, boolean isFinal) {
         java.util.ArrayList<String> results = bundle.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
         if (results == null || results.isEmpty()) return;
         String text = results.get(0);
         if (text == null || text.isEmpty()) return;
+        boolean matched = false;
         long now = System.currentTimeMillis();
         for (Task task : TaskSaver.getInstance().getTasks(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
             for (Action action : task.getActions(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
@@ -1093,16 +1128,53 @@ public class MainAccessibilityService extends AccessibilityService {
                 Long last = voiceTriggerTimes.get(voice.getId());
                 if (last != null && now - last < VOICE_TRIGGER_INTERVAL) continue;
                 voiceTriggerTimes.put(voice.getId(), now);
+                matched = true;
                 TaskInfoSummary.getInstance().putVoiceText(voice.getId(), text);
                 AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音命中：" + text);
                 runTask(task, voice);
             }
         }
+        if (!matched && isFinal) {
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别到「" + text + "」，未命中关键词");
+        }
     }
 
     private final android.speech.RecognitionListener voiceListener = new android.speech.RecognitionListener() {
         @Override
+        public void onError(int error) {
+            // 识别服务出错（无语音输入超时等是常态），退避 2 秒后重新监听
+            String name = switch (error) {
+                case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "权限不足（需麦克风）";
+                case android.speech.SpeechRecognizer.ERROR_AUDIO -> "录音错误（麦克风被占用？）";
+                case android.speech.SpeechRecognizer.ERROR_CLIENT -> "客户端错误";
+                case android.speech.SpeechRecognizer.ERROR_NETWORK -> "网络错误";
+                case android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "网络超时";
+                case android.speech.SpeechRecognizer.ERROR_SERVER -> "服务器错误";
+                case android.speech.SpeechRecognizer.ERROR_NO_MATCH -> "没有匹配结果";
+                case android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "识别器忙";
+                case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "未听到语音（超时）";
+                default -> "错误码 " + error;
+            };
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，2 秒后重新监听");
+            voiceListening = false;
+            voiceHandler.postDelayed(voiceRestartRunnable, 2000);
+        }
+
+        @Override
+        public void onResults(android.os.Bundle results) {
+            processVoiceResults(results, true);
+            voiceListening = false;
+            voiceHandler.postDelayed(voiceRestartRunnable, 500);
+        }
+
+        @Override
+        public void onPartialResults(android.os.Bundle partialResults) {
+            processVoiceResults(partialResults, false);
+        }
+
+        @Override
         public void onReadyForSpeech(android.os.Bundle params) {
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "正在听……");
         }
 
         @Override
@@ -1119,25 +1191,6 @@ public class MainAccessibilityService extends AccessibilityService {
 
         @Override
         public void onEndOfSpeech() {
-        }
-
-        @Override
-        public void onError(int error) {
-            // 识别服务出错（无语音输入超时等是常态），退避 2 秒后重新监听
-            voiceListening = false;
-            voiceHandler.postDelayed(voiceRestartRunnable, 2000);
-        }
-
-        @Override
-        public void onResults(android.os.Bundle results) {
-            processVoiceResults(results);
-            voiceListening = false;
-            voiceHandler.postDelayed(voiceRestartRunnable, 500);
-        }
-
-        @Override
-        public void onPartialResults(android.os.Bundle partialResults) {
-            processVoiceResults(partialResults);
         }
 
         @Override
