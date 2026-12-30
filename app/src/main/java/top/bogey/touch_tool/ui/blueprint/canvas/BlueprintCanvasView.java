@@ -855,6 +855,12 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
         }
 
         @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
+        public void onLinkFeedback(String message) {
+            Intrinsics.checkNotNullParameter(message, "message");
+            android.widget.Toast.makeText(getContext(), message, android.widget.Toast.LENGTH_SHORT).show();
+        }
+
+        @Override // top.bogey.touch_tool.ui.blueprint.engine.BlueprintGestureMachine.Callbacks
         public boolean onDropPinToCacheBox(PinNode touchedPin, boolean isDragLink, Map<String, String> selectedLinks, float screenX, float screenY) {
             Intrinsics.checkNotNullParameter(touchedPin, "touchedPin");
             Intrinsics.checkNotNullParameter(selectedLinks, "selectedLinks");

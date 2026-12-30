@@ -90,6 +90,11 @@ public final class BlueprintGestureMachine {
         default void onRunBadgeClick(CardNode card) {
         }
 
+        // 连线结果即时反馈（_6d）：拖放连线成功/失败弹 Toast，避免静默失败让用户以为连上了
+        default void onLinkFeedback(String message) {
+            Intrinsics.checkNotNullParameter(message, "message");
+        }
+
         default void onCardVisualDirty(CardNode card) {
             Intrinsics.checkNotNullParameter(card, "card");
         }
@@ -1167,6 +1172,12 @@ public final class BlueprintGestureMachine {
                 if (z) {
                     zConnectPinsWithUndo = this.scene.connectPinsWithUndo(pinNodeFindLinkablePinAt.pin, pinNode.pin);
                     AppLog.d("CacheBox", "connect 结果=" + zConnectPinsWithUndo);
+                    if (!zConnectPinsWithUndo) {
+                        Callbacks callbacksDirectFail = this.callbacks;
+                        if (callbacksDirectFail != null) {
+                            callbacksDirectFail.onLinkFeedback("连线失败：针脚类型不兼容，请换目标重连");
+                        }
+                    }
                 } else {
                     Pin pin = this.detachedLinkSourcePin;
                     if (pin != null) {
@@ -1180,13 +1191,24 @@ public final class BlueprintGestureMachine {
             if (zConnectPinsWithUndo) {
                 return;
             }
-            Pin pinFindFirstCompatiblePinOnAction = findFirstCompatiblePinOnAction(cardNodeFindLinkableCardAt.action);
-            if (pinFindFirstCompatiblePinOnAction == null) {
+            if (z && pinNodeFindLinkablePinAt == null) {
+                AppLog.add(AppLog.CATEGORY_ACTIVITY, "CacheBox", "未命中针脚热区，尝试就近连线：目标卡 " + cardNodeFindLinkableCardAt.actionId);
+            }
+            Pin pinFindNearestCompatiblePin = z ? findNearestCompatiblePinOnAction(cardNodeFindLinkableCardAt, wx, wy) : null;
+            if (pinFindNearestCompatiblePin == null) {
+                pinFindNearestCompatiblePin = findFirstCompatiblePinOnAction(cardNodeFindLinkableCardAt.action);
+            }
+            if (pinFindNearestCompatiblePin == null) {
                 if (z) {
                     // 连线诊断（_6c）：拖线落在卡片上但卡内无兼容针脚，之前静默 return——
                     // 用户以为连上了，实际没写入，执行时表现为"分支不走"
                     AppLog.add(AppLog.CATEGORY_ERROR, "CacheBox", "连线未建立：落点在卡片内但无兼容针脚（目标卡 "
                             + cardNodeFindLinkableCardAt.actionId + "），请对准针脚热区重连");
+                    Callbacks callbacksLinkFail = this.callbacks;
+                    if (callbacksLinkFail != null) {
+                        callbacksLinkFail.onLinkFeedback("连线未建立：目标卡「" + cardNodeFindLinkableCardAt.action.getTitle()
+                                + "」没有兼容针脚");
+                    }
                     return;
                 }
                 if (this.detachedLinkSourcePin == null || this.detachedLinks.isEmpty()) {
@@ -1199,16 +1221,22 @@ public final class BlueprintGestureMachine {
                 return;
             }
             if (z) {
-                boolean linkOk = this.scene.connectPinsWithUndo(pinFindFirstCompatiblePinOnAction, pinNode.pin);
+                boolean linkOk = this.scene.connectPinsWithUndo(pinFindNearestCompatiblePin, pinNode.pin);
                 AppLog.add(AppLog.CATEGORY_ACTIVITY, "CacheBox", "兜底连线" + (linkOk ? "成功" : "失败（类型不兼容）")
                         + "：目标卡 " + cardNodeFindLinkableCardAt.actionId);
+                Callbacks callbacksLinkResult = this.callbacks;
+                if (callbacksLinkResult != null) {
+                    callbacksLinkResult.onLinkFeedback(linkOk
+                            ? "已连线：「" + pinNode.pin.getTitle() + "」→「" + cardNodeFindLinkableCardAt.action.getTitle() + "」"
+                            : "连线失败：针脚类型不兼容");
+                }
                 return;
             }
             Pin pin3 = this.detachedLinkSourcePin;
             if (pin3 != null) {
                 BlueprintScene blueprintScene3 = this.scene;
                 Intrinsics.checkNotNull(pin3);
-                blueprintScene3.moveLinksWithUndo(pin3, this.detachedLinks, pinFindFirstCompatiblePinOnAction);
+                blueprintScene3.moveLinksWithUndo(pin3, this.detachedLinks, pinFindNearestCompatiblePin);
                 return;
             }
             return;
@@ -1229,6 +1257,38 @@ public final class BlueprintGestureMachine {
             }
         }
         return null;
+    }
+
+    // 就近连线（_6d）：拖线落在卡内但没命中针脚热区时，取落点距离最近的兼容针脚，
+    // 而不是固定第一个——避免"想连未达成却连到了执行"这类错位
+    final Pin findNearestCompatiblePinOnAction(CardNode card, float wx, float wy) {
+        float lx = wx - card.worldRect.left;
+        float ly = wy - card.worldRect.top;
+        Pin best = null;
+        float bestDist = Float.MAX_VALUE;
+        ArrayList<ArrayList<PinNode>> groups = new ArrayList<>();
+        groups.add(card.topPins);
+        groups.add(card.bottomPins);
+        groups.add(card.leftPins);
+        groups.add(card.rightPins);
+        for (ArrayList<PinNode> group : groups) {
+            int size = group.size();
+            for (int i = 0; i < size; i++) {
+                PinNode node = group.get(i);
+                Pin pin = node.pin;
+                if (pin == null || !isPinCompatible(pin)) {
+                    continue;
+                }
+                float dx = lx - node.slotLocalX;
+                float dy = ly - node.slotLocalY;
+                float dist = dx * dx + dy * dy;
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = pin;
+                }
+            }
+        }
+        return best;
     }
 
     public final boolean isPinCompatible(Pin targetPin) {
