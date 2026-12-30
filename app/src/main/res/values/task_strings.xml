@@ -130,6 +130,10 @@
     <string name="cloud_start_action_topic">主题</string>
     <string name="cloud_start_action_link">链接</string>
     <string name="cloud_start_action_voice">语音(小爱)</string>
+    <string name="voice_start_action">语音触发</string>
+    <string name="voice_start_action_desc">说出关键词自动触发任务：无障碍服务用系统语音识别持续监听（识别到说话内容立即判断，无需等说完），命中任一关键词即运行，识别文本可从「识别文本」针脚取出。关键词多个用逗号/顿号/空格分隔，留空不触发。识别能力依赖系统的语音识别服务，无法识别时请在系统设置检查语音识别可用性</string>
+    <string name="voice_start_action_keywords">关键词</string>
+    <string name="voice_start_action_text">识别文本</string>
     <string name="cloud_start_action_msg">消息</string>
 
     <!-- 动作-Logic -->

@@ -80,6 +80,8 @@ public class TaskInfoSummary {
     private final List<ResultCallback<PackageActivity>> packageActivityListeners = new ArrayList<>();
 
     private final Map<String, Notification> notifications = new ConcurrentHashMap<>();
+    // 语音触发（_6l）：actionId → 最近命中的识别文本，供 VoiceStartAction 卡读取
+    private final Map<String, String> voiceTexts = new ConcurrentHashMap<>();
     private BatteryInfo batteryInfo;
     private final List<BluetoothInfo> bluetoothInfoList = new ArrayList<>();
     private BluetoothInfo lastBluetoothInfo;
@@ -564,6 +566,15 @@ public class TaskInfoSummary {
 
     public Notification getNotification(String id) {
         return notifications.get(id);
+    }
+
+    public void putVoiceText(String actionId, String text) {
+        if (actionId == null) return;
+        voiceTexts.put(actionId, text);
+    }
+
+    public String getVoiceText(String actionId) {
+        return voiceTexts.get(actionId);
     }
 
     public void setNotification(NotificationType type, String packageName, Map<String, String> content) {

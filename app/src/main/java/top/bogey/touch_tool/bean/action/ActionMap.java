@@ -34,6 +34,7 @@ public class ActionMap {
                     ActionType.CLOUD_START,
                     ActionType.CLIPBOARD_START,
                     ActionType.SENSOR_START,
+                    ActionType.VOICE_START,
                     ActionType.CUSTOM_START,
                     ActionType.CUSTOM_END
             ));

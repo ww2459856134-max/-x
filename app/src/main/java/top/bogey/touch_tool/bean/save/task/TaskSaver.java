@@ -317,6 +317,7 @@ public class TaskSaver {
             service.replaceNodeAppear(task);
             service.updateGeofenceListener();
             service.rebuildTaskButtons();
+            service.updateVoiceRecognizer();
         }
     }
 
@@ -340,6 +341,7 @@ public class TaskSaver {
             service.replaceNodeAppear(task);
             service.updateGeofenceListener();
             service.rebuildTaskButtons();
+            service.updateVoiceRecognizer();
         }
 
         LogSave logSave = LogSaver.getInstance().getLogSave(id);

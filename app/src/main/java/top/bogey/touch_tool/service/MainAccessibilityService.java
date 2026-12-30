@@ -387,6 +387,7 @@ public class MainAccessibilityService extends AccessibilityService {
             replaceNodeAppear(null);
             updateGeofenceListener();
             rebuildTaskButtons();
+            updateVoiceRecognizer();
             initTTS();
             SuperUser.getInstance().init(result -> {
             });
@@ -412,6 +413,7 @@ public class MainAccessibilityService extends AccessibilityService {
             cancelAllAlarm();
             cancelAllBroadcast();
             cancelAllFileObservers();
+            stopVoiceListening();
             updateClipboardWatcher();
             updateSensorWatcher();
             top.bogey.touch_tool.service.webhook.WebhookServer.stop();
@@ -1005,6 +1007,145 @@ public class MainAccessibilityService extends AccessibilityService {
     }
 
     // 广播 ----------------------------------------------------------------------------- end
+
+    // 语音触发 --------------------------------------------------------------------------- start
+
+    private android.speech.SpeechRecognizer speechRecognizer;
+    private boolean voiceListening = false;
+    private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Map<String, Long> voiceTriggerTimes = new HashMap<>();
+    private static final long VOICE_TRIGGER_INTERVAL = 3000;
+    private final Runnable voiceRestartRunnable = this::startVoiceListening;
+
+    private boolean hasEnabledVoiceActions() {
+        for (Task task : TaskSaver.getInstance().getTasks(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
+            for (Action action : task.getActions(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
+                if (action instanceof top.bogey.touch_tool.bean.action.start.VoiceStartAction voice && voice.isEnable()) return true;
+            }
+        }
+        return false;
+    }
+
+    // 语音识别管理（_6l）：存在启用的语音触发卡时用系统 SpeechRecognizer 持续监听，
+    // 识别结果命中关键词即运行对应任务；无启用卡时自动停止
+    public void updateVoiceRecognizer() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            voiceHandler.post(this::updateVoiceRecognizer);
+            return;
+        }
+        boolean need = isEnabled() && hasEnabledVoiceActions()
+                && android.speech.SpeechRecognizer.isRecognitionAvailable(this);
+        if (need && !voiceListening) {
+            startVoiceListening();
+        } else if (!need && voiceListening) {
+            stopVoiceListening();
+        }
+    }
+
+    private void startVoiceListening() {
+        voiceHandler.removeCallbacks(voiceRestartRunnable);
+        if (!isEnabled() || !hasEnabledVoiceActions()) {
+            voiceListening = false;
+            return;
+        }
+        try {
+            if (speechRecognizer == null) {
+                speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer.setRecognitionListener(voiceListener);
+            }
+            android.content.Intent intent = new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            speechRecognizer.startListening(intent);
+            voiceListening = true;
+        } catch (Exception e) {
+            Log.e("TAG", "voice listening failed", e);
+            voiceListening = false;
+            voiceHandler.postDelayed(voiceRestartRunnable, 5000);
+        }
+    }
+
+    private void stopVoiceListening() {
+        voiceHandler.removeCallbacks(voiceRestartRunnable);
+        if (speechRecognizer != null) {
+            try {
+                speechRecognizer.stopListening();
+                speechRecognizer.destroy();
+            } catch (Exception ignored) {
+            }
+            speechRecognizer = null;
+        }
+        voiceListening = false;
+    }
+
+    private void processVoiceResults(android.os.Bundle bundle) {
+        java.util.ArrayList<String> results = bundle.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+        if (results == null || results.isEmpty()) return;
+        String text = results.get(0);
+        if (text == null || text.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        for (Task task : TaskSaver.getInstance().getTasks(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
+            for (Action action : task.getActions(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
+                if (!(action instanceof top.bogey.touch_tool.bean.action.start.VoiceStartAction voice)) continue;
+                if (!voice.isEnable() || !voice.matchKeywords(text)) continue;
+                // 部分结果会先于最终结果命中同一条指令，短时间内去重，避免同一句话触发两次
+                Long last = voiceTriggerTimes.get(voice.getId());
+                if (last != null && now - last < VOICE_TRIGGER_INTERVAL) continue;
+                voiceTriggerTimes.put(voice.getId(), now);
+                TaskInfoSummary.getInstance().putVoiceText(voice.getId(), text);
+                AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音命中：" + text);
+                runTask(task, voice);
+            }
+        }
+    }
+
+    private final android.speech.RecognitionListener voiceListener = new android.speech.RecognitionListener() {
+        @Override
+        public void onReadyForSpeech(android.os.Bundle params) {
+        }
+
+        @Override
+        public void onBeginningOfSpeech() {
+        }
+
+        @Override
+        public void onRmsChanged(float rmsdB) {
+        }
+
+        @Override
+        public void onBufferReceived(byte[] buffer) {
+        }
+
+        @Override
+        public void onEndOfSpeech() {
+        }
+
+        @Override
+        public void onError(int error) {
+            // 识别服务出错（无语音输入超时等是常态），退避 2 秒后重新监听
+            voiceListening = false;
+            voiceHandler.postDelayed(voiceRestartRunnable, 2000);
+        }
+
+        @Override
+        public void onResults(android.os.Bundle results) {
+            processVoiceResults(results);
+            voiceListening = false;
+            voiceHandler.postDelayed(voiceRestartRunnable, 500);
+        }
+
+        @Override
+        public void onPartialResults(android.os.Bundle partialResults) {
+            processVoiceResults(partialResults);
+        }
+
+        @Override
+        public void onEvent(int eventType, android.os.Bundle params) {
+        }
+    };
+
+    // 语音触发 --------------------------------------------------------------------------- end
 
     // 文件监听 -------------------------------------------------------------------------- start
 

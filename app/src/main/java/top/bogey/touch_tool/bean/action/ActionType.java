@@ -318,5 +318,8 @@ public enum ActionType {
     // 传感器触发（摇一摇/翻转/距离传感器）
     SENSOR_START,
 
+    // 语音触发（_6l，加在末尾避免 ordinal 变化破坏映射表）
+    VOICE_START,
+
     // 手柄
 }
