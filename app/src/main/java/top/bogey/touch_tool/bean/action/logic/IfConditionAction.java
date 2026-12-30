@@ -37,32 +37,37 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
 
     public IfConditionAction(JsonObject jsonObject) {
         super(jsonObject);
-        // 第一个条件针脚新老布局都在最前，通用恢复
-        reAddPins(conditionPin);
-        if (!tmpPins.isEmpty() && tmpPins.get(0).getValue() instanceof PinSingleSelect) {
-            // 新布局：[条件组合, 动态条件..., 添加, 未达成]
-            reAddPin(modePin);
-            // 旧任务：[条件组合, 动态条件..., 添加, 未达成]
-            // 新任务：[条件组合, 动态条件..., 未达成]
-            while (!tmpPins.isEmpty()) {
-                Pin next = tmpPins.get(0);
-                if (next.getValue() instanceof PinExecute || next.getValue() instanceof PinAdd) break;
-                if (morePin.isSameClass(next)) {
-                    Pin copy = morePin.newCopy();
-                    reAddPin(copy);
-                } else {
-                    tmpPins.remove(0);
-                }
+        // 顺序无关恢复（_6j）：不再按位置逐个消费 tmpPins。历史版本曾把「条件组合」
+        // 存到「未达成」之后，按位置消费会错位——未达成（PinExecute）对上条件针脚
+        // （PinBoolean）后连线被"消费但不回填"吞掉，表现为编辑时已连线、运行时
+        // 分支不走。改为按类型全量扫描：布尔=条件（含动态），单选=条件组合，
+        // 执行=未达成，其余（旧版添加针脚等）丢弃，最后按固定顺序重排列。
+        List<Pin> booleans = new ArrayList<>();
+        Pin single = null;
+        Pin execute = null;
+        for (Pin tmp : tmpPins) {
+            if (tmp == null) continue;
+            if (tmp.getValue() instanceof PinSingleSelect) {
+                if (single == null) single = tmp;
+            } else if (tmp.getValue() instanceof PinExecute) {
+                if (execute == null) execute = tmp;
+            } else if (tmp.getValue() instanceof PinBoolean) {
+                booleans.add(tmp);
             }
-            // 删除旧版“添加条件”针脚，只保留“未达成”输出
-            if (!tmpPins.isEmpty() && tmpPins.get(0).getValue() instanceof PinAdd) tmpPins.remove(0);
-            reAddPin(elsePin);
-        } else {
-            // 老布局：[未达成]（老任务无条件组针脚，模式针脚补全新值）
-            // 顺序敏感：必须先恢复未达成再补模式针脚，否则未达成的连线会被误消费
-            reAddPin(elsePin);
-            reAddPin(modePin);
         }
+        tmpPins.clear();
+        if (execute != null) elsePin.sync(execute);
+        if (single != null) modePin.sync(single);
+        if (!booleans.isEmpty()) conditionPin.sync(booleans.get(0));
+        // 固定顺序重排：条件 → 组合 → 动态条件… → 未达成
+        addPin(conditionPin);
+        addPin(modePin);
+        for (int i = 1; i < booleans.size(); i++) {
+            Pin copy = morePin.newCopy();
+            copy.sync(booleans.get(i));
+            addPin(copy);
+        }
+        addPin(elsePin);
     }
 
     @Override
