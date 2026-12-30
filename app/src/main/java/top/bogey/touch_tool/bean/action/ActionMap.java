@@ -55,11 +55,7 @@ public class ActionMap {
                     ActionType.DELAY,
 
                     ActionType.LOG,
-                    ActionType.HID_RELAY,
-                    ActionType.HID_KEY,
-                    ActionType.HID_WHEEL,
                     ActionType.PAGE_SCROLL,
-                    ActionType.HID_INPUT_TEXT,
                     ActionType.STICK,
                     ActionType.CLOSE_STICK,
                     ActionType.CLOSE_ALL_STICK,
@@ -70,6 +66,14 @@ public class ActionMap {
                     ActionType.IS_TASK_RUNNING,
                     ActionType.GET_ALL_RUNNING_TASK,
                     ActionType.SHOW_TEXT
+            ));
+
+            // HID 动作独立分组（_6k）：从「通用」拆出，选择器左侧菜单单独展示
+            case HID -> list.addAll(Arrays.asList(
+                    ActionType.HID_RELAY,
+                    ActionType.HID_KEY,
+                    ActionType.HID_WHEEL,
+                    ActionType.HID_INPUT_TEXT
             ));
 
             case CLICK -> list.addAll(Arrays.asList(
@@ -369,7 +373,7 @@ public class ActionMap {
     }
 
     public enum ActionGroupType {
-        START, LOGIC, NORMAL, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
+        START, LOGIC, NORMAL, HID, CLICK, APP, SYSTEM, FILE, VIRTUAL_DISPLAY, NUMBER, STRING, BOOLEAN, NODE, IMAGE, AREA, POINT, LIST, MAP, API;
 
         public String getName() {
             String[] strings = MainApplication.getInstance().getResources().getStringArray(R.array.action_group);
