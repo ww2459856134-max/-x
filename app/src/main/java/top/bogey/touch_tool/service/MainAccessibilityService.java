@@ -1032,7 +1032,7 @@ public class MainAccessibilityService extends AccessibilityService {
     private static final long VOICE_TRIGGER_INTERVAL = 3000;
     private final Runnable voiceRestartRunnable = this::startVoiceListening;
 
-    private boolean hasEnabledVoiceActions() {
+    public boolean hasEnabledVoiceActions() {
         for (Task task : TaskSaver.getInstance().getTasks(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
             for (Action action : task.getActions(top.bogey.touch_tool.bean.action.start.VoiceStartAction.class)) {
                 if (action instanceof top.bogey.touch_tool.bean.action.start.VoiceStartAction voice && voice.isEnable()) return true;
@@ -1054,6 +1054,11 @@ public class MainAccessibilityService extends AccessibilityService {
             startVoiceListening();
         } else if (!need && voiceListening) {
             stopVoiceListening();
+            // 前台麦克风服务一并停掉，避免无语音卡时长期占着麦克风前台身份
+            try {
+                stopService(new Intent(this, top.bogey.touch_tool.service.VoiceMicService.class));
+            } catch (Exception ignored) {
+            }
         }
     }
 

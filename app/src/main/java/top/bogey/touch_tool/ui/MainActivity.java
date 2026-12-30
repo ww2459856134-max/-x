@@ -53,6 +53,21 @@ public class MainActivity extends FloatViewActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // 麦克风前台服务（2332）：MIUI 等系统麦克风只有「仅在使用中允许」，
+        // 后台无障碍服务直接用语音识别会被判为后台录音而拒绝（识别服务报权限不足）。
+        // 应用在前台时启动 microphone 类型前台服务，即可保住后台录音使用权
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            try {
+                startForegroundService(new Intent(this, top.bogey.touch_tool.service.VoiceMicService.class));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
 

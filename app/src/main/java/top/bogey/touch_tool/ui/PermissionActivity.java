@@ -72,6 +72,14 @@ public class PermissionActivity extends BaseActivity {
     }
 
     private void notifyVoicePermission(boolean granted) {
+        // 授权成功（本界面在前台，满足"使用中"条件）：立即启动麦克风前台服务，
+        // 保住后台录音使用权，否则回后台后语音识别仍会被系统拦
+        if (granted) {
+            try {
+                startForegroundService(new Intent(this, top.bogey.touch_tool.service.VoiceMicService.class));
+            } catch (Exception ignored) {
+            }
+        }
         MainAccessibilityService service = MainApplication.getInstance().getService();
         if (service != null) service.onVoicePermissionResult(granted);
         finish();
