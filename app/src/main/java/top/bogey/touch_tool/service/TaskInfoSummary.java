@@ -113,6 +113,10 @@ public class TaskInfoSummary {
         launcherApps.sort(String::compareTo);
 
         Log.d("TAG", "resetApps: " + apps.size());
+        // 桌面清单落日志（2299）：isLauncherApp 依赖此清单，安卓 17 上若查询被系统过滤为空，
+        // 桌面判定全部失效——日志直接可见清单内容与数量
+        top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "桌面清单",
+                "数量=" + launcherApps.size() + " 应用=" + apps.size() + " 清单=" + launcherApps);
     }
 
     public PackageInfo getAppInfo(String packageName) {
@@ -342,6 +346,14 @@ public class TaskInfoSummary {
         }
     }
 
+    /** enterActivity 拒绝事件时落一条日志（仅窗口状态事件路径，量小），供安卓 17 设备排查 */
+    public void enterActivityDiagnose(String packageName, String activityName) {
+        boolean launcher = isLauncherApp(packageName);
+        boolean declared = isActivityClass(packageName, activityName);
+        top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, packageName,
+                "事件被忽略: 在桌面清单=" + launcher + " 类名已声明=" + declared);
+    }
+
     // 取桌面应用的主界面类名，取到后缓存
     private String getLauncherActivity(String packageName) {
         String activityName = launcherActivities.get(packageName);
@@ -484,8 +496,17 @@ public class TaskInfoSummary {
                     tryShowManualPlayView(true);
                 }
             }
+        } else {
+            // 诊断（2299）：被类名校验拒绝的窗口状态事件（相邻去重防刷屏）
+            String key = packageName + "|" + activityName;
+            if (!key.equals(lastRejectedKey)) {
+                lastRejectedKey = key;
+                enterActivityDiagnose(packageName, activityName);
+            }
         }
     }
+
+    private String lastRejectedKey;
 
     public PackageActivity getPackageActivity() {
         return packageActivity;

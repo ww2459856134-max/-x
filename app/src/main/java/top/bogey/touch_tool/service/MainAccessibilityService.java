@@ -148,12 +148,17 @@ public class MainAccessibilityService extends AccessibilityService {
             checkNodeAppear(packageName);
         }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // 采集窗口事件供日志页排查（恢复原版行为）：桌面识别三轮修复后仍异常，
+            // 需要安卓 17 设备上桌面切换时真实的包名/类名/判定结果来定位
+            top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, packageName, className);
             // 桌面应用需要检查实际界面与事件是否匹配
             if (taskInfoSummary.isLauncherApp(packageName)) {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root != null && root.getPackageName() != null) {
                     if (!Objects.equals(packageName, root.getPackageName().toString())) {
                         // 界面不匹配直接退出
+                        top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, packageName,
+                                "桌面事件根不匹配，退出: root=" + root.getPackageName());
                         return;
                     }
                 }
@@ -176,6 +181,10 @@ public class MainAccessibilityService extends AccessibilityService {
             }
             if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
                 taskInfoSummary.enterLauncher(windowPackage, null);
+            } else {
+                // 兜底未命中桌面：记录激活窗口包名与桌面清单判定结果，供日志页排查
+                top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
+                        windowPackage == null ? "无激活应用窗口" : windowPackage + (taskInfoSummary.isLauncherApp(windowPackage) ? "（桌面）" : "（非桌面）"));
             }
         } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Map<String, String> content = new HashMap<>();
