@@ -1019,6 +1019,12 @@ public class MainAccessibilityService extends AccessibilityService {
     private final java.util.List<android.content.ComponentName> voiceServices = new java.util.ArrayList<>();
     private int voiceServiceIndex = 0;
     private boolean voiceServiceListLoaded = false;
+    // 当前绑定的识别服务（用于权限不足时给出具体应用的修复指引）
+    private android.content.ComponentName voiceCurrentService = null;
+    // 一次监听会话里识别服务可能连发两条 onError（如先客户端错误再权限不足），
+    // 每条都轮换会一次跳过两个服务（日志证实 5 个服务只轮到 3 个，目标服务永远轮不到），
+    // 因此一轮会话只轮换一次
+    private boolean voiceErrorHandledInSession = false;
     // 语言错误（错误码 11/12/13）时改为不指定语言，用识别服务默认语言
     private boolean voiceSendLanguage = true;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -1115,6 +1121,8 @@ public class MainAccessibilityService extends AccessibilityService {
             }
             // 轮流显式绑定识别服务（默认服务被小爱独占/限制时，其他服务可能可用）
             android.content.ComponentName service = voiceServices.get(Math.abs(voiceServiceIndex) % voiceServices.size());
+            voiceCurrentService = service;
+            voiceErrorHandledInSession = false;
             speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this, service);
             speechRecognizer.setRecognitionListener(voiceListener);
             android.content.Intent intent = new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -1186,7 +1194,7 @@ public class MainAccessibilityService extends AccessibilityService {
     private final android.speech.RecognitionListener voiceListener = new android.speech.RecognitionListener() {
         @Override
         public void onError(int error) {
-            // 识别服务出错（无语音输入超时等是常态），退避 2 秒后重新监听
+            // 识别服务出错（无语音输入超时等是常态），退避后重新监听
             String name = switch (error) {
                 case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "权限不足（需麦克风）";
                 case android.speech.SpeechRecognizer.ERROR_AUDIO -> "录音错误（麦克风被占用？）";
@@ -1202,25 +1210,41 @@ public class MainAccessibilityService extends AccessibilityService {
                 case 13 -> "语言资源不可用";
                 default -> "错误码 " + error;
             };
-            // 任何错误都轮换服务：厂商识别服务各有各的限制（客户端错误/权限不足/语言不支持），
-            // 卡死在单个服务上只会无限重试。语言类错误额外切换"不指定语言"模式
-            // 错误码 11/12/13（API31）：语言设置类错误
+            // 识别服务自身缺麦克风权限（如小爱语音引擎/macrodroid 的服务未开麦克风）：
+            // 这不是本应用缺权限，是服务归属的应用缺权限，给出具体修复指引
+            if (error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && voiceCurrentService != null) {
+                String label = "";
+                try {
+                    label = getPackageManager().getApplicationLabel(
+                            getPackageManager().getApplicationInfo(voiceCurrentService.getPackageName(), 0)).toString();
+                } catch (Exception ignored) {
+                }
+                AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "识别服务「" + (label.isEmpty() ? voiceCurrentService.getPackageName() : label)
+                        + "」缺少麦克风权限：请到系统设置-应用管理找到该应用并授予麦克风权限");
+            }
+            long delay = 3000;
+            // 语言类错误（错误码 11/12/13，API31）切换"不指定语言"模式，用识别服务默认语言
             if (error == 11 || error == 12 || error == 13) {
                 if (voiceSendLanguage) {
                     voiceSendLanguage = false;
                     AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "该服务不支持指定语言，改为使用服务默认语言重试");
                 }
             }
-            voiceClientErrorStreak++;
-            voiceServiceIndex++;
-            int rounds = Math.abs(voiceServiceIndex) / Math.max(voiceServices.size(), 1);
-            if (rounds >= 1 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
-                voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH;
-                AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "全部服务轮换一轮仍失败，语言模型降级为 WEB_SEARCH 重试");
+            // 一轮会话只轮换一次（见 voiceErrorHandledInSession 注释）；
+            // 全部服务两轮都失败则退避拉长到 10 秒，减少无谓重试与日志刷屏
+            if (!voiceErrorHandledInSession) {
+                voiceErrorHandledInSession = true;
+                voiceServiceIndex++;
+                int rounds = Math.abs(voiceServiceIndex) / Math.max(voiceServices.size(), 1);
+                if (rounds >= 1 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
+                    voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH;
+                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "全部服务轮换一轮仍失败，语言模型降级为 WEB_SEARCH 重试");
+                }
+                if (rounds >= 2) delay = 10000;
             }
-            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，3 秒后重新监听");
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，" + (delay / 1000) + " 秒后重新监听");
             voiceListening = false;
-            voiceHandler.postDelayed(voiceRestartRunnable, 3000);
+            voiceHandler.postDelayed(voiceRestartRunnable, delay);
         }
 
         @Override
