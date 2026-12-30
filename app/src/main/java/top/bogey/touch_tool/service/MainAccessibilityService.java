@@ -123,6 +123,9 @@ public class MainAccessibilityService extends AccessibilityService {
 
     private SystemEventReceiver systemEventReceiver;
     private final TaskInfoSummary taskInfoSummary = TaskInfoSummary.getInstance();
+    /** 窗口变化兜底日志节流（2312）：相邻同内容 30s 只记一条 */
+    private String lastFallbackLogKey;
+    private long lastFallbackLogTime;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -196,8 +199,15 @@ public class MainAccessibilityService extends AccessibilityService {
             // 拉回桌面 → 手动执行悬浮窗在应用内隐藏后又被重新显示。激活窗口包名可识别且非桌面
             // 时（2300 日志已证明应用内激活窗口 root 可识别）必然处于应用内，直接放弃桌面判定
             if (activePackage != null && !taskInfoSummary.isLauncherApp(activePackage)) {
-                top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
-                        "激活窗口=" + activePackage + "（非桌面，应用内不判定桌面）");
+                // 日志节流（2312）：应用内每次 WINDOWS_CHANGED 都记一条会把日志缓冲刷满
+                // （实测同一秒 4-5 条），相邻同包名 30s 内只记一次
+                long now = System.currentTimeMillis();
+                if (!activePackage.equals(lastFallbackLogKey) || now - lastFallbackLogTime > 30_000L) {
+                    lastFallbackLogKey = activePackage;
+                    lastFallbackLogTime = now;
+                    top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
+                            "激活窗口=" + activePackage + "（非桌面，应用内不判定桌面）");
+                }
             } else {
                 // 激活窗口不可识别或本身就是桌面：按窗口列表找桌面窗口（原 2301 逻辑）。
                 // 2306：桌面窗口必须处于激活态才采纳——从桌面进应用的过渡期桌面窗口已非激活，
@@ -223,9 +233,15 @@ public class MainAccessibilityService extends AccessibilityService {
                 if (windowPackage != null && !enteringApp && taskInfoSummary.isLauncherApp(windowPackage)) {
                     taskInfoSummary.enterLauncher(windowPackage, null);
                 } else {
-                    // 兜底未命中桌面：记录全量窗口清点（激活态+包名），供日志页排查
-                    top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
-                            (windowPackage == null ? "无可识别应用窗口" : windowPackage + "（非桌面）") + "｜窗口清点 [" + windowDump + "]");
+                    // 兜底未命中桌面：记录全量窗口清点（激活态+包名），供日志页排查（同款节流）
+                    String dumpKey = String.valueOf(windowPackage) + "|" + windowDump;
+                    long now2 = System.currentTimeMillis();
+                    if (!dumpKey.equals(lastFallbackLogKey) || now2 - lastFallbackLogTime > 30_000L) {
+                        lastFallbackLogKey = dumpKey;
+                        lastFallbackLogTime = now2;
+                        top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
+                                (windowPackage == null ? "无可识别应用窗口" : windowPackage + "（非桌面）") + "｜窗口清点 [" + windowDump + "]");
+                    }
                 }
             }
         } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
