@@ -1194,6 +1194,9 @@ public final class BlueprintScene implements ActionListener, CardLayoutHelper.Ca
         collectExistingSingleLinksToRemove(pin, arrayList);
         collectExistingSingleLinksToRemove(pin2, arrayList);
         pinA.mutualAddLink(task, pinB);
+        // 连线后直接落盘（_6f）：不再依赖 onSceneMutated→自动保存链路，
+        // 该链路此前未覆盖连线变更导致连线只存在于内存，缓存回收后丢失
+        task.saveAsync();
         String ownerId = pin.getOwnerId();
         Intrinsics.checkNotNullExpressionValue(ownerId, "getOwnerId(...)");
         String id = pin.getId();

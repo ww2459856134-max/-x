@@ -1171,7 +1171,10 @@ public final class BlueprintGestureMachine {
             if (pinNodeFindLinkablePinAt != null && pinNodeFindLinkablePinAt.pin != pinNode.pin) {
                 if (z) {
                     zConnectPinsWithUndo = this.scene.connectPinsWithUndo(pinNodeFindLinkablePinAt.pin, pinNode.pin);
-                    AppLog.d("CacheBox", "connect 结果=" + zConnectPinsWithUndo);
+                    AppLog.d("CacheBox", "connect 结果=" + zConnectPinsWithUndo
+                            + " 拖出针脚#" + Integer.toHexString(System.identityHashCode(pinNode.pin))
+                            + " 目标针脚#" + (pinNodeFindLinkablePinAt.pin != null ? Integer.toHexString(System.identityHashCode(pinNodeFindLinkablePinAt.pin)) : "null")
+                            + " 拖出links=" + pinNode.pin.getLinks());
                     if (!zConnectPinsWithUndo) {
                         Callbacks callbacksDirectFail = this.callbacks;
                         if (callbacksDirectFail != null) {
@@ -1227,7 +1230,7 @@ public final class BlueprintGestureMachine {
                 Callbacks callbacksLinkResult = this.callbacks;
                 if (callbacksLinkResult != null) {
                     callbacksLinkResult.onLinkFeedback(linkOk
-                            ? "已连线：「" + pinNode.pin.getTitle() + "」→「" + cardNodeFindLinkableCardAt.action.getTitle() + "」"
+                            ? "已连线并保存：「" + pinNode.pin.getTitle() + "」→「" + cardNodeFindLinkableCardAt.action.getTitle() + "」"
                             : "连线失败：针脚类型不兼容");
                 }
                 return;

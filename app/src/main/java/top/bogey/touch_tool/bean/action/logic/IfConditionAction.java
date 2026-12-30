@@ -100,10 +100,13 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
             if (!elsePin.isLinked()) {
                 StringBuilder diag = new StringBuilder("提示：「" + getTitle() + "」条件不成立，但「未达成」分支没有连线");
                 diag.append("｜实例#").append(Integer.toHexString(System.identityHashCode(this)));
+                diag.append("｜elsePin#").append(Integer.toHexString(System.identityHashCode(elsePin)));
+                diag.append("｜elsePin在列表=").append(getPins().contains(elsePin));
                 diag.append("｜未达成 links=").append(elsePin.getLinks());
                 diag.append("｜针脚明细=");
                 for (Pin p : getPins()) {
                     diag.append("[").append(p.getTitle()).append("/out=").append(p.isOut())
+                            .append("/#").append(Integer.toHexString(System.identityHashCode(p)))
                             .append("/links=").append(p.getLinks().size()).append("]");
                 }
                 runnable.addLog(diag.toString());
