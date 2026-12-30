@@ -511,6 +511,13 @@ public class TaskInfoSummary {
 
     private String lastRejectedKey;
 
+    /** 最近一次进入非桌面应用的时间（2306）：窗口变化兜底在此后 1.5s 内不做桌面判定（过渡去抖） */
+    private volatile long lastEnterNonLauncherTime = 0;
+
+    public long getLastEnterNonLauncherTime() {
+        return lastEnterNonLauncherTime;
+    }
+
     /**
      * 本应用主界面进入兜底（2304）：MainActivity.onStart 直接调用，不依赖无障碍事件链。
      * 安卓 17/HyperOS 上回到应用时 WINDOW_STATE_CHANGED 事件可能缺失或被校验拒绝，
@@ -541,6 +548,8 @@ public class TaskInfoSummary {
         if (packageName.equals(packageActivity.packageName) && activityName.equals(packageActivity.activityName)) return false;
         lastPackageActivity = packageActivity;
         packageActivity = new PackageActivity(packageName, activityName);
+        // 2306：进入非桌面应用时记录时间戳，供窗口变化兜底做过渡去抖
+        if (!isLauncherApp(packageName)) lastEnterNonLauncherTime = System.currentTimeMillis();
         packageActivityListeners.stream().filter(Objects::nonNull).forEach(listener -> listener.onResult(packageActivity));
         return true;
     }

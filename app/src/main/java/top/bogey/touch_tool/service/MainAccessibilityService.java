@@ -199,9 +199,13 @@ public class MainAccessibilityService extends AccessibilityService {
                 top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
                         "激活窗口=" + activePackage + "（非桌面，应用内不判定桌面）");
             } else {
-                // 激活窗口不可识别或本身就是桌面：按窗口列表找桌面窗口（原 2301 逻辑）
+                // 激活窗口不可识别或本身就是桌面：按窗口列表找桌面窗口（原 2301 逻辑）。
+                // 2306：桌面窗口必须处于激活态才采纳——从桌面进应用的过渡期桌面窗口已非激活，
+                // 否则群友实测（米14/安卓17）「从桌面进应用会多检查出一次桌面」；且进入非桌面
+                // 应用后 1.5s 内不做桌面判定（过渡去抖）
                 for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
                     if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    if (!window.isActive()) continue;
                     AccessibilityNodeInfo root = window.getRoot();
                     String pkg = null;
                     if (root != null && root.getPackageName() != null) {
@@ -215,7 +219,8 @@ public class MainAccessibilityService extends AccessibilityService {
                         break;
                     }
                 }
-                if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
+                boolean enteringApp = System.currentTimeMillis() - taskInfoSummary.getLastEnterNonLauncherTime() < 1500;
+                if (windowPackage != null && !enteringApp && taskInfoSummary.isLauncherApp(windowPackage)) {
                     taskInfoSummary.enterLauncher(windowPackage, null);
                 } else {
                     // 兜底未命中桌面：记录全量窗口清点（激活态+包名），供日志页排查
