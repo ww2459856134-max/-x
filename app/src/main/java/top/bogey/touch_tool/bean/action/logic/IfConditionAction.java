@@ -93,10 +93,20 @@ public class IfConditionAction extends ExecuteAction implements DynamicPinsActio
             executeNext(runnable, outPin);
         } else {
             markUnachieved();
-            // 未达成分支诊断（_6b）：连线真丢了（幽灵连线）或本来就没连时，executeNext 会静默
-            // return——用户看到"不走执行针脚也不走未达成针脚"。这里补提示区分两种情况
+            // 未达成分支诊断（_6c）：连线真丢了（幽灵连线）或本来就没连时，executeNext 会静默
+            // return——用户看到"不走执行针脚也不走未达成针脚"。这里补提示区分两种情况。
+            // 附实例指纹与全针脚连接明细：UI 显示有连线但执行读不到时，可以立即看出
+            // 是「两个任务实例」（hash 不同）还是「针脚连接恢复丢失」（links 分布异常）
             if (!elsePin.isLinked()) {
-                runnable.addLog("提示：「" + getTitle() + "」条件不成立，但「未达成」分支没有连线");
+                StringBuilder diag = new StringBuilder("提示：「" + getTitle() + "」条件不成立，但「未达成」分支没有连线");
+                diag.append("｜实例#").append(Integer.toHexString(System.identityHashCode(this)));
+                diag.append("｜未达成 links=").append(elsePin.getLinks());
+                diag.append("｜针脚明细=");
+                for (Pin p : getPins()) {
+                    diag.append("[").append(p.getTitle()).append("/out=").append(p.isOut())
+                            .append("/links=").append(p.getLinks().size()).append("]");
+                }
+                runnable.addLog(diag.toString());
             }
             executeNext(runnable, elsePin);
         }
