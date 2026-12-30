@@ -1182,7 +1182,14 @@ public final class BlueprintGestureMachine {
             }
             Pin pinFindFirstCompatiblePinOnAction = findFirstCompatiblePinOnAction(cardNodeFindLinkableCardAt.action);
             if (pinFindFirstCompatiblePinOnAction == null) {
-                if (z || this.detachedLinkSourcePin == null || this.detachedLinks.isEmpty()) {
+                if (z) {
+                    // 连线诊断（_6c）：拖线落在卡片上但卡内无兼容针脚，之前静默 return——
+                    // 用户以为连上了，实际没写入，执行时表现为"分支不走"
+                    AppLog.add(AppLog.CATEGORY_ERROR, "CacheBox", "连线未建立：落点在卡片内但无兼容针脚（目标卡 "
+                            + cardNodeFindLinkableCardAt.actionId + "），请对准针脚热区重连");
+                    return;
+                }
+                if (this.detachedLinkSourcePin == null || this.detachedLinks.isEmpty()) {
                     return;
                 }
                 BlueprintScene blueprintScene2 = this.scene;
@@ -1192,7 +1199,9 @@ public final class BlueprintGestureMachine {
                 return;
             }
             if (z) {
-                this.scene.connectPinsWithUndo(pinFindFirstCompatiblePinOnAction, pinNode.pin);
+                boolean linkOk = this.scene.connectPinsWithUndo(pinFindFirstCompatiblePinOnAction, pinNode.pin);
+                AppLog.add(AppLog.CATEGORY_ACTIVITY, "CacheBox", "兜底连线" + (linkOk ? "成功" : "失败（类型不兼容）")
+                        + "：目标卡 " + cardNodeFindLinkableCardAt.actionId);
                 return;
             }
             Pin pin3 = this.detachedLinkSourcePin;
