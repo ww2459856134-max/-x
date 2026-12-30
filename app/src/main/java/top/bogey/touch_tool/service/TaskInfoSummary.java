@@ -318,15 +318,28 @@ public class TaskInfoSummary {
         return launcherApps.contains(packageName);
     }
 
-    // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口补一次桌面切换
-    public void enterLauncher(String packageName) {
+    // 部分桌面切回桌面不发窗口状态变化事件，按激活窗口补一次桌面切换。
+    // 2298：桌面只按包名判定——不再依赖事件类名与桌面声明界面匹配（安卓 17/HyperOS 桌面
+    // 事件类名可能与 resolveActivity 解析结果不符，isActivityClass 校验会把桌面事件全部拒掉），
+    // 类名解析失败时依次回退事件类名 / 占位名，包名始终是桌面判定的唯一硬条件
+    public void enterLauncher(String packageName, String eventClassName) {
         if (packageName == null || packageName.isEmpty()) return;
         if (!isLauncherApp(packageName)) return;
+        // 已在桌面（同包名）不重复处理，等价于原版 enterActivity 的桌面去重 guard
         if (packageName.equals(packageActivity.packageName)) return;
         String activityName = getLauncherActivity(packageName);
-        if (activityName == null) return;
+        if (activityName == null || activityName.isEmpty()) {
+            activityName = eventClassName == null || eventClassName.isEmpty() ? "Launcher" : eventClassName;
+        }
         top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, packageName, "Launcher");
-        enterActivity(packageName, activityName);
+        // 与 enterActivity 非本应用分支一致：进入新应用（桌面）触发应用启动/退出触发器 + 刷新手动悬浮窗
+        if (setPackageActivity(packageName, activityName)) {
+            if (lastPackageActivity != null && !packageActivity.packageName.equals(lastPackageActivity.packageName)) {
+                tryStartActions(ApplicationQuitStartAction.class);
+            }
+            tryStartActions(ApplicationStartAction.class);
+            tryShowManualPlayView(true);
+        }
     }
 
     // 取桌面应用的主界面类名，取到后缓存

@@ -157,8 +157,12 @@ public class MainAccessibilityService extends AccessibilityService {
                         return;
                     }
                 }
+                // 桌面只按包名判定（2298）：安卓 17/HyperOS 桌面事件的类名与声明界面可能不符，
+                // 走 enterActivity 的 isActivityClass 校验会被拒（桌面永远进不了），改走 enterLauncher
+                taskInfoSummary.enterLauncher(packageName, className);
+            } else {
+                taskInfoSummary.enterActivity(packageName, className);
             }
-            taskInfoSummary.enterActivity(packageName, className);
         } else if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口兜底
             String windowPackage = null;
@@ -171,7 +175,7 @@ public class MainAccessibilityService extends AccessibilityService {
                 break;
             }
             if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
-                taskInfoSummary.enterLauncher(windowPackage);
+                taskInfoSummary.enterLauncher(windowPackage, null);
             }
         } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Map<String, String> content = new HashMap<>();
