@@ -1019,6 +1019,8 @@ public class MainAccessibilityService extends AccessibilityService {
     private final java.util.List<android.content.ComponentName> voiceServices = new java.util.ArrayList<>();
     private int voiceServiceIndex = 0;
     private boolean voiceServiceListLoaded = false;
+    // 语言错误（错误码 11/12/13）时改为不指定语言，用识别服务默认语言
+    private boolean voiceSendLanguage = true;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Map<String, Long> voiceTriggerTimes = new HashMap<>();
     private static final long VOICE_TRIGGER_INTERVAL = 3000;
@@ -1117,7 +1119,7 @@ public class MainAccessibilityService extends AccessibilityService {
             speechRecognizer.setRecognitionListener(voiceListener);
             android.content.Intent intent = new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, voiceLanguageModel);
-            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            if (voiceSendLanguage) intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
             // 部分结果参数在小米/讯飞等识别服务上常引发 ERROR_CLIENT，默认关闭；
             // 命中判定改为等说完的最终结果（连续说话每句结束都会回调一次）
             speechRecognizer.startListening(intent);
@@ -1195,21 +1197,26 @@ public class MainAccessibilityService extends AccessibilityService {
                 case android.speech.SpeechRecognizer.ERROR_NO_MATCH -> "没有匹配结果";
                 case android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "识别器忙";
                 case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "未听到语音（超时）";
+                case 11 -> "服务不支持指定语言";
+                case 12 -> "服务不支持该语言";
+                case 13 -> "语言资源不可用";
                 default -> "错误码 " + error;
             };
-            if (error == android.speech.SpeechRecognizer.ERROR_CLIENT) {
-                // 连续客户端错误：先轮换到下一个识别服务；全部服务都试过还失败，再把语言模型降级到 WEB_SEARCH
-                voiceClientErrorStreak++;
-                if (voiceClientErrorStreak % 2 == 0) {
-                    voiceServiceIndex++;
-                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "切换识别服务："
-                            + voiceServices.get(Math.abs(voiceServiceIndex) % voiceServices.size()).flattenToShortString());
+            // 任何错误都轮换服务：厂商识别服务各有各的限制（客户端错误/权限不足/语言不支持），
+            // 卡死在单个服务上只会无限重试。语言类错误额外切换"不指定语言"模式
+            // 错误码 11/12/13（API31）：语言设置类错误
+            if (error == 11 || error == 12 || error == 13) {
+                if (voiceSendLanguage) {
+                    voiceSendLanguage = false;
+                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "该服务不支持指定语言，改为使用服务默认语言重试");
                 }
-                int rounds = Math.abs(voiceServiceIndex) / Math.max(voiceServices.size(), 1);
-                if (rounds >= 1 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
-                    voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH;
-                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "全部服务均失败，语言模型降级为 WEB_SEARCH 重试");
-                }
+            }
+            voiceClientErrorStreak++;
+            voiceServiceIndex++;
+            int rounds = Math.abs(voiceServiceIndex) / Math.max(voiceServices.size(), 1);
+            if (rounds >= 1 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
+                voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH;
+                AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "全部服务轮换一轮仍失败，语言模型降级为 WEB_SEARCH 重试");
             }
             AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，3 秒后重新监听");
             voiceListening = false;
