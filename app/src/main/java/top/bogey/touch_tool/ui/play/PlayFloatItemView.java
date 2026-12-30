@@ -19,6 +19,7 @@ import top.bogey.touch_tool.bean.action.Action;
 import top.bogey.touch_tool.bean.action.start.StartAction;
 import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.task.Task;
+import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.databinding.FloatPlayItemBinding;
 import top.bogey.touch_tool.service.ITaskListener;
 import top.bogey.touch_tool.service.MainAccessibilityService;
@@ -85,7 +86,18 @@ public class PlayFloatItemView extends FrameLayout implements ITaskListener {
                 if (!resume()) {
                     MainAccessibilityService service = MainApplication.getInstance().getService();
                     if (service == null || !service.isEnabled()) return;
-                    runnable = service.runTask(task, startAction, this);
+                    // 悬浮窗按钮持有的是构建时的旧任务引用（_6h）：编辑器改完连线/参数后，
+                    // setActions 按任务ID+动作ID判重会保留旧按钮，点击执行的是陈旧快照——
+                    // 表现为"编辑时已连线并保存、运行时还是老数据"。点击时按 id 重新解析最新任务。
+                    Task freshTask = top.bogey.touch_tool.bean.save.task.TaskSaver.getInstance().getTask(task.getId());
+                    StartAction freshAction = startAction;
+                    if (freshTask != null) {
+                        Action freshActionObj = freshTask.getAction(startAction.getId());
+                        if (freshActionObj instanceof StartAction) freshAction = (StartAction) freshActionObj;
+                    } else {
+                        freshTask = task;
+                    }
+                    runnable = service.runTask(freshTask, freshAction, this);
                 }
             }
         });
