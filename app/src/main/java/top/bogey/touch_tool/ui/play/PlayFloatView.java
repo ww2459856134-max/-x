@@ -381,9 +381,19 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         if (changed) {
-            refreshExpand(SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get());
-            refreshCorner(false);
-            toDockSide();
+            // 方向修复（_65s）：首次布局时子 view 的 onLayout 先于框架父容器的 onLayout 执行，
+            // 而窗口定位（setRelativePoint）发生在父容器 onLayout 里——此时 params.x 还是 0，
+            // inLeft() 必然误判为左侧（首帧方向反）。检测到未定位时把刷新推迟到定位完成后执行，
+            // 保证框架显示（约 50ms 后 VISIBLE）之前方向已经是正确的
+            FloatWindowHelper helper = FloatWindow.getHelper(PlayFloatView.class.getName());
+            boolean notPositioned = helper == null || (helper.params.x == 0 && helper.params.y == 0);
+            Runnable refresh = () -> {
+                refreshExpand(SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get());
+                refreshCorner(false);
+                toDockSide();
+            };
+            if (notPositioned) post(refresh);
+            else refresh.run();
         }
     }
 
