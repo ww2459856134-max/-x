@@ -364,16 +364,17 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
     }
 
     private boolean inLeft() {
+        Size size = DisplayUtil.getScreenSize(getContext());
+        // 方向修复（_65r）：方向判定优先用悬浮窗框架保存的绝对坐标（params.x 为窗口左上角的
+        // 屏幕绝对位置），不依赖自身布局状态——显示瞬间 getLocationOnScreen 返回 (0,0)、保存的
+        // MANUAL_PLAY_VIEW_POS 是相对锚点的偏移量（小值甚至负值），两者都会误判为左侧导致首帧方向反
+        FloatWindowHelper helper = FloatWindow.getHelper(PlayFloatView.class.getName());
+        if (helper != null) {
+            return helper.params.x + getWidth() / 2f < size.getWidth() / 2f;
+        }
         int[] location = new int[2];
         getLocationOnScreen(location);
-        Size size = DisplayUtil.getScreenSize(getContext());
-        int x = location[0];
-        // 方向修复（_65q）：显示瞬间窗口尚未被 WindowManager 定位/未完成布局，getLocationOnScreen
-        // 返回 (0,0)，会被误判为「在左侧」→ 箭头与切角方向首帧反了。未布局时改用保存的坐标判定
-        if (x == 0 && getWidth() == 0) {
-            x = SettingSaver.MANUAL_PLAY_VIEW_POS.get().x;
-        }
-        return x < (size.getWidth() - getWidth()) / 2;
+        return location[0] < (size.getWidth() - getWidth()) / 2;
     }
 
     @Override
@@ -399,6 +400,12 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
                 .setSpecial(true)
                 .setHideByScreenshot(SettingSaver.MANUAL_PLAY_VIEW_HIDE_WHEN_SCREENSHOT.get())
                 .show();
+        // 方向修复（_65r）：框架在定位完成后才显示（约 50ms），显示前再刷一次箭头与切角方向，
+        // 保证首帧方向正确
+        postDelayed(() -> {
+            refreshExpand(SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get());
+            refreshCorner(false);
+        }, 120);
     }
 
     @Override

@@ -38,7 +38,7 @@ public class FloatWindowHelper {
     final FloatConfig config;
 
     WindowManager manager;
-    WindowManager.LayoutParams params;
+    public WindowManager.LayoutParams params;
 
     public FloatViewParent viewParent;
     private Boolean isPortrait = null;
