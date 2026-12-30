@@ -428,6 +428,8 @@ public class TaskInfoSummary {
     }
 
     public void enterActivity(String packageName, String activityName) {
+        // 恢复原版（2296）：桌面只按包名判定，避免窗口状态与窗口变化两条事件对同一次桌面切换各处理一遍
+        if (isLauncherApp(packageName) && packageName.equals(packageActivity.packageName)) return;
         if (isActivityClass(packageName, activityName)) {
             if (packageName.equals(MainApplication.getInstance().getPackageName()) && activityName.equals(MainActivity.class.getName())) {
                 if (lastPackageActivity != null && !packageActivity.packageName.equals(lastPackageActivity.packageName)) {

@@ -319,6 +319,14 @@ public class MainAccessibilityService extends AccessibilityService {
             initTTS();
             SuperUser.getInstance().init(result -> {
             });
+            // 应用数据装载（2296）：resetApps 是 apps/launcherApps 两个缓存唯一的装载入口，
+            // 原版靠自动拉起的透明 FloatViewActivity.onStart 触发；fork 改为服务直建悬浮窗后
+            // 这条链断了——升级/进程重启/无障碍重连后 apps 与 launcherApps 恒为空，
+            // isLauncherApp/isActivityClass 全部失效，导致桌面识别不到、桌面手动执行悬浮窗不显示。
+            // 这里在服务连接时直接装载（后台线程），不再依赖透明 Activity。
+            ThreadUtil.execute(() -> {
+                if (isEnabled()) TaskInfoSummary.getInstance().resetApps();
+            });
             ensureKeepAliveFloatView();
         } else {
             if (systemEventReceiver != null) systemEventReceiver.unregister();
