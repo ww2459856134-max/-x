@@ -135,19 +135,20 @@ public class MainAccessibilityService extends AccessibilityService {
         }
 
         int eventType = event.getEventType();
-        if (event.getClassName() == null) return;
-        // 无源事件（系统界面等）packageName 可为 null，直接解引用会崩
-        if (event.getPackageName() == null) return;
-
-        String packageName = event.getPackageName().toString();
-        String className = event.getClassName().toString();
-        if (packageName.isEmpty() || className.isEmpty()) return;
+        // 空值安全取值（恢复原版结构，2300 根因修复）：TYPE_WINDOWS_CHANGED 事件天生不带
+        // className/packageName，之前的「空值提前 return」把窗口变化事件全部丢弃——
+        // HyperOS 桌面不发窗口状态变化事件，桌面识别只能靠这个兜底，于是桌面永远识别不到。
+        // 现改为各分支内部按需判空，无源事件不再被一刀切丢弃
+        String packageName = event.getPackageName() == null ? null : event.getPackageName().toString();
+        String className = event.getClassName() == null ? null : event.getClassName().toString();
 
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             // 控件出现触发器检查，方法内部自带节流与开关判断
-            checkNodeAppear(packageName);
+            if (packageName != null && !packageName.isEmpty()) checkNodeAppear(packageName);
         }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (packageName == null || className == null) return;
+            if (packageName.isEmpty() || className.isEmpty()) return;
             // 采集窗口事件供日志页排查（恢复原版行为）：桌面识别三轮修复后仍异常，
             // 需要安卓 17 设备上桌面切换时真实的包名/类名/判定结果来定位
             top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, packageName, className);
@@ -169,15 +170,22 @@ public class MainAccessibilityService extends AccessibilityService {
                 taskInfoSummary.enterActivity(packageName, className);
             }
         } else if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口兜底
+            // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口兜底。
+            // 2300 增强：扫描全部激活应用窗口——HyperOS 桌面上激活窗口可能是负一屏/小部件宿主
+            // （com.miui.personalassistant 等），只看第一个会漏掉真正的桌面窗口
             String windowPackage = null;
             for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
                 if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                 if (!window.isActive()) continue;
                 AccessibilityNodeInfo root = window.getRoot();
                 if (root == null || root.getPackageName() == null) continue;
-                windowPackage = root.getPackageName().toString();
-                break;
+                String pkg = root.getPackageName().toString();
+                // 桌面窗口优先命中，直接采用
+                if (taskInfoSummary.isLauncherApp(pkg)) {
+                    windowPackage = pkg;
+                    break;
+                }
+                if (windowPackage == null) windowPackage = pkg;
             }
             if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
                 taskInfoSummary.enterLauncher(windowPackage, null);
