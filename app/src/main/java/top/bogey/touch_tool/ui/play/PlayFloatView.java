@@ -367,7 +367,13 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         int[] location = new int[2];
         getLocationOnScreen(location);
         Size size = DisplayUtil.getScreenSize(getContext());
-        return location[0] < (size.getWidth() - getWidth()) / 2;
+        int x = location[0];
+        // 方向修复（_65q）：显示瞬间窗口尚未被 WindowManager 定位/未完成布局，getLocationOnScreen
+        // 返回 (0,0)，会被误判为「在左侧」→ 箭头与切角方向首帧反了。未布局时改用保存的坐标判定
+        if (x == 0 && getWidth() == 0) {
+            x = SettingSaver.MANUAL_PLAY_VIEW_POS.get().x;
+        }
+        return x < (size.getWidth() - getWidth()) / 2;
     }
 
     @Override
@@ -375,6 +381,7 @@ public class PlayFloatView extends FrameLayout implements FloatInterface, ITaskL
         super.onLayout(changed, left, top, right, bottom);
         if (changed) {
             refreshExpand(SettingSaver.MANUAL_PLAY_VIEW_EXPAND_STATE.get());
+            refreshCorner(false);
             toDockSide();
         }
     }

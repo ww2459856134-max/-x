@@ -171,28 +171,36 @@ public class MainAccessibilityService extends AccessibilityService {
             }
         } else if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // 恢复原版（2294）：部分桌面（MIUI）切回桌面不发窗口状态变化事件，按激活窗口兜底。
-            // 2300 增强：扫描全部激活应用窗口——HyperOS 桌面上激活窗口可能是负一屏/小部件宿主
-            // （com.miui.personalassistant 等），只看第一个会漏掉真正的桌面窗口
+            // 2301：Android 17/HyperOS 桌面窗口的 root 包名被系统隐藏（2300 日志证据——桌面期间
+            // 「窗口变化兜底 无激活应用窗口」），改为分层判定：激活窗口→全部应用窗口→窗口标题，
+            // 并落全量窗口清点日志供后续排查
             String windowPackage = null;
+            StringBuilder windowDump = new StringBuilder();
             for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
                 if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                if (!window.isActive()) continue;
+                String pkg = null;
                 AccessibilityNodeInfo root = window.getRoot();
-                if (root == null || root.getPackageName() == null) continue;
-                String pkg = root.getPackageName().toString();
+                if (root != null && root.getPackageName() != null) {
+                    pkg = root.getPackageName().toString();
+                } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && window.getTitle() != null) {
+                    pkg = window.getTitle().toString();
+                }
+                if (windowDump.length() > 0) windowDump.append(", ");
+                windowDump.append("active=").append(window.isActive()).append("/pkg=").append(pkg == null ? "null" : pkg);
+                if (pkg == null || pkg.isEmpty()) continue;
                 // 桌面窗口优先命中，直接采用
                 if (taskInfoSummary.isLauncherApp(pkg)) {
                     windowPackage = pkg;
                     break;
                 }
-                if (windowPackage == null) windowPackage = pkg;
+                if (windowPackage == null && window.isActive()) windowPackage = pkg;
             }
             if (windowPackage != null && taskInfoSummary.isLauncherApp(windowPackage)) {
                 taskInfoSummary.enterLauncher(windowPackage, null);
             } else {
-                // 兜底未命中桌面：记录激活窗口包名与桌面清单判定结果，供日志页排查
+                // 兜底未命中桌面：记录全量窗口清点（激活态+包名），供日志页排查
                 top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "窗口变化兜底",
-                        windowPackage == null ? "无激活应用窗口" : windowPackage + (taskInfoSummary.isLauncherApp(windowPackage) ? "（桌面）" : "（非桌面）"));
+                        (windowPackage == null ? "无可识别应用窗口" : windowPackage + "（非桌面）") + "｜窗口清点 [" + windowDump + "]");
             }
         } else if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Map<String, String> content = new HashMap<>();

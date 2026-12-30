@@ -199,9 +199,18 @@ public class FloatWindowHelper {
                 }
             }, 50);
         } else {
-            viewParent.setVisibility(View.VISIBLE);
-            viewParent.toDockSide();
-            if (config.callback != null) config.callback.onShow(config.tag);
+            // 首帧修复（_65q）：布局完成前保持不可见，避免窗口以未定位/未测量的状态闪现
+            // （表现为悬浮窗显示瞬间出现在屏幕中间、方向反了，下一帧才跳到正确位置）
+            viewParent.setVisibility(View.INVISIBLE);
+            Runnable showNow = () -> {
+                viewParent.toDockSide();
+                viewParent.setVisibility(View.VISIBLE);
+                if (config.callback != null) config.callback.onShow(config.tag);
+            };
+            viewParent.postDelayed(() -> {
+                if (viewParent.isLaidOut()) showNow.run();
+                else viewParent.post(showNow);
+            }, 50);
         }
     }
 
