@@ -332,13 +332,25 @@ public abstract class Action extends Identity implements PinListener {
 
         Pin linkedPin = pin.getLinkedPin(runnable.getTask());
         if (linkedPin == null) {
-            // 幽灵连线：连线记录还在，但对端卡已删除或针脚已重建（id 变了），解析不出目标。
-            // 原实现静默 return，链路"无声断线"——并行执行的空分支（连了线却什么都不执行）
-            // 就是它造成的。只对"有连线记录却解析失败"打日志，正常的空分支（本来就没连）不打。
             if (pin.isLinked()) {
+                // 幽灵连线：连线记录还在，但对端卡已删除或针脚已重建（id 变了），解析不出目标。
+                // 原实现静默 return，链路"无声断线"——并行执行的空分支（连了线却什么都不执行）
+                // 就是它造成的。只对"有连线记录却解析失败"打日志，正常的空分支（本来就没连）不打。
                 runnable.addLog("连线失效：" + getTitle() + " 的连线目标不存在（对端卡可能已删除或针脚已重建），请删除该连线后重新连接");
+                return;
             }
-            return;
+            // 单向连线自愈（_6d）：对端针脚记录了指向本端的连线、但本端 links 为空（历史
+            // 清线/undo bug 的单向残留）。UI 按 out 端记录画线会显示"有连线"，执行时本端
+            // 解析不到就静默断链——表现为"不走执行针脚也不走未达成针脚"。这里反向扫描
+            // 全任务针脚，找到对端记录后双向补齐并继续执行，同时落日志告知
+            Pin reverse = findReverseLink(runnable.getTask(), pin);
+            if (reverse != null) {
+                pin.mutualAddLink(runnable.getTask(), reverse);
+                runnable.addLog("检测到单向连线，已自动修复：「" + getTitle() + "」的连线恢复");
+                linkedPin = reverse;
+            } else {
+                return;
+            }
         }
         Action action = runnable.getTask().getAction(linkedPin.getOwnerId());
         if (action == null) return;
@@ -392,6 +404,21 @@ public abstract class Action extends Identity implements PinListener {
 
     public void beforeExecuteNext(TaskRunnable runnable, Pin pin) {
         runnable.addDebugLog(this, -1);
+    }
+
+    /** 单向连线自愈（_6d）：扫描任务内所有针脚，找记录了指向 pin 的连线但对端缺失本端记录的针脚 */
+    private Pin findReverseLink(top.bogey.touch_tool.bean.task.Task task, Pin pin) {
+        for (Action action : task.getActions()) {
+            if (action == null) continue;
+            for (Pin p : action.getPins()) {
+                if (p == null || p == pin) continue;
+                String ownerId = p.getLinks().get(pin.getId());
+                if (ownerId != null && ownerId.equals(pin.getOwnerId())) {
+                    return p;
+                }
+            }
+        }
+        return null;
     }
 
     // 快速存变量：输出针脚绑定了变量（saveVarId）时，动作执行成功后把针脚当前值写入该变量
