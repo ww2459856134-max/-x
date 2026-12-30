@@ -1015,6 +1015,10 @@ public class MainAccessibilityService extends AccessibilityService {
     private boolean voicePermissionRequested = false;
     private int voiceClientErrorStreak = 0;
     private String voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM;
+    // 系统全部识别服务轮换：默认服务被厂商限制（报客户端错误）时，逐个显式绑定其他识别服务尝试
+    private final java.util.List<android.content.ComponentName> voiceServices = new java.util.ArrayList<>();
+    private int voiceServiceIndex = 0;
+    private boolean voiceServiceListLoaded = false;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Map<String, Long> voiceTriggerTimes = new HashMap<>();
     private static final long VOICE_TRIGGER_INTERVAL = 3000;
@@ -1081,8 +1085,35 @@ public class MainAccessibilityService extends AccessibilityService {
                 }
                 speechRecognizer = null;
             }
-            String serviceName = android.provider.Settings.Secure.getString(getContentResolver(), "voice_recognition_service");
-            speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            if (!voiceServiceListLoaded) {
+                voiceServiceListLoaded = true;
+                try {
+                    java.util.List<android.content.pm.ResolveInfo> infos = getPackageManager().queryIntentServices(
+                            new android.content.Intent("android.speech.RecognitionService"),
+                            android.content.pm.PackageManager.GET_META_DATA);
+                    for (android.content.pm.ResolveInfo info : infos) {
+                        if (info == null || info.serviceInfo == null) continue;
+                        voiceServices.add(new android.content.ComponentName(info.serviceInfo.packageName, info.serviceInfo.name));
+                    }
+                } catch (Exception e) {
+                    Log.e("TAG", "query voice services failed", e);
+                }
+                if (voiceServices.isEmpty()) {
+                    AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "系统没有任何语音识别服务，语音触发不可用。可在应用商店安装「Google 语音识别」或讯飞语音+后重试");
+                    voiceListening = false;
+                    return;
+                }
+                StringBuilder names = new StringBuilder();
+                for (android.content.ComponentName cn : voiceServices) names.append(cn.flattenToShortString()).append(" ");
+                AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "系统识别服务：" + names);
+            }
+            if (voiceServices.isEmpty()) {
+                voiceListening = false;
+                return;
+            }
+            // 轮流显式绑定识别服务（默认服务被小爱独占/限制时，其他服务可能可用）
+            android.content.ComponentName service = voiceServices.get(Math.abs(voiceServiceIndex) % voiceServices.size());
+            speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this, service);
             speechRecognizer.setRecognitionListener(voiceListener);
             android.content.Intent intent = new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, voiceLanguageModel);
@@ -1091,7 +1122,8 @@ public class MainAccessibilityService extends AccessibilityService {
             // 命中判定改为等说完的最终结果（连续说话每句结束都会回调一次）
             speechRecognizer.startListening(intent);
             voiceListening = true;
-            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音监听已启动（服务=" + serviceName + "，模型=" + (voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM ? "FREE_FORM" : "WEB_SEARCH") + "）");
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音监听已启动（服务=" + service.flattenToShortString()
+                    + " 模型=" + (voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM ? "FREE_FORM" : "WEB_SEARCH") + "）");
         } catch (Exception e) {
             Log.e("TAG", "voice listening failed", e);
             AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "语音监听启动失败：" + e.getMessage());
@@ -1166,11 +1198,17 @@ public class MainAccessibilityService extends AccessibilityService {
                 default -> "错误码 " + error;
             };
             if (error == android.speech.SpeechRecognizer.ERROR_CLIENT) {
-                // 连续客户端错误通常是识别服务不支持当前参数：自动把语言模型从 FREE_FORM 降级到 WEB_SEARCH 再试
+                // 连续客户端错误：先轮换到下一个识别服务；全部服务都试过还失败，再把语言模型降级到 WEB_SEARCH
                 voiceClientErrorStreak++;
-                if (voiceClientErrorStreak >= 2 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
+                if (voiceClientErrorStreak % 2 == 0) {
+                    voiceServiceIndex++;
+                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "切换识别服务："
+                            + voiceServices.get(Math.abs(voiceServiceIndex) % voiceServices.size()).flattenToShortString());
+                }
+                int rounds = Math.abs(voiceServiceIndex) / Math.max(voiceServices.size(), 1);
+                if (rounds >= 1 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
                     voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH;
-                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "连续客户端错误，语言模型自动降级为 WEB_SEARCH 重试");
+                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "全部服务均失败，语言模型降级为 WEB_SEARCH 重试");
                 }
             }
             AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，3 秒后重新监听");
