@@ -49,6 +49,7 @@ import top.bogey.touch_tool.ui.custom.float_view.ChoiceExecuteFloatView;
 import top.bogey.touch_tool.ui.play.PlayFloatView;
 import top.bogey.touch_tool.ui.play.SinglePlayView;
 import top.bogey.touch_tool.utils.AppUtil;
+import top.bogey.touch_tool.utils.ThreadUtil;
 import top.bogey.touch_tool.utils.callback.ResultCallback;
 
 public class TaskInfoSummary {
@@ -69,6 +70,10 @@ public class TaskInfoSummary {
     private final List<String> launcherApps = new ArrayList<>();
     // 恢复原版（2294）：桌面主界面类名缓存
     private final Map<String, String> launcherActivities = new HashMap<>();
+    // 应用数据自愈装载（2297）：apps 缓存为空且无装载进行中时自动后台补载。
+    // 正常路径是无障碍服务连接时装载（2296）；但服务可能未正常重连（升级后未重开开关等），
+    // 此时缓存恒为空，桌面判定/应用信息全部失效——任何一次判定调用都会触发补载自愈
+    private volatile boolean appsLoading = false;
 
     private PackageActivity packageActivity = new PackageActivity("", "");
     private PackageActivity lastPackageActivity = new PackageActivity("", "");
@@ -111,7 +116,25 @@ public class TaskInfoSummary {
     }
 
     public PackageInfo getAppInfo(String packageName) {
+        ensureAppsLoaded();
         return apps.get(packageName);
+    }
+
+    /**
+     * 应用数据自愈装载：缓存为空时后台补载（单次进行中不重复触发）。
+     * 本次调用仍返回空结果（与原行为一致），1~2 秒内补载完成后后续事件即恢复正常。
+     */
+    private void ensureAppsLoaded() {
+        if (!apps.isEmpty() || appsLoading) return;
+        appsLoading = true;
+        top.bogey.touch_tool.utils.AppLog.add(top.bogey.touch_tool.utils.AppLog.CATEGORY_ACTIVITY, "自愈装载", "应用数据为空，后台补载");
+        ThreadUtil.execute(() -> {
+            try {
+                resetApps();
+            } finally {
+                appsLoading = false;
+            }
+        });
     }
 
     public ActivityInfo getActivityInfo(String packageName, String activityName) {
@@ -291,6 +314,7 @@ public class TaskInfoSummary {
     }
 
     public boolean isLauncherApp(String packageName) {
+        ensureAppsLoaded();
         return launcherApps.contains(packageName);
     }
 
