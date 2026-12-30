@@ -145,12 +145,20 @@ public abstract class Action extends Identity implements PinListener {
                 tmpPins.remove(0);
                 def.sync(tmpPin);
             } else {
-                // P1-2 修复：类型不匹配时无论 backSync 与否都必须消费掉这个旧针脚。
-                // 之前 backSync=false 时不消费，残留的 tmpPin 会让后续所有
-                // reAddPin 都从同一条旧针脚起步，整体错位一位——
-                // 正是 v47"前置延时针脚错位"事故的同源形态。
-                // 类型不匹配说明该位置的旧值不可复用，按"消费但不回填"处理。
+                // 类型不匹配说明该位置的旧值不可复用。但先别急着丢（_6g）：
+                // 针脚顺序在保存/编辑过程中可能被打乱（如动态条件针脚跑到未达成之后），
+                // 按位置消费会错位——未达成（PinExecute）对上条件针脚（PinBoolean），
+                // 它携带的连线就被"消费但不回填"吞掉，表现为编辑时已连线、
+                // 运行时分支没连线。这里向后扫描找同类旧针脚优先回填。
                 tmpPins.remove(0);
+                for (int i = 0; i < tmpPins.size(); i++) {
+                    Pin candidate = tmpPins.get(i);
+                    if (candidate != null && def.isSameClass(candidate)) {
+                        tmpPins.remove(i);
+                        def.sync(candidate);
+                        return;
+                    }
+                }
                 if (backSync) {
                     def.setValue(tmpPin.getValue());
                     def.sync(tmpPin);
