@@ -39,6 +39,7 @@ public class ToolView extends Fragment {
     public static final String TOOL_VIRTUAL_DISPLAY = "virtual_display";
     public static final String TOOL_IMAGE_RECOGNITION = "image_recognition";
     public static final String TOOL_MEMORY_DIAG = "memory_diag";
+    public static final String TOOL_DIAG_CENTER = "diag_center";
     public static final String TOOL_REMOTE_CONTROL = "remote_control";
     public static final String TOOL_REMOTE_CONTROLLER = "remote_controller";
 
@@ -50,14 +51,10 @@ public class ToolView extends Fragment {
         List<ToolItem> items = new ArrayList<>();
         items.add(new ToolItem(TOOL_CAPTURE_SERVICE, R.drawable.icon_videocam, R.string.capture_service));
         items.add(new ToolItem(TOOL_MAIN_SHOT_MODE, R.drawable.icon_document_scanner, R.string.main_shot_mode_tool));
-        items.add(new ToolItem(TOOL_MODEL_MANAGER, R.drawable.icon_detection_and_zone, R.string.model_manager));
-        items.add(new ToolItem(TOOL_PACKAGE_ACTIVITY, R.drawable.icon_apps, R.string.package_activity));
+        items.add(new ToolItem(TOOL_DIAG_CENTER, R.drawable.icon_data_array, R.string.diag_center));
         items.add(new ToolItem(TOOL_NODE_PICKER, R.drawable.icon_widgets, R.string.node_picker));
         items.add(new ToolItem(TOOL_COLOR_PICKER, R.drawable.icon_palette, R.string.color_picker));
-        items.add(new ToolItem(TOOL_RUNNING_LOG, R.drawable.icon_draw, R.string.running_log));
         items.add(new ToolItem(TOOL_VIRTUAL_DISPLAY, R.drawable.icon_virtual_display, R.string.virtual_display_tool));
-        items.add(new ToolItem(TOOL_IMAGE_RECOGNITION, R.drawable.icon_graph_2, R.string.image_recognition_tool));
-        items.add(new ToolItem(TOOL_MEMORY_DIAG, R.drawable.icon_data_array, R.string.memory_diag_tool));
         items.add(new ToolItem(TOOL_REMOTE_CONTROL, R.drawable.icon_virtual_display, R.string.remote_control_tool));
         items.add(new ToolItem(TOOL_REMOTE_CONTROLLER, R.drawable.icon_apps, R.string.remote_controller_tool));
 
@@ -95,6 +92,7 @@ public class ToolView extends Fragment {
             case TOOL_COLOR_PICKER -> new ColorPickerPreview(context, null, new PinColor.ColorInfo(0, 0, 0)).show();
             case TOOL_RUNNING_LOG -> new LogFloatView(context).show();
             case TOOL_VIRTUAL_DISPLAY -> context.startActivity(new android.content.Intent(context, top.bogey.touch_tool.ui.display.VirtualDisplayActivity.class));
+            case TOOL_DIAG_CENTER -> showDiagCenterDialog(context);
             case TOOL_IMAGE_RECOGNITION -> showImageConfigDialog(context);
             case TOOL_MEMORY_DIAG -> showMemoryDiagDialog(context);
             case TOOL_REMOTE_CONTROLLER -> {
@@ -140,6 +138,81 @@ public class ToolView extends Fragment {
     }
 
     /** 图片识别配置：识别性能相关开关集中在此（从设置页迁移），Switch 行即时生效，档位行点开单选 */
+    /** 诊断中心：把散在工具面板各处的诊断/识别类入口聚合到一个面板，面板本身只留一个按键（_6a）。
+     *  原按键的 openTool 分支与深链 tt://open_tool?<id> 全部保留兼容 */
+    private static void showDiagCenterDialog(android.content.Context context) {
+        // {toolId, 标题, 说明, 图标}
+        Object[][] entries = {
+                {TOOL_MEMORY_DIAG, "内存诊断", "进程内存/线程/CPU/GC/取图识图耗时/磁盘，定位「跑多了变卡」", R.drawable.icon_data_array},
+                {TOOL_RUNNING_LOG, "任务日志", "运行日志与活动类事件（桌面识别、窗口变化兜底等诊断）", R.drawable.icon_draw},
+                {TOOL_PACKAGE_ACTIVITY, "应用信息", "当前前台应用/活动悬浮窗，验证桌面与任务识别", R.drawable.icon_apps},
+                {TOOL_IMAGE_RECOGNITION, "图片识别", "识别引擎/匹配阈值等识图配置", R.drawable.icon_graph_2},
+                {TOOL_MODEL_MANAGER, "模型管理", "OCR/检测模型导入与标签管理", R.drawable.icon_detection_and_zone},
+        };
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        android.widget.LinearLayout root = new android.widget.LinearLayout(context);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
+        root.setPadding(pad * 3 / 2, pad, pad * 3 / 2, pad);
+        scroll.addView(root);
+
+        float density = context.getResources().getDisplayMetrics().density;
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        for (Object[] entry : entries) {
+            String toolId = (String) entry[0];
+            String title = (String) entry[1];
+            String desc = (String) entry[2];
+            int icon = (int) entry[3];
+
+            android.widget.LinearLayout row = new android.widget.LinearLayout(context);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, (int) (10 * density), 0, (int) (10 * density));
+            android.util.TypedValue out = new android.util.TypedValue();
+            context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, out, true);
+            row.setBackgroundResource(out.resourceId);
+            row.setClickable(true);
+            row.setFocusable(true);
+
+            android.widget.ImageView iv = new android.widget.ImageView(context);
+            iv.setImageResource(icon);
+            iv.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                    (int) (26 * density), (int) (26 * density)));
+            row.addView(iv);
+
+            android.widget.LinearLayout textCol = new android.widget.LinearLayout(context);
+            textCol.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.widget.TextView titleView = new android.widget.TextView(context);
+            titleView.setText(title);
+            titleView.setTextSize(15);
+            titleView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            android.widget.TextView descView = new android.widget.TextView(context);
+            descView.setText(desc);
+            descView.setTextSize(11.5f);
+            descView.setAlpha(0.6f);
+            textCol.addView(titleView);
+            textCol.addView(descView);
+            android.widget.LinearLayout.LayoutParams textParams = new android.widget.LinearLayout.LayoutParams(
+                    0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.leftMargin = (int) (14 * density);
+            textCol.setLayoutParams(textParams);
+            row.addView(textCol);
+
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                openTool(context, toolId);
+            });
+            root.addView(row);
+        }
+
+        android.app.Dialog diagDialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle("诊断中心")
+                .setView(scroll)
+                .setNegativeButton("关闭", null)
+                .show();
+        holder[0] = diagDialog;
+    }
+
     private static void showImageConfigDialog(android.content.Context context) {
         var ss = top.bogey.touch_tool.bean.save.setting.SettingSaver.class;
         android.widget.ScrollView scroll = new android.widget.ScrollView(context);

@@ -288,6 +288,7 @@
     <string name="model_manager">模型管理</string>
     <string name="image_recognition_tool">图片识别</string>
     <string name="memory_diag_tool">内存诊断</string>
+    <string name="diag_center">诊断中心</string>
 
 
     <!-- 模型管理 -->
