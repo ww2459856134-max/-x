@@ -479,22 +479,25 @@ public class TaskInfoSummary {
     public void enterActivity(String packageName, String activityName) {
         // 恢复原版（2296）：桌面只按包名判定，避免窗口状态与窗口变化两条事件对同一次桌面切换各处理一遍
         if (isLauncherApp(packageName) && packageName.equals(packageActivity.packageName)) return;
+        // 本应用主界面确定性放行（2304）：MainActivity 是自己声明的界面，无需经过 isActivityClass
+        // 的缓存校验——安卓 17/HyperOS 上回应用时若该校验失败，packageActivity 会停留在桌面，
+        // 手动执行悬浮窗回到应用后不隐藏（桌面识别正常而应用识别失效的不对称现象即由此而来）
+        if (packageName.equals(MainApplication.getInstance().getPackageName()) && activityName.equals(MainActivity.class.getName())) {
+            if (lastPackageActivity != null && !packageActivity.packageName.equals(lastPackageActivity.packageName)) {
+                tryStartActions(ApplicationQuitStartAction.class);
+            }
+            if (setPackageActivity(packageName, activityName)) {
+                tryShowManualPlayView(false);
+            }
+            return;
+        }
         if (isActivityClass(packageName, activityName)) {
-            if (packageName.equals(MainApplication.getInstance().getPackageName()) && activityName.equals(MainActivity.class.getName())) {
+            if (setPackageActivity(packageName, activityName)) {
                 if (lastPackageActivity != null && !packageActivity.packageName.equals(lastPackageActivity.packageName)) {
                     tryStartActions(ApplicationQuitStartAction.class);
                 }
-                if (setPackageActivity(packageName, activityName)) {
-                    tryShowManualPlayView(false);
-                }
-            } else {
-                if (setPackageActivity(packageName, activityName)) {
-                    if (lastPackageActivity != null && !packageActivity.packageName.equals(lastPackageActivity.packageName)) {
-                        tryStartActions(ApplicationQuitStartAction.class);
-                    }
-                    tryStartActions(ApplicationStartAction.class);
-                    tryShowManualPlayView(true);
-                }
+                tryStartActions(ApplicationStartAction.class);
+                tryShowManualPlayView(true);
             }
         } else {
             // 诊断（2299）：被类名校验拒绝的窗口状态事件（相邻去重防刷屏）
@@ -507,6 +510,22 @@ public class TaskInfoSummary {
     }
 
     private String lastRejectedKey;
+
+    /**
+     * 本应用主界面进入兜底（2304）：MainActivity.onStart 直接调用，不依赖无障碍事件链。
+     * 安卓 17/HyperOS 上回到应用时 WINDOW_STATE_CHANGED 事件可能缺失或被校验拒绝，
+     * 导致 packageActivity 停留桌面、手动执行悬浮窗在应用内不隐藏。
+     */
+    public void enterSelf() {
+        String packageName = MainApplication.getInstance().getPackageName();
+        String activityName = MainActivity.class.getName();
+        if (lastPackageActivity != null && !packageActivity.packageName.equals(lastPackageActivity.packageName)) {
+            tryStartActions(ApplicationQuitStartAction.class);
+        }
+        if (setPackageActivity(packageName, activityName)) {
+            tryShowManualPlayView(false);
+        }
+    }
 
     public PackageActivity getPackageActivity() {
         return packageActivity;

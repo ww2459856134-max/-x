@@ -56,6 +56,10 @@ public class MainActivity extends FloatViewActivity {
     protected void onStart() {
         super.onStart();
 
+        // 应用内悬浮窗隐藏兜底（2304）：不依赖无障碍事件，回到应用主界面即更新 packageActivity
+        // 并隐藏手动执行悬浮窗（安卓 17/HyperOS 上窗口状态事件链不可靠）
+        top.bogey.touch_tool.service.TaskInfoSummary.getInstance().enterSelf();
+
         NavController controller = Navigation.findNavController(this, R.id.conView);
         NavigationUI.setupWithNavController(binding.menuView, controller);
 
