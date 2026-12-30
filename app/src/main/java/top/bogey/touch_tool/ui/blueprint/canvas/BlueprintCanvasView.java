@@ -1917,15 +1917,46 @@ public final class BlueprintCanvasView extends View implements IBlueprintCanvas,
             ((SyncAction) action).sync(task);
         }
         CardNode cardNodeAddAction = blueprintCanvasView.scene.addAction(action, true);
-        Pin pinFindConnectToAblePin = action.findConnectToAblePin(pin);
+        // 建卡自动连线加固（_6i）：一律对「场景里实际入卡的 action」找针脚，
+        // 防止对话框传回对象与入卡对象不一致（addAction 内部可能 newCopy 换对象）导致连线写到丢弃对象上；
+        // 目标针脚优先用镜像针脚匹配，找不到再用被拖的真实针脚兜底匹配
+        Action linkTargetAction = cardNodeAddAction != null ? cardNodeAddAction.action : action;
+        Pin pinFindConnectToAblePin = linkTargetAction.findConnectToAblePin(pin);
+        if (pinFindConnectToAblePin == null) {
+            pinFindConnectToAblePin = linkTargetAction.findConnectToAblePin(pin2);
+        }
+        AppLog.add(AppLog.CATEGORY_ACTIVITY, "CacheBox", "建卡自动连线：目标卡 " + linkTargetAction.getType()
+                + " 目标针脚=" + (pinFindConnectToAblePin != null ? pinFindConnectToAblePin.getTitle() + " out=" + pinFindConnectToAblePin.isOut() : "null")
+                + " 拖出针脚#" + Integer.toHexString(System.identityHashCode(pin2))
+                + " 镜像方向=" + pin.isOut() + " 原方向=" + pin2.isOut()
+                + " 拖线模式=" + z + " 携带links=" + map.size()
+                + " 入卡对象=" + (cardNodeAddAction != null ? Integer.toHexString(System.identityHashCode(cardNodeAddAction.action)) : "null")
+                + " 传回对象=" + Integer.toHexString(System.identityHashCode(action)));
+        boolean zLinked = false;
         if (pinFindConnectToAblePin != null) {
             if (!z) {
-                blueprintCanvasView.scene.connectPinsWithUndo(pin2, pinFindConnectToAblePin);
+                zLinked = blueprintCanvasView.scene.connectPinsWithUndo(pin2, pinFindConnectToAblePin);
             } else if (!map.isEmpty()) {
                 blueprintCanvasView.scene.connectLinksMapWithUndo(pinFindConnectToAblePin, map);
+                zLinked = true;
+            } else {
+                // 拖线模式但没携带断开的连线：把被拖针脚直接连到新卡（_6i 兜底）
+                zLinked = blueprintCanvasView.scene.connectPinsWithUndo(pin2, pinFindConnectToAblePin);
             }
         } else if (z && !map.isEmpty()) {
             blueprintCanvasView.scene.restoreDetachedLinksSilent(pin2, map);
+        }
+        AppLog.add(AppLog.CATEGORY_ACTIVITY, "CacheBox", "建卡连线结果=" + zLinked + " 拖出links=" + pin2.getLinks());
+        if (zLinked) {
+            android.widget.Toast.makeText(blueprintCanvasView.getContext(),
+                    "已连线并保存：「" + pin2.getTitle() + "」→「" + linkTargetAction.getTitle() + "」",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } else if (pinFindConnectToAblePin == null) {
+            android.widget.Toast.makeText(blueprintCanvasView.getContext(),
+                    "已建卡，但未自动连线：没有兼容针脚，请手动拖线", android.widget.Toast.LENGTH_SHORT).show();
+        } else {
+            android.widget.Toast.makeText(blueprintCanvasView.getContext(),
+                    "连线失败：针脚类型不兼容", android.widget.Toast.LENGTH_SHORT).show();
         }
         if (cardNodeAddAction != null) {
             blueprintCanvasView.scene.refreshCard(cardNodeAddAction.actionId, true);
