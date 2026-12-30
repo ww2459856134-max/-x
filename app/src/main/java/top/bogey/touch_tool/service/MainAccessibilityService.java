@@ -1013,6 +1013,8 @@ public class MainAccessibilityService extends AccessibilityService {
     private android.speech.SpeechRecognizer speechRecognizer;
     private boolean voiceListening = false;
     private boolean voicePermissionRequested = false;
+    private int voiceClientErrorStreak = 0;
+    private String voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Map<String, Long> voiceTriggerTimes = new HashMap<>();
     private static final long VOICE_TRIGGER_INTERVAL = 3000;
@@ -1070,18 +1072,26 @@ public class MainAccessibilityService extends AccessibilityService {
             return;
         }
         try {
-            if (speechRecognizer == null) {
-                speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
-                speechRecognizer.setRecognitionListener(voiceListener);
+            // 每轮销毁重建识别器（_6l 防御）：部分厂商识别服务复用旧实例会报 ERROR_CLIENT，
+            // 重建后附带全量诊断：识别服务来源 + 可用性 + 参数
+            if (speechRecognizer != null) {
+                try {
+                    speechRecognizer.destroy();
+                } catch (Exception ignored) {
+                }
+                speechRecognizer = null;
             }
+            String serviceName = android.provider.Settings.Secure.getString(getContentResolver(), "voice_recognition_service");
+            speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(voiceListener);
             android.content.Intent intent = new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, voiceLanguageModel);
             intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
-            intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            // 部分结果参数在小米/讯飞等识别服务上常引发 ERROR_CLIENT，默认关闭；
+            // 命中判定改为等说完的最终结果（连续说话每句结束都会回调一次）
             speechRecognizer.startListening(intent);
             voiceListening = true;
-            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音监听已启动（isRecognitionAvailable="
-                    + android.speech.SpeechRecognizer.isRecognitionAvailable(this) + "）");
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "语音监听已启动（服务=" + serviceName + "，模型=" + (voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM ? "FREE_FORM" : "WEB_SEARCH") + "）");
         } catch (Exception e) {
             Log.e("TAG", "voice listening failed", e);
             AppLog.add(AppLog.CATEGORY_ERROR, "Voice", "语音监听启动失败：" + e.getMessage());
@@ -1155,9 +1165,17 @@ public class MainAccessibilityService extends AccessibilityService {
                 case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "未听到语音（超时）";
                 default -> "错误码 " + error;
             };
-            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，2 秒后重新监听");
+            if (error == android.speech.SpeechRecognizer.ERROR_CLIENT) {
+                // 连续客户端错误通常是识别服务不支持当前参数：自动把语言模型从 FREE_FORM 降级到 WEB_SEARCH 再试
+                voiceClientErrorStreak++;
+                if (voiceClientErrorStreak >= 2 && voiceLanguageModel == android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) {
+                    voiceLanguageModel = android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH;
+                    AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "连续客户端错误，语言模型自动降级为 WEB_SEARCH 重试");
+                }
+            }
+            AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "识别结束：" + name + "，3 秒后重新监听");
             voiceListening = false;
-            voiceHandler.postDelayed(voiceRestartRunnable, 2000);
+            voiceHandler.postDelayed(voiceRestartRunnable, 3000);
         }
 
         @Override
@@ -1174,6 +1192,7 @@ public class MainAccessibilityService extends AccessibilityService {
 
         @Override
         public void onReadyForSpeech(android.os.Bundle params) {
+            voiceClientErrorStreak = 0;
             AppLog.add(AppLog.CATEGORY_ACTIVITY, "Voice", "正在听……");
         }
 
