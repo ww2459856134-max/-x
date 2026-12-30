@@ -1489,7 +1489,7 @@ public final class AppUpdater {
                     activeUrlsRef.set(urls);
                     try {
                         diag(activity, "download source " + (i + 1) + "/" + urls.size() + ": " + url);
-                        downloadSource(release, url, target, part, bar, handler, progress, cancelled);
+                        downloadSource(release, url, target, part, bar, handler, progress, cancelled, urls.size());
                         if (release.size > 0 && target.length() != release.size) throw new Exception("APK 大小不正确");
                         if (!verifyFile(target, release)) throw new Exception("APK SHA-256 校验失败");
                         handler.post(() -> { safeDismiss(progress); confirmInstall(activity, release, target); });
@@ -1856,17 +1856,23 @@ public final class AppUpdater {
             File patchFile = new File(target.getParentFile(), "update-" + info.baseCode + ".patch");
             File patchPart = new File(patchFile.getParentFile(), patchFile.getName() + ".part");
             if (patchFile.isFile()) patchFile.delete();
+            // 差量路径也走并行测速排序（2307）：全量下载早已有 rankSources，但差量之前是按
+            // 清单顺序尝试——群友实测（米14/安卓17）第一个源 gh-proxy.com 只有 0.06MB/s 且不断流，
+            // 一直挂住不动。与全量一致：先并行探测排序，快源优先
+            handler.post(() -> bar.setMessage("正在检测优质下载源…"));
+            List<String> rankedUrls = forcedSource != null ? sourceUrls : rankSources(activity, sourceUrls);
+            activeUrlsRef.set(rankedUrls);
             Exception lastError = null;
-            for (int i = 0; i < sourceUrls.size(); i++) {
-                String url = sourceUrls.get(i);
+            for (int i = 0; i < rankedUrls.size(); i++) {
+                String url = rankedUrls.get(i);
                 final int srcNo = i + 1;
-                final int srcTotal = sourceUrls.size();
+                final int srcTotal = rankedUrls.size();
                 try {
                     if (cancelled.get()) throw new Exception("已取消");
                     currentSource.set(url);
                     handler.post(() -> bar.setMessage("发现差量更新，正在下载增量包（源 " + srcNo + "/" + srcTotal + "）…"));
                     diag(activity, "delta download base=" + info.baseCode + " " + srcNo + "/" + srcTotal + ": " + url);
-                    downloadWithResume(url, patchPart, info.size, bar, handler, progress, cancelled);
+                    downloadWithResume(url, patchPart, info.size, bar, handler, progress, cancelled, srcTotal);
                     if (info.size > 0 && patchPart.length() != info.size) throw new Exception("差量包大小不正确");
                     if (!digestFile(patchPart).equalsIgnoreCase(info.sha256)) {
                         patchPart.delete();   // 内容损坏，断点无意义，下个源重新下载
@@ -1901,7 +1907,7 @@ public final class AppUpdater {
 
     /** 支持断点续传的下载（差量包用）：.part 保留断点，源间切换零成本续传。 */
     private static void downloadWithResume(String url, File part, long expectedSize, DownloadProgressView bar, Handler handler,
-                                           android.app.Dialog progress, AtomicBoolean cancelled) throws Exception {
+                                           android.app.Dialog progress, AtomicBoolean cancelled, int sourceCount) throws Exception {
         long have = 0L;
         if (part.isFile()) {
             have = part.length();
@@ -1926,7 +1932,7 @@ public final class AppUpdater {
                 if (expectedSize > 0 && have == expectedSize) return;   // 断点已完整
                 // 断点对应的是旧版本/旧文件的半截数据，续传无意义：删掉从头下载
                 part.delete();
-                downloadWithResume(url, part, expectedSize, bar, handler, progress, cancelled);
+                downloadWithResume(url, part, expectedSize, bar, handler, progress, cancelled, sourceCount);
                 return;
             }
             if (code == 206) {
@@ -1945,7 +1951,7 @@ public final class AppUpdater {
             append = false;
         }
         OutputStream out = new BufferedOutputStream(new FileOutputStream(part, append));
-        copyWithProgress(input, out, have, expectedSize, bar, handler, progress, hostLabel(url), cancelled);
+        copyWithProgress(input, out, have, expectedSize, bar, handler, progress, hostLabel(url), cancelled, sourceCount);
         if (expectedSize > 0 && part.length() != expectedSize) throw new Exception("差量包大小不正确，已下载 " + part.length() + "/" + expectedSize);
     }
 
@@ -1982,7 +1988,7 @@ public final class AppUpdater {
         }
     }
 
-    private static void downloadSource(Release release, String url, File target, File part, DownloadProgressView bar, Handler handler, android.app.Dialog progress, AtomicBoolean cancelled) throws Exception {
+    private static void downloadSource(Release release, String url, File target, File part, DownloadProgressView bar, Handler handler, android.app.Dialog progress, AtomicBoolean cancelled, int sourceCount) throws Exception {
         boolean local = url.startsWith("file:") || !url.contains("://");
         if (part.isFile() && release.size > 0 && part.length() >= release.size) {
             if (verifyFile(part, release)) {
@@ -1999,7 +2005,7 @@ public final class AppUpdater {
             long total = release.size > 0 ? release.size : source.length();
             InputStream input = new BufferedInputStream(new FileInputStream(source));
             OutputStream out = new BufferedOutputStream(new FileOutputStream(part));
-            copyWithProgress(input, out, 0, total, bar, handler, progress, sourceLabel, cancelled);
+            copyWithProgress(input, out, 0, total, bar, handler, progress, sourceLabel, cancelled, sourceCount);
             if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确");
             moveToTarget(part, target);
             return;
@@ -2025,7 +2031,7 @@ public final class AppUpdater {
                 // 断点对应的是旧版本/旧文件的半截数据（版本升级后同名 .part 已失配）：
                 // 删掉从头下载，不再抛错保留坏断点
                 part.delete();
-                downloadSource(release, url, target, part, bar, handler, progress, cancelled);
+                downloadSource(release, url, target, part, bar, handler, progress, cancelled, sourceCount);
                 return;
             }
             if (code == 206) {
@@ -2048,7 +2054,7 @@ public final class AppUpdater {
             append = false;
         }
         OutputStream out = new BufferedOutputStream(new FileOutputStream(part, append));
-        copyWithProgress(input, out, have, release.size, bar, handler, progress, sourceLabel, cancelled);
+        copyWithProgress(input, out, have, release.size, bar, handler, progress, sourceLabel, cancelled, sourceCount);
         if (release.size > 0 && part.length() != release.size) throw new Exception("APK 大小不正确，已下载 " + part.length() + "/" + release.size);
         moveToTarget(part, target);
     }
@@ -2067,7 +2073,7 @@ public final class AppUpdater {
     private static final long STALL_MS = 10_000L;
     private static final long STALL_BYTES = 256L * 1024L;
 
-    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, DownloadProgressView bar, Handler handler, android.app.Dialog progress, String sourceLabel, AtomicBoolean cancelled) throws Exception {
+    private static void copyWithProgress(InputStream input, OutputStream output, long done, long total, DownloadProgressView bar, Handler handler, android.app.Dialog progress, String sourceLabel, AtomicBoolean cancelled, int sourceCount) throws Exception {
         long lastPosted = 0;
         long lastTime = System.currentTimeMillis();
         long sessionStart = lastTime;
@@ -2088,6 +2094,14 @@ public final class AppUpdater {
                     stallTime = now;
                 } else if (now - stallTime >= STALL_MS) {
                     throw new Exception("下载停滞超过 10 秒（源 " + sourceLabel + "），自动切换");
+                }
+                // 慢速切源（2307）：停滞检测只抓"完全不动"的源，慢速滴流（如 gh-proxy.com 0.06MB/s）
+                // 不会触发。有备选源时，会话已传 ≥512KB 且平均速率 <80KB/s → 主动切下一源（断点保留）
+                long sessionBytes = done - startBytes;
+                long sessionMs = now - sessionStart;
+                if (sourceCount > 1 && sessionBytes >= 512 * 1024 && sessionMs >= 12_000L
+                        && sessionBytes * 1000L / Math.max(1L, sessionMs) < 80L * 1024L) {
+                    throw new Exception("下载源速度过低（" + sourceLabel + " " + sessionBytes * 1000L / Math.max(1L, sessionMs) / 1024L + "KB/s），自动切换");
                 }
                 if (done - lastPosted >= 256 * 1024 || now - lastTime >= 600) {
                     lastPosted = done;
