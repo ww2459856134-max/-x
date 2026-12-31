@@ -46,6 +46,7 @@ import top.bogey.touch_tool.ui.custom.dialog.EditTaskDialog;
 import top.bogey.touch_tool.ui.tool.task_manager.ExportTaskDialog;
 import top.bogey.touch_tool.ui.tool.task_manager.ImportTaskDialog;
 import top.bogey.touch_tool.ui.tool.task_manager.TaskRecord;
+import top.bogey.touch_tool.utils.ThreadUtil;
 import top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode;
 import top.bogey.touch_tool.utils.AppUtil;
 import top.bogey.touch_tool.utils.DisplayUtil;
@@ -160,17 +161,19 @@ public class TaskView extends Fragment implements TaskSaveListener {
             String clip = getClipboardText();
             if (clip != null && top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(clip) != null) {
                 TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(clip);
-                ImportTaskDialog.showDialog(requireContext(), record);
+                showShareImportHints();
+                ImportTaskDialog.showDialog(requireContext(), record, top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint);
                 return;
             }
             AppUtil.showEditDialog(requireContext(), R.string.task_share_code_import, "", code -> {
                 if (code == null || code.trim().isEmpty()) return;
                 TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(code);
                 if (record == null) {
-                    Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(requireContext(), getShareDecodeError(), Toast.LENGTH_LONG).show();
                     return;
                 }
-                ImportTaskDialog.showDialog(requireContext(), record);
+                showShareImportHints();
+                ImportTaskDialog.showDialog(requireContext(), record, top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint);
             });
         });
 
@@ -192,7 +195,8 @@ public class TaskView extends Fragment implements TaskSaveListener {
             }
 
             TaskRecord record = new TaskRecord(taskSet, variableSet);
-            String shareCode = TaskShareCode.encode(record);
+            // 长码自动分段（_46）：超过单段长度的码拆成 TT3 分段，微信里逐段发送不怕截断
+            String shareCode = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.encodeShareText(record);
             if (shareCode == null) {
                 Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
             } else {
@@ -429,5 +433,67 @@ public class TaskView extends Fragment implements TaskSaveListener {
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    // ---- 分享码体验优化（_46）----
+
+    /** 上次自动发现弹提示的码指纹，同一码只提示一次 */
+    private static long lastClipboardFingerprint = 0;
+
+    /** 解码失败的精确提示（_46）：普通无效 / 截断损坏 / 分段不完整 */
+    private String getShareDecodeError() {
+        if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.ERR_BROKEN.equals(top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastError)) {
+            return getString(R.string.task_share_code_broken);
+        }
+        if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.ERR_SEGMENT.equals(top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastError)) {
+            return getString(R.string.task_share_code_segments_missing,
+                    top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.segTotal,
+                    top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.segHave,
+                    top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.segMissing);
+        }
+        return getString(R.string.task_share_code_invalid);
+    }
+
+    /** 解码成功后的导入前提示（_46）：来源版本更高 → 建议先升级；导入过 → 重复导入提醒 */
+    private void showShareImportHints() {
+        if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastSourceVersion > AppUtil.getAppVersionCode(requireContext())) {
+            Toast.makeText(requireContext(), getString(R.string.task_share_code_from_newer,
+                    top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastSourceVersion), Toast.LENGTH_LONG).show();
+        }
+        String history = top.bogey.touch_tool.bean.save.setting.SettingSaver.SHARE_IMPORT_HISTORY.get();
+        if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint != 0 && history != null) {
+            for (String item : history.split(",")) {
+                if (String.valueOf(top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint).equals(item)) {
+                    Toast.makeText(requireContext(), R.string.task_share_code_imported_before, Toast.LENGTH_LONG).show();
+                    break;
+                }
+            }
+        }
+    }
+
+    /** 剪贴板自动发现（_46）：进页面时剪贴板里有有效分享码，Snackbar 轻提示一键导入 */
+    @Override
+    public void onResume() {
+        super.onResume();
+        ThreadUtil.execute(() -> {
+            try {
+                String clip = getClipboardText();
+                if (clip == null) return;
+                TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(clip);
+                if (record == null) return;
+                long fingerprint = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint;
+                if (fingerprint != 0 && fingerprint == lastClipboardFingerprint) return;
+                lastClipboardFingerprint = fingerprint;
+                AppUtil.runOnUiThread(() -> {
+                    if (!isAdded()) return;
+                    com.google.android.material.snackbar.Snackbar.make(requireView(),
+                                    R.string.task_share_code_detected, com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                            .setAction(R.string.task_import, v ->
+                                    ImportTaskDialog.showDialog(requireContext(), record, fingerprint))
+                            .show();
+                });
+            } catch (Throwable ignored) {
+            }
+        });
     }
 }

@@ -152,6 +152,8 @@ public class SettingSaver {
     /// 实测 32K 字符的码降到 ~12K（-62%）；q90 重编码与 q100 原图的像素平均差 1/255，
     /// NCC 匹配相似度影响 <0.01（阈值 0.8，余量巨大）。关闭则原图直出不再压缩
     public final static SettingSave<Boolean> SHARE_IMAGE_LOSSY = new SettingSave<>("SHARE_IMAGE_LOSSY", true);
+    /// 已导入过的分享码指纹列表（逗号分隔 CRC32，最多 50 条，用于重复导入提醒，_46）
+    public final static SettingSave<String> SHARE_IMPORT_HISTORY = new SettingSave<>("SHARE_IMPORT_HISTORY", "");
 
     /// 诊断采集总开关（_61）：关闭后停止取图/识图耗时采样（ShotPerf）与主线程卡顿看门狗（DevDiag），
     /// 诊断卡仍可手动打开查看静态信息，但不产生任何后台开销。默认开。

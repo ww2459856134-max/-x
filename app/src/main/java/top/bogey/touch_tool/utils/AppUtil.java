@@ -89,6 +89,16 @@ public class AppUtil {
         return (info.flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0;
     }
 
+    /** 应用自身 versionCode（分享码版本标记等场景用），获取失败返回 0 */
+    public static long getAppVersionCode(Context context) {
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return info.getLongVersionCode();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     public static void crashTest() {
         throw new RuntimeException("Crash test");
     }

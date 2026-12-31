@@ -86,8 +86,13 @@
     <string name="task_export_desc">选择需要导出的任务配置和通用自定义卡片到你选择的文件夹中</string>
     <string name="task_share_code">分享码</string>
     <string name="task_share_code_import">粘贴分享码导入</string>
-    <string name="task_share_code_tips">粘贴任务分享码（TT1. 开头），点击导入</string>
+    <string name="task_share_code_tips">粘贴任务分享码（TT2. 开头，长码为 TT3. 分段，逐段复制一起粘贴），点击导入</string>
     <string name="task_share_code_invalid">分享码无效或已损坏</string>
+    <string name="task_share_code_broken">分享码不完整或已损坏（可能被微信截断），请让发送者重新发送完整码</string>
+    <string name="task_share_code_segments_missing">分段分享码不完整：共 %1$d 段，只识别到 %2$d 段（缺第 %3$s 段），把缺的分段一起粘贴进来再导入</string>
+    <string name="task_share_code_from_newer">此分享码由更高版本（%1$d）生成，建议先升级应用再导入，否则可能缺少新卡片</string>
+    <string name="task_share_code_imported_before">此分享码之前已导入过，重复导入会覆盖同名任务</string>
+    <string name="task_share_code_detected">检测到剪贴板中的分享码</string>
     <string name="task_share_code_copied">分享码已复制，发给朋友粘贴导入即可</string>
     <string name="task_export_task_reference">引用任务：</string>
     <string name="task_export_var_reference">引用变量：</string>

@@ -18,7 +18,12 @@ import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.bean.task.Variable;
 import top.bogey.touch_tool.utils.AppUtil;
 
-public record TaskRecord(Set<Task> tasks, Set<Variable> variables) {
+public record TaskRecord(Set<Task> tasks, Set<Variable> variables, long ver) {
+
+    // 兼容构造：ver 仅用于分享码来源版本标记（_46），普通构造默认 0
+    public TaskRecord(Set<Task> tasks, Set<Variable> variables) {
+        this(tasks, variables, 0);
+    }
 
     public Set<Task> getTaskReferences(Task task) {
         Set<Task> references = new HashSet<>();

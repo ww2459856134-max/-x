@@ -18,6 +18,7 @@ import java.util.Set;
 import top.bogey.touch_tool.R;
 import top.bogey.touch_tool.bean.save.TagSaver;
 import top.bogey.touch_tool.bean.save.task.TaskSaver;
+import top.bogey.touch_tool.bean.save.setting.SettingSaver;
 import top.bogey.touch_tool.bean.save.variable.VariableSaver;
 import top.bogey.touch_tool.bean.task.Task;
 import top.bogey.touch_tool.bean.task.Variable;
@@ -50,19 +51,25 @@ public class ImportTaskDialog extends FrameLayout {
         showDialog(context, taskRecord);
     }
 
-    // 从任务记录直接打开导入对话框（分享码导入走这里）
+    // 从任务记录直接打开导入对话框（分享码导入走这里，fingerprint 为码体指纹，用于重复导入提醒）
     public static void showDialog(Context context, TaskRecord taskRecord) {
+        showDialog(context, taskRecord, 0);
+    }
+
+    public static void showDialog(Context context, TaskRecord taskRecord, long fingerprint) {
         if (taskRecord == null || taskRecord.tasks() == null || taskRecord.tasks().isEmpty()) return;
-        ImportTaskDialog view = new ImportTaskDialog(context, taskRecord);
+        ImportTaskDialog view = new ImportTaskDialog(context, taskRecord, fingerprint);
         showDialog(context, view);
     }
 
     private final DialogTaskManagerBinding binding;
     private final ImportTaskDialogAdapter adapter;
+    private final long fingerprint;
 
 
-    public ImportTaskDialog(@NonNull Context context, TaskRecord taskRecord) {
+    public ImportTaskDialog(@NonNull Context context, TaskRecord taskRecord, long fingerprint) {
         super(context);
+        this.fingerprint = fingerprint;
         binding = DialogTaskManagerBinding.inflate(LayoutInflater.from(context), this, true);
 
         List<TaskPackage> taskPackages = new ArrayList<>();
@@ -179,6 +186,26 @@ public class ImportTaskDialog extends FrameLayout {
             }
         }
         tagSaver.setTags(tags);
+
+        // 分享码导入成功后记入历史（_46）：重复导入同一码时导入前可提醒
+        if (fingerprint != 0) saveImportFingerprint(fingerprint);
+    }
+
+    // 指纹历史最多 50 条，超出淘汰最早的
+    private void saveImportFingerprint(long fingerprint) {
+        try {
+            java.util.LinkedHashSet<String> history = new java.util.LinkedHashSet<>();
+            String saved = SettingSaver.SHARE_IMPORT_HISTORY.get();
+            if (saved != null && !saved.isEmpty()) history.addAll(java.util.Arrays.asList(saved.split(",")));
+            history.add(String.valueOf(fingerprint));
+            while (history.size() > 50) {
+                java.util.Iterator<String> it = history.iterator();
+                it.next();
+                it.remove();
+            }
+            SettingSaver.SHARE_IMPORT_HISTORY.set(String.join(",", history));
+        } catch (Exception ignored) {
+        }
     }
 
     // 标题与本地已有任务冲突时，依次尝试 “x_复制”、“x_复制_2”
