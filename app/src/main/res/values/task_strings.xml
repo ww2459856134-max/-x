@@ -1446,8 +1446,6 @@
     <string name="setting_cloud_ocr_secret_desc">点击输入，与API Key配对使用</string>
     <string name="setting_cloud_uid">云端触发私钥</string>
     <string name="setting_cloud_uid_desc">巴法云(cloud.bemfa.com)控制台的私钥UID，供「云端触发」卡片使用；可填多个（逗号分隔），邮箱注册即可获取</string>
-    <string name="setting_share_cloud">分享码云端服务</string>
-    <string name="setting_share_cloud_desc">部署 relay-worker.js 后的服务地址（如 https://xxx.workers.dev），长任务分享码自动转为 7 天有效的短链接；留空则长码走分段分享</string>
     <string name="setting_hid_device">HID 设备（ESP32）</string>
     <string name="setting_hid_device_desc">点击配置 ESP32 设备IP与端口，HID中继、点击图片等动作共用</string>
     <string name="setting_hid_ble_mode">HID 蓝牙直连</string>

@@ -168,14 +168,13 @@ public class TaskView extends Fragment implements TaskSaveListener {
             }
             AppUtil.showEditDialog(requireContext(), R.string.task_share_code_import, "", code -> {
                 if (code == null || code.trim().isEmpty()) return;
-                tryDecodeShareText(code, record -> {
-                    if (record == null) {
-                        Toast.makeText(requireContext(), getShareDecodeError(), Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    showShareImportHints();
-                    ImportTaskDialog.showDialog(requireContext(), record, top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint);
-                });
+                TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(code);
+                if (record == null) {
+                    Toast.makeText(requireContext(), getShareDecodeError(), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showShareImportHints();
+                ImportTaskDialog.showDialog(requireContext(), record, top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint);
             });
         });
 
@@ -197,26 +196,10 @@ public class TaskView extends Fragment implements TaskSaveListener {
             }
 
             TaskRecord record = new TaskRecord(taskSet, variableSet);
-            // 分享文本生成（_46）：短码直接文本；长码优先云端短链（需部署分享服务），
-            // 未部署则自动走文件分享（微信传文件不截断，最简单可靠）
+            // 分享文本生成（_46）：短码直接文本；长码走文件分享（微信传文件不截断，最简单可靠）
             String shareCode = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.encodeShareText(record);
             if (shareCode == null) {
                 Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
-                unselectAll();
-                hideBottomBar();
-                return;
-            }
-            if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.SEGMENT_SIZE * 2 < shareCode.length()
-                    && top.bogey.touch_tool.ui.tool.task_manager.TaskShareCloud.isConfigured()) {
-                Toast.makeText(requireContext(), R.string.task_share_cloud_uploading, Toast.LENGTH_SHORT).show();
-                top.bogey.touch_tool.ui.tool.task_manager.TaskShareCloud.upload(requireContext(), shareCode, (link, error) -> {
-                    if (link != null) {
-                        doShareShareText(getString(R.string.task_share_cloud_link_text, link));
-                    } else {
-                        Toast.makeText(requireContext(), getString(R.string.task_share_cloud_fallback) + "（" + error + "）", Toast.LENGTH_LONG).show();
-                        doShareShareText(shareCode);
-                    }
-                });
             } else if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.SEGMENT_SIZE * 2 < shareCode.length()) {
                 shareTaskFile(record, shareCode);
             } else {
@@ -488,35 +471,10 @@ public class TaskView extends Fragment implements TaskSaveListener {
     }
 
     /**
-     * 解码分享文本（_46）：普通码直接解；文本含云端分享链接时后台拉取再解。
-     * 异步路径（链接）通过 callback 回主线程返回；纯文本码走同步立即返回。
+     * 解码分享文本（_46）：普通码直接解（粘贴容错）。
      */
-    private void tryDecodeShareText(String text, java.util.function.Consumer<TaskRecord> callback) {
-        if (text == null || text.trim().isEmpty()) {
-            callback.accept(null);
-            return;
-        }
-        // 云端分享链接：<服务地址>/s/<id>
-        String link = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCloud.findLink(text);
-        if (link != null) {
-            top.bogey.touch_tool.ui.tool.task_manager.TaskShareCloud.fetch(link, (shareCode, error) -> {
-                if (shareCode == null) {
-                    Toast.makeText(requireContext(), getString(R.string.task_share_cloud_fetch_fail) + "（" + error + "）", Toast.LENGTH_LONG).show();
-                    callback.accept(null);
-                    return;
-                }
-                TaskRecord record = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(shareCode);
-                callback.accept(record);
-            });
-            return;
-        }
-        callback.accept(top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(text));
-    }
-
-    /** 同步解码（只处理纯文本码，无网络），供剪贴板快速判断 */
     @Nullable
     private TaskRecord tryDecodeShareText(String text) {
-        if (text == null || top.bogey.touch_tool.ui.tool.task_manager.TaskShareCloud.findLink(text) != null) return null;
         return top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.decode(text);
     }
 
@@ -563,25 +521,17 @@ public class TaskView extends Fragment implements TaskSaveListener {
             try {
                 String clip = getClipboardText();
                 if (clip == null) return;
-                // 链接要走网络拉取，用闭等统一回主线程前收齐结果
-                final TaskRecord[] holder = new TaskRecord[1];
-                final long[] fp = {0};
-                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-                tryDecodeShareText(clip, record -> {
-                    holder[0] = record;
-                    fp[0] = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint;
-                    latch.countDown();
-                });
-                latch.await(20, java.util.concurrent.TimeUnit.SECONDS);
-                if (holder[0] == null) return;
-                if (fp[0] != 0 && fp[0] == lastClipboardFingerprint) return;
-                lastClipboardFingerprint = fp[0];
+                TaskRecord record = tryDecodeShareText(clip);
+                if (record == null) return;
+                long fingerprint = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.lastFingerprint;
+                if (fingerprint != 0 && fingerprint == lastClipboardFingerprint) return;
+                lastClipboardFingerprint = fingerprint;
                 AppUtil.runOnUiThread(() -> {
                     if (!isAdded()) return;
                     com.google.android.material.snackbar.Snackbar.make(requireView(),
                                     R.string.task_share_code_detected, com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
                             .setAction(R.string.task_import, v ->
-                                    ImportTaskDialog.showDialog(requireContext(), holder[0], fp[0]))
+                                    ImportTaskDialog.showDialog(requireContext(), record, fingerprint))
                             .show();
                 });
             } catch (Throwable ignored) {

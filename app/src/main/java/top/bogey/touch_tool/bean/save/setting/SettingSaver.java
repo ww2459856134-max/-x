@@ -155,7 +155,6 @@ public class SettingSaver {
     /// 已导入过的分享码指纹列表（逗号分隔 CRC32，最多 50 条，用于重复导入提醒，_46）
     public final static SettingSave<String> SHARE_IMPORT_HISTORY = new SettingSave<>("SHARE_IMPORT_HISTORY", "");
     /// 分享码云端服务地址（部署 relay-worker.js 后的地址，如 https://xxx.workers.dev，留空=长码走分段分享，_46）
-    public final static SettingSave<String> SHARE_CLOUD_URL = new SettingSave<>("SHARE_CLOUD_URL", "");
 
     /// 诊断采集总开关（_61）：关闭后停止取图/识图耗时采样（ShotPerf）与主线程卡顿看门狗（DevDiag），
     /// 诊断卡仍可手动打开查看静态信息，但不产生任何后台开销。默认开。

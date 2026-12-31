@@ -419,16 +419,6 @@ public class SettingView extends Fragment {
         }));
         binding.cloudOcrSecretKey.setDescription(maskKey(SettingSaver.BAIDU_OCR_SECRET_KEY.get()));
 
-        // 分享码云端服务地址（_46）：长任务分享码自动转 7 天有效短链接
-        binding.shareCloudUrl.setOnClickListener(v -> AppUtil.showEditDialog(requireContext(), R.string.setting_share_cloud, SettingSaver.SHARE_CLOUD_URL.get(), result -> {
-            String url = result == null ? "" : result.trim();
-            // 去掉尾部斜杠，允许用户直接粘贴 workers.dev 地址
-            while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-            SettingSaver.SHARE_CLOUD_URL.set(url);
-            refreshShareCloudDesc();
-        }));
-        refreshShareCloudDesc();
-
         // HID 设备（ESP32）：IP 与端口，供 HID 中继、点击图片等动作共用
         binding.hidDevice.setOnClickListener(v -> new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.setting_hid_device)
@@ -654,11 +644,6 @@ public class SettingView extends Fragment {
                 if (isAdded()) binding.hidDevice.setDescription(finalDesc);
             });
         }, "hid-status").start();
-    }
-
-    private void refreshShareCloudDesc() {
-        String url = SettingSaver.SHARE_CLOUD_URL.get();
-        binding.shareCloudUrl.setDescription(url == null || url.isEmpty() ? "未配置（长码走分段分享）" : url);
     }
 
     // 手动输入 IP 与端口
