@@ -94,6 +94,10 @@
     <string name="task_share_code_imported_before">此分享码之前已导入过，重复导入会覆盖同名任务</string>
     <string name="task_share_code_detected">检测到剪贴板中的分享码</string>
     <string name="task_share_code_copied">分享码已复制，发给朋友粘贴导入即可</string>
+    <string name="task_share_cloud_uploading">正在生成云端分享链接…</string>
+    <string name="task_share_cloud_fallback">云端分享失败，已改用分段分享码</string>
+    <string name="task_share_cloud_fetch_fail">拉取分享链接失败</string>
+    <string name="task_share_cloud_link_text">【点击助手】任务分享链接（7 天内有效）：\n%1$s\n\n在点击助手「任务管理 → 粘贴分享码导入」中粘贴此链接即可导入</string>
     <string name="task_export_task_reference">引用任务：</string>
     <string name="task_export_var_reference">引用变量：</string>
 
