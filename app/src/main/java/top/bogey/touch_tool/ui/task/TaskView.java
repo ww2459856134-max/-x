@@ -46,6 +46,7 @@ import top.bogey.touch_tool.ui.custom.dialog.EditTaskDialog;
 import top.bogey.touch_tool.ui.tool.task_manager.ExportTaskDialog;
 import top.bogey.touch_tool.ui.tool.task_manager.ImportTaskDialog;
 import top.bogey.touch_tool.ui.tool.task_manager.TaskRecord;
+import top.bogey.touch_tool.utils.GsonUtil;
 import top.bogey.touch_tool.utils.ThreadUtil;
 import top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode;
 import top.bogey.touch_tool.utils.AppUtil;
@@ -196,8 +197,8 @@ public class TaskView extends Fragment implements TaskSaveListener {
             }
 
             TaskRecord record = new TaskRecord(taskSet, variableSet);
-            // 分享文本生成（_46）：配置了云端服务且码较长 → 上传换短链接；
-            // 未配置或上传失败 → 回退分段码（TT3）；短码始终直接 TT2
+            // 分享文本生成（_46）：短码直接文本；长码优先云端短链（需部署分享服务），
+            // 未部署则自动走文件分享（微信传文件不截断，最简单可靠）
             String shareCode = top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.encodeShareText(record);
             if (shareCode == null) {
                 Toast.makeText(requireContext(), R.string.task_share_code_invalid, Toast.LENGTH_SHORT).show();
@@ -216,6 +217,8 @@ public class TaskView extends Fragment implements TaskSaveListener {
                         doShareShareText(shareCode);
                     }
                 });
+            } else if (top.bogey.touch_tool.ui.tool.task_manager.TaskShareCode.SEGMENT_SIZE * 2 < shareCode.length()) {
+                shareTaskFile(record, shareCode);
             } else {
                 doShareShareText(shareCode);
             }
@@ -456,6 +459,32 @@ public class TaskView extends Fragment implements TaskSaveListener {
         send.setType("text/plain");
         send.putExtra(android.content.Intent.EXTRA_TEXT, text);
         startActivity(android.content.Intent.createChooser(send, getString(R.string.task_share_code)));
+    }
+
+    /**
+     * 长码文件分享（_46，简单方案）：任务记录存成 .json 文件拉起系统分享面板，
+     * 微信传文件天然不截断，比分段码省事得多；接收方用「导出任务」旁的导入按钮选文件即可。
+     * 任何一步失败回退分段码。
+     */
+    private void shareTaskFile(TaskRecord record, String fallbackCode) {
+        try {
+            String name = record.getDefaultName(requireContext()).replaceAll("[\\\\/:*?\"<>|]", "_");
+            java.io.File dir = new java.io.File(requireContext().getCacheDir(), "share");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.File file = new java.io.File(dir, name + ".json");
+            try (java.io.Writer writer = new java.io.FileWriter(file)) {
+                writer.write(GsonUtil.toJson(record));
+            }
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(requireContext(),
+                    requireContext().getPackageName() + ".file_provider", file);
+            android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            send.setType("application/json");
+            send.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+            send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(android.content.Intent.createChooser(send, getString(R.string.task_share_code)));
+        } catch (Exception e) {
+            doShareShareText(fallbackCode);
+        }
     }
 
     /**
